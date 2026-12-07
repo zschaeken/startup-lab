@@ -1,7 +1,7 @@
 # 0002: Stack for the student hub desktop app
 
 - Date: 2026-12-07 (updated same day after research on background sync)
-- Status: proposed (waiting for Zjef)
+- Status: accepted (2026-12-07)
 
 ## Context
 Idea F is a Windows desktop app. Data is stored only on the PC and must be readable offline. No phone version and no user accounts for now. Zjef does not want the app running all day: data should refresh in the background every 30 to 60 minutes, and the window should only run when opened. Zjef already built Frog with a Rust backend and Svelte frontend, and knows React and Next.js.

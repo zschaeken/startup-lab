@@ -1,0 +1,19 @@
+# Cargo workspace: de drie Rust-onderdelen delen een build-map en een lock-bestand,
+# zodat hub-core maar een keer gecompileerd wordt voor zowel hub-sync als de app.
+[workspace]
+resolver = "3"
+members = ["crates/hub-core", "crates/hub-sync", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+authors = ["Zjef Schaeken"]
+
+# Profielen werken alleen in de workspace-root, niet in de losse crates.
+# Instellingen uit de Tauri-template: kleinere en snellere release-build.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true

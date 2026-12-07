@@ -1,0 +1,10 @@
+[package]
+name = "hub-core"
+description = "Shared logic of the student hub: feeds, templates, local storage"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+# Nog geen externe libraries: die komen pas als de sync echt gebouwd wordt
+# (HTTP, SQLite, ICS). Zo blijft de eerste build klein.
+[dependencies]

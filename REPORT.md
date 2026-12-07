@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Stack accepted, project skeleton
+- What: Zjef accepted decision 0002. Set up a Cargo workspace in `src/` with `hub-core` (types, ICS line unfolding, Windows time zone mapping, unit tests on made-up data), `hub-sync` (stub that calls the core) and the Tauri + Svelte app from the official template (renamed to Student Hub, template license field removed). Tested that the published Outlook link works as `.ics` (360 events). Phase is now 1 (MVP).
+- Why: Start building the MVP on the chosen stack.
+- Files: src/ (new), docs/decisions/0002-desktop-stack.md, README.md, CLAUDE.md, REPORT.md
+- Next: First build and `cargo test -p hub-core` (heavy CPU, Zjef decides when). Then the real sync with SQLite.
+
 ## 2026-12-07: Sync design, activity templates, stack update
 - What: Checked the Outlook published feed (360 single events, Windows time zone name, structured descriptions). Designed activity templates (work shift, training, match, free event) so repeating events are added in two clicks. Researched background sync: chose a separate small Rust `hub-sync` program started by Windows Task Scheduler every hour, and a Tauri + Svelte window that only runs when opened. Updated decision 0002. Looked at Frog on GitHub: it is a film tracker, not a bookmark tool.
 - Why: Zjef does not want the app running all day, and manual entry for Randstad shifts and sports must be fast.

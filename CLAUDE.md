@@ -5,7 +5,7 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 ## Project
 - Name: startup-lab (working name, can change)
 - Owner: Zjef Schaeken
-- Phase: 0, brainstorm. No idea chosen yet.
+- Phase: 1, MVP. Idea chosen: F, student hub desktop app (working name "Student Hub").
 - Repo: https://github.com/zschaeken/startup-lab (public, so never commit secrets)
 
 ## Current state
@@ -18,8 +18,9 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Foundation draft for F: `docs/product/hub-foundation.md` (MVP, future upgrades, stack decisions, open questions).
 - Stack decisions answered: desktop only (Windows), local data, no accounts in MVP, offline with clear status per source, not running all day, license later.
 - Sources: Canvas ICS feed and Outlook published ICS feed (both tested), manual entries through activity templates (Randstad, sports).
-- Stack proposed in `docs/decisions/0002-desktop-stack.md`: Rust core + `hub-sync` (Task Scheduler, hourly) + Tauri 2 window with Svelte, SQLite. Not accepted yet.
-- Next step: Zjef approves 0002, then set up the project skeleton in `src/`.
+- Stack accepted (decision 0002). Project skeleton is in `src/`: workspace, `hub-core` with ICS line unfolding and Windows time zone mapping (with tests), `hub-sync` stub, Tauri + Svelte app from the template. Not compiled yet.
+- The published Outlook link works when `calendar.html` is replaced by `calendar.ics` (tested: 360 events, about 2 seconds).
+- Next step: first build and test run (with Zjef's OK), then build the real sync: read feed links from local settings, fetch, parse, store in SQLite.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
@@ -48,7 +49,13 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Secrets go in `.env` (ignored by git). Only `.env.example` with fake values is committed.
 
 ## Tech stack
-Not chosen yet. Record the choice in `docs/decisions/` when it is made.
+Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `src/README.md`).
+- `src/crates/hub-core`: Rust library, shared logic (feeds, templates, SQLite).
+- `src/crates/hub-sync`: Rust program without window, started hourly by Windows Task Scheduler.
+- `src/app`: Tauri 2 window, Svelte + TypeScript.
+- Cargo workspace root: `src/Cargo.toml`.
+- Zjef's laptop throttles under heavy CPU load. Rust builds are heavy: ask Zjef before running `cargo build`, `cargo test` or `npm run tauri dev`.
 
 ## Decisions so far
 - 0001: Use a REPORT.md log and decision records to keep context for humans and AI.
+- 0002: Desktop stack: Rust core, hourly `hub-sync` via Task Scheduler, Tauri 2 + Svelte window, SQLite.

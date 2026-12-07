@@ -67,6 +67,7 @@ Why 60 minutes and not 30: lessons and deadlines rarely change during the day, a
 | Saved web pages | In the app | Frog is a film and series tracker, not a bookmark tool. Its browser extension (WXT + Svelte) can serve as an example for a later "save page" extension. |
 
 ## Outlook published link: does it update?
+- Outlook gives two links: one ending in `calendar.html` (a web page to look at) and one ending in `calendar.ics` (the data). The app needs the `.ics` one. Tested: it returns all 360 events in about 2 seconds.
 - Yes, the link stays the same and the content changes. Our app downloads it again every hour. Only a downloaded `.ics` file is a frozen copy.
 - Unknown: how fast Microsoft updates the published file after a change. Microsoft only documents that subscribers (like Outlook itself) refresh every few hours. Our app polls itself, so that part is under our control. To test: move an event in Outlook and see when the link shows it. [Microsoft Learn: publish and subscribe calendars], [Microsoft Q&A]
 - Fallback if it is too slow or the school blocks it: Microsoft Graph API with login (may need admin approval from the school).

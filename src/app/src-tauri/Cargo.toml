@@ -1,0 +1,24 @@
+[package]
+name = "hub-app"
+description = "Student hub desktop window (Tauri)"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[lib]
+# Het "_lib"-achtervoegsel voorkomt een naamconflict tussen lib en exe op Windows,
+# zie https://github.com/rust-lang/cargo/issues/8519
+name = "hub_app_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+hub-core = { path = "../../crates/hub-core" }
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+# Het release-profiel staat in src/Cargo.toml (workspace-root).

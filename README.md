@@ -3,7 +3,7 @@
 Working name for a new start-up. The idea is not chosen yet. We find it in `docs/brainstorm/`.
 
 ## Status
-Phase 0: brainstorm. See [REPORT.md](REPORT.md) for the latest state.
+Phase 1: MVP of the Student Hub, a Windows desktop app that combines school calendar, deadlines, student job and other activities. See [REPORT.md](REPORT.md) for the latest state and [docs/product/hub-foundation.md](docs/product/hub-foundation.md) for the plan.
 
 ## Folder structure
 | Folder | What goes in it |

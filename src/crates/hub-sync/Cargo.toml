@@ -1,0 +1,9 @@
+[package]
+name = "hub-sync"
+description = "Background sync for the student hub, started by Windows Task Scheduler"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+hub-core = { path = "../hub-core" }

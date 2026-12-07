@@ -1,0 +1,40 @@
+# Student hub: code
+
+See `docs/product/hub-foundation.md` for what the app does and `docs/decisions/0002-desktop-stack.md` for why this stack.
+
+## Structure
+| Folder | What | Runs when |
+|---|---|---|
+| `crates/hub-core` | Shared logic: reading feeds, templates, local database | Used by both programs below |
+| `crates/hub-sync` | Small program without a window that syncs the feeds | Every hour and at login, via Windows Task Scheduler |
+| `app/` | The window: Svelte + TypeScript screens in `app/src`, Tauri (Rust) in `app/src-tauri` | Only when you open it |
+
+All three Rust parts are one Cargo workspace (`Cargo.toml` in this folder), so they share one `target/` build folder.
+
+## Requirements (Windows)
+- Rust (stable, MSVC toolchain)
+- Visual Studio Build Tools with "Desktop development with C++"
+- Node.js and npm
+- WebView2 (already on Windows 11)
+
+## Commands
+Run from this `src` folder unless noted.
+
+```powershell
+cargo test -p hub-core
+```
+
+```powershell
+cargo run -p hub-sync
+```
+
+Window in development mode (first time: `npm install` in `app`):
+
+```powershell
+cd app; npm run tauri dev
+```
+
+Note: the first Rust build compiles all dependencies and takes several minutes of heavy CPU.
+
+## Privacy
+Never put real feed links or real calendar data in code, tests or commits. Tests use made-up data.
