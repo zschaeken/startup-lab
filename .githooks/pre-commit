@@ -1,0 +1,9 @@
+#!/bin/sh
+# Blokkeert een commit als REPORT.md niet mee gestaged is,
+# zodat het verslag altijd mee naar GitHub gaat.
+if ! git diff --cached --name-only | grep -qx "REPORT.md"; then
+  echo "Commit blocked: REPORT.md is not updated."
+  echo "Add an entry to REPORT.md and stage it (git add REPORT.md)."
+  echo "Really skip once? Use: git commit --no-verify"
+  exit 1
+fi
