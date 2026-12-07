@@ -1,0 +1,88 @@
+//! Feeds downloaden via HTTPS.
+
+use std::time::Duration;
+
+use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
+
+/// Langer wachten heeft geen zin: de sync draait toch elk uur opnieuw.
+const TIMEOUT: Duration = Duration::from_secs(30);
+/// Een Outlook-feed van 2,5 maanden is ongeveer 0,5 MB. 20 MB is ruim en
+/// beschermt tegen een server die eindeloos data stuurt.
+const MAX_FEED_BYTES: u64 = 20 * 1024 * 1024;
+
+/// Haalt een feed op en controleert dat het echt een kalender is.
+///
+/// Foutmeldingen bevatten nooit de link zelf, want die bevat een geheime token.
+pub fn fetch_feed(url: &str) -> Result<String, String> {
+    let agent = ureq::Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                // TLS en certificaten van Windows zelf: niets extra te compileren
+                // en dezelfde vertrouwde certificaten als de browser.
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .timeout_global(Some(TIMEOUT))
+        .user_agent("StudentHub/0.1")
+        .build()
+        .new_agent();
+
+    let mut response = agent.get(&https_url(url)).call().map_err(describe_error)?;
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(MAX_FEED_BYTES)
+        .read_to_string()
+        .map_err(describe_error)?;
+
+    // Een verlopen link geeft soms een HTML-foutpagina met status 200.
+    if !body.trim_start().starts_with("BEGIN:VCALENDAR") {
+        return Err("het antwoord is geen kalender. Is de link nog geldig?".to_string());
+    }
+    Ok(body)
+}
+
+/// webcal:// is gewoon https:// met een andere naam, zodat agenda-apps hem herkennen.
+fn https_url(url: &str) -> String {
+    match url.trim().strip_prefix("webcal://") {
+        Some(rest) => format!("https://{rest}"),
+        None => url.trim().to_string(),
+    }
+}
+
+/// Vertaalt een technische fout naar een zin die een gebruiker begrijpt.
+/// We tonen bewust nooit de originele foutmelding: die kan de link bevatten.
+fn describe_error(err: ureq::Error) -> String {
+    match err {
+        ureq::Error::StatusCode(401 | 403 | 404 | 410) => {
+            "de link werkt niet meer (ingetrokken of fout gekopieerd)".to_string()
+        }
+        ureq::Error::StatusCode(code) => format!("de server gaf een fout (status {code})"),
+        ureq::Error::Timeout(_) => format!("geen antwoord binnen {} seconden", TIMEOUT.as_secs()),
+        ureq::Error::HostNotFound | ureq::Error::ConnectionFailed => {
+            "geen verbinding met de server (geen internet?)".to_string()
+        }
+        ureq::Error::BodyExceedsLimit(_) => "de feed is te groot (meer dan 20 MB)".to_string(),
+        ureq::Error::Io(io_err) => format!("netwerkfout ({:?})", io_err.kind()),
+        _ => "onbekende fout bij het ophalen".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn webcal_becomes_https() {
+        assert_eq!(https_url("webcal://host.example.com/a.ics"), "https://host.example.com/a.ics");
+        assert_eq!(https_url(" https://host.example.com/a.ics "), "https://host.example.com/a.ics");
+    }
+
+    #[test]
+    fn errors_never_contain_the_link() {
+        let message = describe_error(ureq::Error::BadUri("https://x.example.com/SECRET".to_string()));
+        assert!(!message.contains("SECRET"));
+        assert!(describe_error(ureq::Error::StatusCode(404)).contains("link"));
+    }
+}

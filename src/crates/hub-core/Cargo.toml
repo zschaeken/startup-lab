@@ -6,7 +6,15 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+# Datums en tijdzones: Outlook geeft lokale Brusselse tijden, Canvas UTC en hele dagen.
+chrono = "0.4.45"
+chrono-tz = "0.10.4"
+# SQLite meegecompileerd ("bundled"), zodat gebruikers niets apart moeten installeren.
+rusqlite = { version = "0.43.0", features = ["bundled"] }
 # Instellingen staan in een TOML-bestand: leesbaar en met commentaar, zodat
 # een gebruiker het met de hand kan aanpassen.
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
+# Kleine HTTP-client zonder async. native-tls gebruikt de TLS van Windows zelf,
+# zodat we geen zware crypto-library uit C moeten compileren.
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls"] }

@@ -4,8 +4,8 @@
 
 use std::process::ExitCode;
 
-use hub_core::settings::{self, Settings};
-use hub_core::sync;
+use hub_core::settings;
+use hub_core::sync::{self, SyncReport};
 
 fn main() -> ExitCode {
     // Exitcode 1 bij een fout, zodat Task Scheduler "laatste resultaat: mislukt" toont.
@@ -30,18 +30,28 @@ fn run() -> Result<(), String> {
         return Ok(());
     }
 
-    print_feeds(&settings);
-    let report = sync::run(&settings)?;
-    println!(
-        "sync klaar: {} bronnen ok, {} mislukt",
-        report.sources_ok, report.sources_failed
-    );
+    let db_path = settings::default_db_path().map_err(|err| err.to_string())?;
+    println!("database: {}", db_path.display());
+    let report = sync::run(&settings, &db_path)?;
+    print_report(&report);
+
+    if report.failed_count() > 0 {
+        return Err(format!("{} feed(s) mislukt, oude data blijft bewaard", report.failed_count()));
+    }
     Ok(())
 }
 
-fn print_feeds(settings: &Settings) {
-    for feed in settings.active_feeds() {
-        // Nooit de volledige link tonen: die bevat een geheime token.
-        println!("feed: {} ({:?}) {}", feed.name, feed.kind, settings::redact_url(&feed.url));
+fn print_report(report: &SyncReport) {
+    for outcome in &report.outcomes {
+        match &outcome.result {
+            Ok(stats) => println!(
+                "{}: {} events opgeslagen, {} overgeslagen",
+                outcome.name, stats.stored, stats.skipped
+            ),
+            Err(reason) => println!("{}: mislukt: {reason}", outcome.name),
+        }
+    }
+    if report.removed_sources > 0 {
+        println!("{} oude bron(nen) opgeruimd", report.removed_sources);
     }
 }

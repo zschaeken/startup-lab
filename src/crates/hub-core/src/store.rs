@@ -1,0 +1,289 @@
+//! Lokale SQLite-database met de gesyncte events en de status per bron.
+//!
+//! De app leest altijd hieruit, nooit rechtstreeks van internet. Zo werkt hij offline.
+
+use std::fs;
+use std::path::Path;
+
+use chrono::Utc;
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::model::Event;
+use crate::settings::FeedKind;
+
+/// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
+const SCHEMA_VERSION: i32 = 1;
+
+const SCHEMA_V1: &str = "
+CREATE TABLE sources (
+    name         TEXT PRIMARY KEY,
+    kind         TEXT NOT NULL,
+    last_attempt TEXT,
+    last_success TEXT,
+    last_error   TEXT,
+    event_count  INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE events (
+    source      TEXT NOT NULL REFERENCES sources(name) ON DELETE CASCADE,
+    key         TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    description TEXT,
+    location    TEXT,
+    url         TEXT,
+    all_day     INTEGER NOT NULL,
+    start_at    TEXT NOT NULL,
+    end_at      TEXT NOT NULL,
+    PRIMARY KEY (source, key)
+);
+CREATE INDEX events_by_start ON events(start_at);
+";
+
+/// Status van een bron, voor de melding "bijgewerkt 5 min geleden" of "sync mislukt".
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceStatus {
+    pub name: String,
+    pub kind: String,
+    pub last_attempt: Option<String>,
+    pub last_success: Option<String>,
+    pub last_error: Option<String>,
+    pub event_count: i64,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Opent (of maakt) de database en zet de tabellen klaar.
+    pub fn open(path: &Path) -> Result<Self, String> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder).map_err(|err| format!("map voor database maken mislukt: {err}"))?;
+        }
+        let conn = Connection::open(path).map_err(db_error)?;
+        Self::init(conn)
+    }
+
+    /// Database in het geheugen, voor tests.
+    pub fn open_in_memory() -> Result<Self, String> {
+        Self::init(Connection::open_in_memory().map_err(db_error)?)
+    }
+
+    fn init(conn: Connection) -> Result<Self, String> {
+        // Foreign keys staan in SQLite standaard uit.
+        conn.pragma_update(None, "foreign_keys", true).map_err(db_error)?;
+        let store = Store { conn };
+        store.migrate()?;
+        Ok(store)
+    }
+
+    fn migrate(&self) -> Result<(), String> {
+        let version: i32 = self
+            .conn
+            .pragma_query_value(None, "user_version", |row| row.get(0))
+            .map_err(db_error)?;
+        if version > SCHEMA_VERSION {
+            return Err("de database is van een nieuwere versie van de app".to_string());
+        }
+        if version < 1 {
+            self.conn.execute_batch(SCHEMA_V1).map_err(db_error)?;
+        }
+        self.conn.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(db_error)?;
+        Ok(())
+    }
+
+    /// Vervangt alle events van een bron in een keer (transactie).
+    ///
+    /// Alles of niets: als iets misgaat, blijven de oude events staan.
+    pub fn replace_events(&mut self, source: &str, kind: FeedKind, events: &[Event]) -> Result<(), String> {
+        let now = now_text();
+        let tx = self.conn.transaction().map_err(db_error)?;
+        tx.execute(
+            "INSERT INTO sources (name, kind, last_attempt, last_success, last_error, event_count)
+             VALUES (?1, ?2, ?3, ?3, NULL, ?4)
+             ON CONFLICT(name) DO UPDATE SET kind = ?2, last_attempt = ?3, last_success = ?3,
+                                             last_error = NULL, event_count = ?4",
+            params![source, kind.as_str(), now, events.len() as i64],
+        )
+        .map_err(db_error)?;
+        tx.execute("DELETE FROM events WHERE source = ?1", params![source])
+            .map_err(db_error)?;
+        {
+            let mut insert = tx
+                .prepare(
+                    "INSERT OR REPLACE INTO events
+                     (source, key, title, description, location, url, all_day, start_at, end_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                )
+                .map_err(db_error)?;
+            for event in events {
+                insert
+                    .execute(params![
+                        source,
+                        event.key,
+                        event.title,
+                        event.description,
+                        event.location,
+                        event.url,
+                        event.start.is_all_day(),
+                        event.start.to_db_text(),
+                        event.end.to_db_text(),
+                    ])
+                    .map_err(db_error)?;
+            }
+        }
+        tx.commit().map_err(db_error)
+    }
+
+    /// Bewaart een mislukte sync. De oude events en `last_success` blijven staan.
+    pub fn mark_failed(&self, source: &str, kind: FeedKind, reason: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO sources (name, kind, last_attempt, last_error) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT(name) DO UPDATE SET last_attempt = ?3, last_error = ?4",
+                params![source, kind.as_str(), now_text(), reason],
+            )
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    /// Verwijdert bronnen (en hun events) die niet meer in de instellingen staan.
+    pub fn remove_sources_except(&self, keep: &[&str]) -> Result<usize, String> {
+        let existing = self.source_names()?;
+        let mut removed = 0;
+        for name in existing.iter().filter(|name| !keep.contains(&name.as_str())) {
+            removed += self
+                .conn
+                .execute("DELETE FROM sources WHERE name = ?1", params![name])
+                .map_err(db_error)?;
+        }
+        Ok(removed)
+    }
+
+    pub fn source_status(&self, name: &str) -> Result<Option<SourceStatus>, String> {
+        self.conn
+            .query_row(
+                "SELECT name, kind, last_attempt, last_success, last_error, event_count
+                 FROM sources WHERE name = ?1",
+                params![name],
+                |row| {
+                    Ok(SourceStatus {
+                        name: row.get(0)?,
+                        kind: row.get(1)?,
+                        last_attempt: row.get(2)?,
+                        last_success: row.get(3)?,
+                        last_error: row.get(4)?,
+                        event_count: row.get(5)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(db_error)
+    }
+
+    /// Aantal opgeslagen events van een bron.
+    pub fn count_events(&self, source: &str) -> Result<i64, String> {
+        self.conn
+            .query_row("SELECT COUNT(*) FROM events WHERE source = ?1", params![source], |row| row.get(0))
+            .map_err(db_error)
+    }
+
+    fn source_names(&self) -> Result<Vec<String>, String> {
+        let mut statement = self.conn.prepare("SELECT name FROM sources").map_err(db_error)?;
+        let names = statement
+            .query_map([], |row| row.get(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<String>, _>>()
+            .map_err(db_error)?;
+        Ok(names)
+    }
+}
+
+fn now_text() -> String {
+    Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+fn db_error(err: rusqlite::Error) -> String {
+    format!("databasefout: {err}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::EventTime;
+    use chrono::NaiveDate;
+
+    fn sample_event(key: &str) -> Event {
+        Event {
+            key: key.to_string(),
+            title: format!("Test {key}"),
+            description: None,
+            location: Some("Lokaal X.01".to_string()),
+            url: None,
+            start: EventTime::AllDay(NaiveDate::from_ymd_opt(2026, 12, 8).unwrap()),
+            end: EventTime::AllDay(NaiveDate::from_ymd_opt(2026, 12, 8).unwrap()),
+        }
+    }
+
+    #[test]
+    fn replace_stores_events_and_status() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("a"), sample_event("b")]).unwrap();
+        assert_eq!(store.count_events("Canvas").unwrap(), 2);
+        let status = store.source_status("Canvas").unwrap().unwrap();
+        assert_eq!(status.event_count, 2);
+        assert!(status.last_success.is_some());
+        assert_eq!(status.last_error, None);
+    }
+
+    #[test]
+    fn replace_removes_events_that_disappeared() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("a"), sample_event("b")]).unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("b")]).unwrap();
+        assert_eq!(store.count_events("Canvas").unwrap(), 1);
+    }
+
+    #[test]
+    fn failed_sync_keeps_old_events() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("a")]).unwrap();
+        store.mark_failed("Canvas", FeedKind::Canvas, "geen internet").unwrap();
+        assert_eq!(store.count_events("Canvas").unwrap(), 1);
+        let status = store.source_status("Canvas").unwrap().unwrap();
+        assert_eq!(status.last_error.as_deref(), Some("geen internet"));
+        assert!(status.last_success.is_some(), "laatste gelukte sync blijft bewaard");
+    }
+
+    #[test]
+    fn success_after_failure_clears_error() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.mark_failed("Canvas", FeedKind::Canvas, "geen internet").unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("a")]).unwrap();
+        assert_eq!(store.source_status("Canvas").unwrap().unwrap().last_error, None);
+    }
+
+    #[test]
+    fn sources_are_separate() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("a")]).unwrap();
+        store.replace_events("Outlook", FeedKind::Outlook, &[sample_event("a"), sample_event("b")]).unwrap();
+        assert_eq!(store.count_events("Canvas").unwrap(), 1);
+        assert_eq!(store.count_events("Outlook").unwrap(), 2);
+    }
+
+    #[test]
+    fn removed_source_loses_its_events() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.replace_events("Oud", FeedKind::Canvas, &[sample_event("a")]).unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("a")]).unwrap();
+        assert_eq!(store.remove_sources_except(&["Canvas"]).unwrap(), 1);
+        assert_eq!(store.count_events("Oud").unwrap(), 0);
+        assert!(store.source_status("Oud").unwrap().is_none());
+    }
+
+    #[test]
+    fn unknown_source_has_no_status() {
+        let store = Store::open_in_memory().unwrap();
+        assert!(store.source_status("Bestaat niet").unwrap().is_none());
+    }
+}

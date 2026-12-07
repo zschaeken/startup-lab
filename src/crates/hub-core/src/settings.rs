@@ -50,6 +50,16 @@ pub enum FeedKind {
     Outlook,
 }
 
+impl FeedKind {
+    /// Tekst voor de database, gelijk aan wat de gebruiker in het bestand schrijft.
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            FeedKind::Canvas => "canvas",
+            FeedKind::Outlook => "outlook",
+        }
+    }
+}
+
 /// Een feed zoals de gebruiker hem invult.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -117,6 +127,15 @@ impl From<std::io::Error> for SettingsError {
 pub fn default_path() -> Result<PathBuf, SettingsError> {
     let app_data = std::env::var_os("APPDATA").ok_or(SettingsError::NoConfigDir)?;
     Ok(PathBuf::from(app_data).join(APP_ID).join(FILE_NAME))
+}
+
+/// Standaardlocatie van de database.
+///
+/// In %LOCALAPPDATA% en niet in %APPDATA%: de database is een kopie van
+/// online data en hoeft niet mee te "roamen" naar een andere pc.
+pub fn default_db_path() -> Result<PathBuf, SettingsError> {
+    let local_data = std::env::var_os("LOCALAPPDATA").ok_or(SettingsError::NoConfigDir)?;
+    Ok(PathBuf::from(local_data).join(APP_ID).join("hub.db"))
 }
 
 /// Leest de instellingen. Bestaat het bestand nog niet, dan wordt eerst

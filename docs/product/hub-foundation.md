@@ -104,6 +104,15 @@ Ordered from most to least useful, my guess. To re-order after v1.
 - Empty links are skipped, so the new file is valid right away.
 - For now the user edits the file by hand. A settings screen in the app comes later.
 
+## Sync and database (built in MVP step 3)
+- `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.
+- Per feed all events are replaced in one transaction. A feed that fails keeps its old events and only gets an error status. One failing feed does not stop the others.
+- Feeds removed from the settings are cleaned up together with their events.
+- Times: all-day dates stay plain dates (no time zone shift). Timed events are stored in UTC. Outlook's "Romance Standard Time" and times without a zone are read as Europe/Brussels.
+- Not supported yet: repeat rules (RRULE). Such events are counted as "skipped". Our feeds do not use them.
+- Errors never show the feed link. The HTTP part uses Windows' own TLS and certificates.
+- First real run (2026-12-07): Canvas 26 events, Outlook 360 events, 0 skipped, 7 seconds. All 358 timed Outlook events matched a hand-calculated UTC check.
+
 ## Security rules
 - A calendar feed link contains a private token. Anyone with the link can read the calendar. Links are only stored in the local app settings, never in the repo. `*.ics` is in `.gitignore`.
 - Never put a real feed link, real course data or real names in an issue, screenshot, test or commit. Tests use made-up feeds.

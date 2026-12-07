@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-07: MVP step 3, feed sync into SQLite
+- What: Built the real sync in `hub-core`: own ICS parser (`feed.rs`: events, all-day dates, UTC, Windows time zones, text escapes, VALARM blocks ignored, RRULE skipped), HTTP fetch with ureq and Windows TLS (`fetch.rs`, 30 s timeout, 20 MB limit, errors without the link), SQLite store (`store.rs`: sources and events tables, schema version, replace per feed in a transaction, old data kept on failure, removed feeds cleaned up) and the sync loop (`sync.rs`). `hub-sync` prints a result per feed and exits with 1 if a feed failed. Synced both feeds (not only Canvas as planned), because the same code handles both.
+- Result: 35 tests pass, no clippy warnings. Real run: Canvas 26 and Outlook 360 events, 0 skipped, 7 s. All 358 timed Outlook events matched a hand-calculated UTC check against the downloaded file.
+- Choices: ureq with native-tls instead of the default rustls/aws-lc, which needs CMake and a C build. Own small parser instead of an ICS library, so the quirks of the real feeds are under control and testable.
+- Files: src/crates/hub-core (Cargo.toml, lib.rs, model.rs, feed.rs, fetch.rs, store.rs, sync.rs, settings.rs), src/crates/hub-sync/src/main.rs, src/Cargo.lock, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: MVP step 4, week view in the app that reads the database.
+
 ## 2026-12-07: Settings file was invisible outside Claude
 - What: Notepad could not open the settings file. Cause: the Claude desktop app is an MSIX package, so files created in `%APPDATA%` by commands started from Claude are redirected to a hidden package folder. Removed that redirected copy (it only held the empty template). Zjef creates the real file by running `hub-sync` from a normal terminal. Documented the gotcha in CLAUDE.md.
 - Why: Task Scheduler and the installed app run outside Claude, so they need the real file.
