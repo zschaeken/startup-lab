@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-07: MVP step 1, first build and tests
+- What: `cargo test -p hub-core` passes (5 tests). `hub-sync` builds and runs (exit 0). `npm install`, `npm run check` (0 errors) and `npm run build` work. First Tauri build took 3 min 6 s on battery with turbo off. The "Student Hub" window opens with `npm run tauri dev`. Committed `Cargo.lock` and `package-lock.json` so every build uses the same versions.
+- Known issue: `npm audit` reports 3 issues (1 high) in SvelteKit and `cookie`. They concern server features (form actions, remote functions, prerender headers) that this offline app without server does not use. Fix needs a major SvelteKit upgrade, so it waits until we update dependencies on purpose.
+- Why: Check the whole toolchain works before writing real code.
+- Files: src/Cargo.lock, src/app/package-lock.json, CLAUDE.md, REPORT.md
+- Next: Step 2, local settings file for the feed links.
+
 ## 2026-12-07: Stack accepted, project skeleton
 - What: Zjef accepted decision 0002. Set up a Cargo workspace in `src/` with `hub-core` (types, ICS line unfolding, Windows time zone mapping, unit tests on made-up data), `hub-sync` (stub that calls the core) and the Tauri + Svelte app from the official template (renamed to Student Hub, template license field removed). Tested that the published Outlook link works as `.ics` (360 events). Phase is now 1 (MVP).
 - Why: Start building the MVP on the chosen stack.

@@ -20,7 +20,9 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Sources: Canvas ICS feed and Outlook published ICS feed (both tested), manual entries through activity templates (Randstad, sports).
 - Stack accepted (decision 0002). Project skeleton is in `src/`: workspace, `hub-core` with ICS line unfolding and Windows time zone mapping (with tests), `hub-sync` stub, Tauri + Svelte app from the template. Not compiled yet.
 - The published Outlook link works when `calendar.html` is replaced by `calendar.ics` (tested: 360 events, about 2 seconds).
-- Next step: first build and test run (with Zjef's OK), then build the real sync: read feed links from local settings, fetch, parse, store in SQLite.
+- MVP step 1 done: tests pass, hub-sync runs, the Tauri window opens. First full build took about 3 minutes on battery. Later builds are seconds.
+- MVP plan: 2 settings file, 3 Canvas sync to SQLite, 4 week view, 5 Outlook sync, 6 activity templates, 7 Task Scheduler.
+- Next step: MVP step 2, local settings file for the feed links (outside the repo).
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
