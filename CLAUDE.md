@@ -11,8 +11,14 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 ## Current state
 <!-- AI: keep this section short and current. Rewrite it, don't append. -->
 - Folder structure and core docs are set up.
-- `docs/brainstorm/ideas.md` has a first draft of 10 ideas (round 1, AI-assisted). Zjef still reviews it.
-- Next step: Zjef reviews the idea list, then score the ideas in `docs/brainstorm/scoring.md`.
+- Round 1 ideas (10, no proof) were rejected by Zjef.
+- Round 2: 3 evidence-based ideas in `docs/brainstorm/ideas.md`, with sources in `docs/brainstorm/research-2026-12.md`.
+- Next step: Zjef picks ideas, check competitors (idea A first), then score in `docs/brainstorm/scoring.md`.
+
+## Research rules
+- Every idea needs proof of a real problem (law, survey, official numbers, study) with a source link.
+- Reddit and X are not readable by the AI tools (search and built-in browser both blocked). Do not claim Reddit evidence. Zjef can paste threads himself.
+- Do not use "validated ideas" blog lists as proof: their scores cannot be checked.
 
 ## Rules after EVERY change
 1. Add an entry at the top of the log in `REPORT.md` (date, what, why, files).

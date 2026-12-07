@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Research-based ideas (round 2)
+- What: Did web research on real problems of small businesses in Belgium. Wrote findings with sources in `docs/brainstorm/research-2026-12.md`. Replaced the idea list with 3 evidence-based ideas (A: legal payment reminders, B: simple Peppol for side businesses, C: no-show reminders). Round 1 kept below as rejected.
+- Why: Zjef rejected round 1 because no idea had proof of real demand. Reddit and X could not be read by the AI tools, so official numbers, surveys and news were used.
+- Files: docs/brainstorm/research-2026-12.md, docs/brainstorm/ideas.md, CLAUDE.md, REPORT.md
+- Next: Zjef picks which ideas to score. Check competitors for idea A. Then validation interviews.
+
 ## 2026-12-07: First idea list
 - What: Added 10 first ideas to `docs/brainstorm/ideas.md`, with an extra "Why me" column.
 - Why: Start the brainstorm from things I already build or live through, so the unfair advantage is clear early.
