@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Upgrade to SvelteKit 3
+- What: Upgraded SvelteKit 2 to 3.5, adapter-static 3 to 4, and Svelte, Vite, vite-plugin-svelte and svelte-check to their latest versions. Fixed the two breaking changes: the config moved from `svelte.config.js` into the `sveltekit()` plugin in `vite.config.js` (file removed), and `tsconfig.json` now extends `$app/tsconfig` with its own include/exclude. Result: `npm audit` 0 vulnerabilities, `npm run check` 0 errors and 0 warnings, build works, window opens.
+- Why: Zjef's idea: a major upgrade is cheapest now, while there is only template code. It also removes the 3 audit findings from step 1.
+- Files: src/app/package.json, src/app/package-lock.json, src/app/vite.config.js, src/app/tsconfig.json, src/app/svelte.config.js (removed), CLAUDE.md, REPORT.md
+- Next: MVP step 2, local settings file for the feed links.
+
 ## 2026-12-07: MVP step 1, first build and tests
 - What: `cargo test -p hub-core` passes (5 tests). `hub-sync` builds and runs (exit 0). `npm install`, `npm run check` (0 errors) and `npm run build` work. First Tauri build took 3 min 6 s on battery with turbo off. The "Student Hub" window opens with `npm run tauri dev`. Committed `Cargo.lock` and `package-lock.json` so every build uses the same versions.
 - Known issue: `npm audit` reports 3 issues (1 high) in SvelteKit and `cookie`. They concern server features (form actions, remote functions, prerender headers) that this offline app without server does not use. Fix needs a major SvelteKit upgrade, so it waits until we update dependencies on purpose.

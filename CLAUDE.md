@@ -54,7 +54,7 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `src/README.md`).
 - `src/crates/hub-core`: Rust library, shared logic (feeds, templates, SQLite).
 - `src/crates/hub-sync`: Rust program without window, started hourly by Windows Task Scheduler.
-- `src/app`: Tauri 2 window, Svelte + TypeScript.
+- `src/app`: Tauri 2 window, Svelte 5 + SvelteKit 3 + TypeScript. SvelteKit 3 has no `svelte.config.js`: its config lives in the `sveltekit()` plugin in `vite.config.js`.
 - Cargo workspace root: `src/Cargo.toml`.
 - Zjef's laptop throttles under heavy CPU load. Rust builds are heavy: ask Zjef before running `cargo build`, `cargo test` or `npm run tauri dev`.
 
