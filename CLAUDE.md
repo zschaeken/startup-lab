@@ -14,7 +14,8 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Round 1 ideas (10, no proof) were rejected by Zjef.
 - Round 2: 3 evidence-based ideas (A, B, C), but they did not match Zjef's interests.
 - Round 3: ideas D (AI compliance check for Flemish creators) and E (student income limits overview), filtered on founder fit. All in `docs/brainstorm/ideas.md`, sources in `docs/brainstorm/research-2026-12.md`.
-- Next step: Zjef reacts to D and E, check competitors and market size, then score in `docs/brainstorm/scoring.md`.
+- Own idea F (Zjef): desktop app that combines agendas, Canvas tasks, student job, side business tasks and saved web pages. Zjef likes this one most so far.
+- Next step: decide the MVP scope for F, validate with other students, then score D, E and F in `docs/brainstorm/scoring.md`.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.

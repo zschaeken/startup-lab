@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Own idea F (central student hub)
+- What: Added Zjef's own idea F: a desktop app with one overview of agendas, Canvas tasks, student job shifts, side business tasks and saved web pages. Added feasibility notes.
+- Why: It comes from Zjef's own pain, which round 1 to 3 were missing.
+- Files: docs/brainstorm/ideas.md, CLAUDE.md, REPORT.md
+- Next: Zjef decides the MVP scope. Then check if other students have the same problem (validation).
+
 ## 2026-12-07: Founder fit and round 3 ideas
 - What: Asked Zjef about interests, customer and goal. Researched creators and students with that filter. Added idea D (AI compliance check for Flemish creators) and idea E (student income limits overview). Added a "Fits me" criterion to scoring.
 - Why: Round 2 had proof of real problems, but did not match Zjef's interests. Goal is portfolio and learning, maybe side income.

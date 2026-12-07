@@ -2,6 +2,19 @@
 
 Dump every idea here first. No judging yet. Score later in `scoring.md`.
 
+## Own idea (2026-12-07)
+
+| # | Idea (one sentence) | Problem it solves | For whom | Proof | Why it fits me |
+|---|---|---|---|---|---|
+| F | Desktop app that starts with the PC and shows one overview of my agendas, school tasks (Canvas), student job shifts, side business tasks, and my saved web pages. | Everything is spread over 5+ apps and sites, so things get missed. | Working students in Belgium (start with myself) | My own pain. No outside proof yet. Can merge idea E (income limits) into it later. | AI track, I am the user, good portfolio. |
+
+Feasibility notes:
+- Realistic if the first version only reads data (one-way). Two-way sync is much harder.
+- Canvas: calendar feed (iCal link) is easy. Canvas API needs a token, which the school can block.
+- Outlook and Google calendar: official APIs, doable.
+- Student job shifts: as far as I know no public API from Student@work or job agencies (not checked). First version: manual entry or import from email.
+- Risk: "an app for everything" never gets finished. Many planners exist already (for example MyStudyLife, Notion Calendar, Akiflow). The gap must be the Belgian student part.
+
 ## Round 3 (2026-12-07): research plus founder fit
 
 Filtered on my answers: AI, creators, students, small businesses. Goal: portfolio and learning, maybe side income. Proof in `research-2026-12.md` (findings 4 and 5).
