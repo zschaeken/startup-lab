@@ -23,6 +23,7 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - MVP step 1 done: tests pass, hub-sync runs, the Tauri window opens. First full build took about 3 minutes on battery. Later builds are seconds.
 - MVP plan: 2 settings file, 3 Canvas sync to SQLite, 4 week view, 5 Outlook sync, 6 activity templates, 7 Task Scheduler.
 - MVP step 2 done: settings file at `%APPDATA%\be.zschaeken.studenthub\settings.toml`, created on first `hub-sync` run. Always print feed links through `settings::redact_url`.
+- Gotcha: the Claude desktop app is an MSIX package. Files that commands started from Claude create in `%APPDATA%` land in `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\` and are invisible to Notepad, Task Scheduler and Zjef's own terminal. Create the real settings file from a normal Windows Terminal outside Claude.
 - Next step: MVP step 3, Canvas sync into SQLite (after Zjef has pasted his links in the settings file).
 
 ## Founder fit (Zjef's answers, 2026-12-07)

@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Settings file was invisible outside Claude
+- What: Notepad could not open the settings file. Cause: the Claude desktop app is an MSIX package, so files created in `%APPDATA%` by commands started from Claude are redirected to a hidden package folder. Removed that redirected copy (it only held the empty template). Zjef creates the real file by running `hub-sync` from a normal terminal. Documented the gotcha in CLAUDE.md.
+- Why: Task Scheduler and the installed app run outside Claude, so they need the real file.
+- Files: CLAUDE.md, REPORT.md
+- Next: Zjef fills in his links, then MVP step 3.
+
 ## 2026-12-07: MVP step 2, local settings file
 - What: Added `settings` module to `hub-core`: reads `%APPDATA%\be.zschaeken.studenthub\settings.toml`, creates it from a commented template on first run, validates it (interval range, unique names, https/webcal only, clear error for an Outlook `.html` link, typos rejected), and `redact_url` to show links without their token. `hub-sync` now loads the settings and lists active feeds (shortened links). 11 new tests, 16 in total, all pass. App still compiles.
 - Why: Feed links contain private tokens, so they must live outside the repo and never be printed in full.
