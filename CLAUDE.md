@@ -11,7 +11,8 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 ## Current state
 <!-- AI: keep this section short and current. Rewrite it, don't append. -->
 - Folder structure and core docs are set up.
-- Next step: fill `docs/brainstorm/ideas.md` and score the ideas.
+- `docs/brainstorm/ideas.md` has a first draft of 10 ideas (round 1, AI-assisted). Zjef still reviews it.
+- Next step: Zjef reviews the idea list, then score the ideas in `docs/brainstorm/scoring.md`.
 
 ## Rules after EVERY change
 1. Add an entry at the top of the log in `REPORT.md` (date, what, why, files).

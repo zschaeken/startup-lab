@@ -8,8 +8,9 @@ param(
 # Vanuit de repo-root werken, zodat het script overal vandaan werkt
 Set-Location (Join-Path $PSScriptRoot "..")
 
-# Eerst de laatste versie ophalen, anders faalt de push als je op een andere pc werkte
-git pull --rebase
+# Eerst de laatste versie ophalen, anders faalt de push als je op een andere pc werkte.
+# --autostash zet je openstaande wijzigingen tijdelijk opzij, anders weigert git de pull.
+git pull --rebase --autostash
 if ($LASTEXITCODE -ne 0) { Write-Host "Pull failed. Fix conflicts first."; exit 1 }
 
 git add -A
