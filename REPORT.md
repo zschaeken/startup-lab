@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Foundation draft for idea F
+- What: Wrote `docs/product/hub-foundation.md` with goal, MVP (read only: Canvas feed, Outlook, manual shifts, saved links, tray app), 10 future upgrades and the decisions that pick the stack. Added `docs/product/` to README.
+- Why: Foundation before stack, because the requirements (local or cloud, phone later, other users) decide which stack fits.
+- Files: docs/product/hub-foundation.md, README.md, CLAUDE.md, REPORT.md
+- Next: Zjef answers the open questions and the 4 stack decisions. Then pick the stack and record it in `docs/decisions/`.
+
 ## 2026-12-07: Own idea F (central student hub)
 - What: Added Zjef's own idea F: a desktop app with one overview of agendas, Canvas tasks, student job shifts, side business tasks and saved web pages. Added feasibility notes.
 - Why: It comes from Zjef's own pain, which round 1 to 3 were missing.

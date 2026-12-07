@@ -9,6 +9,7 @@ Phase 0: brainstorm. See [REPORT.md](REPORT.md) for the latest state.
 | Folder | What goes in it |
 |---|---|
 | `docs/brainstorm/` | Raw ideas, problems, scoring of ideas |
+| `docs/product/` | Product foundation: MVP scope, future upgrades, stack decisions |
 | `docs/business/` | Lean canvas, target customer, roadmap |
 | `docs/decisions/` | Decision records (why we chose X over Y) |
 | `src/` | The product code |
