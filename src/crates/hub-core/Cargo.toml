@@ -5,6 +5,8 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
-# Nog geen externe libraries: die komen pas als de sync echt gebouwd wordt
-# (HTTP, SQLite, ICS). Zo blijft de eerste build klein.
 [dependencies]
+# Instellingen staan in een TOML-bestand: leesbaar en met commentaar, zodat
+# een gebruiker het met de hand kan aanpassen.
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"

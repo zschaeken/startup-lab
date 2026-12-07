@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: MVP step 2, local settings file
+- What: Added `settings` module to `hub-core`: reads `%APPDATA%\be.zschaeken.studenthub\settings.toml`, creates it from a commented template on first run, validates it (interval range, unique names, https/webcal only, clear error for an Outlook `.html` link, typos rejected), and `redact_url` to show links without their token. `hub-sync` now loads the settings and lists active feeds (shortened links). 11 new tests, 16 in total, all pass. App still compiles.
+- Why: Feed links contain private tokens, so they must live outside the repo and never be printed in full.
+- Files: src/crates/hub-core (Cargo.toml, lib.rs, settings.rs, sync.rs), src/crates/hub-sync/src/main.rs, src/Cargo.lock, src/README.md, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: Zjef pastes his two ICS links in the settings file. Then MVP step 3: Canvas sync into SQLite.
+
 ## 2026-12-07: Upgrade to SvelteKit 3
 - What: Upgraded SvelteKit 2 to 3.5, adapter-static 3 to 4, and Svelte, Vite, vite-plugin-svelte and svelte-check to their latest versions. Fixed the two breaking changes: the config moved from `svelte.config.js` into the `sveltekit()` plugin in `vite.config.js` (file removed), and `tsconfig.json` now extends `$app/tsconfig` with its own include/exclude. Result: `npm audit` 0 vulnerabilities, `npm run check` 0 errors and 0 warnings, build works, window opens.
 - Why: Zjef's idea: a major upgrade is cheapest now, while there is only template code. It also removes the 3 audit findings from step 1.

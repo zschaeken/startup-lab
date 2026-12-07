@@ -22,7 +22,8 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - The published Outlook link works when `calendar.html` is replaced by `calendar.ics` (tested: 360 events, about 2 seconds).
 - MVP step 1 done: tests pass, hub-sync runs, the Tauri window opens. First full build took about 3 minutes on battery. Later builds are seconds.
 - MVP plan: 2 settings file, 3 Canvas sync to SQLite, 4 week view, 5 Outlook sync, 6 activity templates, 7 Task Scheduler.
-- Next step: MVP step 2, local settings file for the feed links (outside the repo).
+- MVP step 2 done: settings file at `%APPDATA%\be.zschaeken.studenthub\settings.toml`, created on first `hub-sync` run. Always print feed links through `settings::redact_url`.
+- Next step: MVP step 3, Canvas sync into SQLite (after Zjef has pasted his links in the settings file).
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.

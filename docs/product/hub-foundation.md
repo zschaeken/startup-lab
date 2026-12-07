@@ -97,6 +97,13 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | Always running? | No | Background sync every hour through Task Scheduler, window only when opened. |
 | License? | Not now | Zjef decides later. |
 
+## Settings file (built in MVP step 2)
+- Location: `%APPDATA%\be.zschaeken.studenthub\settings.toml`. Same folder name as the Tauri app identifier, so the app and `hub-sync` share it.
+- Created automatically on the first run, with comments that explain where to find each link.
+- Checks: interval 15 to 1440 minutes, unique feed names, only `https://` or `webcal://`, a clear error for an Outlook `.html` link, and typos in field names are reported instead of ignored.
+- Empty links are skipped, so the new file is valid right away.
+- For now the user edits the file by hand. A settings screen in the app comes later.
+
 ## Security rules
 - A calendar feed link contains a private token. Anyone with the link can read the calendar. Links are only stored in the local app settings, never in the repo. `*.ics` is in `.gitignore`.
 - Never put a real feed link, real course data or real names in an issue, screenshot, test or commit. Tests use made-up feeds.

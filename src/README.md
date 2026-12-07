@@ -36,5 +36,8 @@ cd app; npm run tauri dev
 
 Note: the first Rust build compiles all dependencies and takes several minutes of heavy CPU.
 
+## Settings
+The first run of `hub-sync` creates `%APPDATA%\be.zschaeken.studenthub\settings.toml`. Paste your Canvas and Outlook ICS links there. The file stays on your PC, outside the repo. Links are only shown shortened (host only), never in full.
+
 ## Privacy
 Never put real feed links or real calendar data in code, tests or commits. Tests use made-up data.
