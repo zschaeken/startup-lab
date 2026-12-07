@@ -12,8 +12,14 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 <!-- AI: keep this section short and current. Rewrite it, don't append. -->
 - Folder structure and core docs are set up.
 - Round 1 ideas (10, no proof) were rejected by Zjef.
-- Round 2: 3 evidence-based ideas in `docs/brainstorm/ideas.md`, with sources in `docs/brainstorm/research-2026-12.md`.
-- Next step: Zjef picks ideas, check competitors (idea A first), then score in `docs/brainstorm/scoring.md`.
+- Round 2: 3 evidence-based ideas (A, B, C), but they did not match Zjef's interests.
+- Round 3: ideas D (AI compliance check for Flemish creators) and E (student income limits overview), filtered on founder fit. All in `docs/brainstorm/ideas.md`, sources in `docs/brainstorm/research-2026-12.md`.
+- Next step: Zjef reacts to D and E, check competitors and market size, then score in `docs/brainstorm/scoring.md`.
+
+## Founder fit (Zjef's answers, 2026-12-07)
+- Interests: AI and automation, content and creators, students and young people, small businesses.
+- Customer: no preference (B2B or B2C).
+- Goal: portfolio and learning, possibly side income while studying. So: small, uses AI, buildable alone next to school.
 
 ## Research rules
 - Every idea needs proof of a real problem (law, survey, official numbers, study) with a source link.

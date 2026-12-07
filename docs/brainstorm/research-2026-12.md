@@ -31,6 +31,28 @@ Date: 2026-12-07. Done with AI (web search). Every claim has a source below.
 - AI Act "AI literacy" training for SMEs: one source says the obligation became lighter in July 2026 and KBC writes it is no longer mandatory. Too uncertain to build a business on. [KBC], [ClickForest]
 - European Accessibility Act for small websites: sources disagree, and microenterprises offering services seem exempt. [iubenda], [TechRadar]
 
+## Round 2: filtered on founder fit
+
+Zjef's answers (2026-12-07): interested in AI and automation, content and creators, students and young people, small businesses. No preference B2B or B2C. Goal: portfolio and learning, possibly side income while studying. No own pain point yet.
+
+So the filters are: uses AI, small enough to build alone next to school, can earn a bit without much support.
+
+### 4. Flemish content creators are now treated and checked as businesses
+- FOD Economie sees creators who regularly post ads for brands as a business: KBO registration and e-commerce rules from Boek XII WER apply. [legalnews.be, Advocom / Aternio]
+- Ads must always be recognisable as ads, with labels like "reclame" or "Betaald partnerschap". [jubel.be], [forumforthefuture.be]
+- Economische Inspectie checked 96 influencers since 2021 and found at least one violation at every single one. [legalnews.be, Sirius Legal]. Date of that statement is not clear.
+- The Flemish media regulator VRM monitors Flemish creators since December 2025 and fined a creator 1,500 euro in May 2026. [search summary, original VRM decision not checked yet]
+- Products received for free (payment in kind) must be declared as income. [VRT NWS 2023], [FOD Financiën influencer page]
+- Since October 2025 there is an influencer certificate with a training and test, recognised by the Raad voor Reclame. [legalnews.be, Mr. Franklin]
+- Worldwide, the number 1 barrier for creators to grow is not getting brand deals consistently (CreatorIQ, 5,000+ creators). [CreatorIQ]
+- Unknown: how many Flemish creators there are, and which compliance tools already exist. Must check.
+
+### 5. Students do not know their own income limits
+- Student work: 650 hours per year since 2025. Separate limits for staying fiscally dependent on parents (ten laste) and for the Groeipakket (child benefit), and Brussels uses a different rule. [Vlaanderen.be], [Wikifin], [Securex]
+- Professional sources contradict each other: a payroll firm page still mentions 475 hours (probably written before the new law). Students who search online can find outdated numbers. [Partena]
+- 9,155 student self-employed at the end of 2025, a record. [Unizo], [news.belgium.be]
+- Student@work (official) already shows the hours. Gap: one view of all limits together, including side business income. Weak point: students rarely pay for tools.
+
 ## Sources
 - [jubel.be: Nieuwe regelgeving voor invorderen schuld van consument](https://www.jubel.be/nieuwe-regelgeving-voor-invorderen-schuld-van-consument/)
 - [legalnews.be: Onbetaalde facturen innen bij consumenten wordt moeilijker (Sirius Legal)](https://legalnews.be/handel-consument/onbetaalde-facturen-innen-bij-consumenten-wordt-moeilijker-alles-wat-je-moet-weten-in-een-overzicht-sirius-legal/)
@@ -49,3 +71,17 @@ Date: 2026-12-07. Done with AI (web search). Every claim has a source below.
 - [ClickForest: AI-geletterdheid in je bedrijf](https://www.clickforest.com/blog/ai-geletterdheid-kmo)
 - [iubenda: EAA compliance guide](https://www.iubenda.com/en/help/179096-eaa-compliance)
 - [TechRadar: What is the European Accessibility Act](https://www.techradar.com/pro/what-is-the-european-accessibility-act-and-why-does-it-matter-for-business-websites-of-all-sizes)
+- [legalnews.be: Rechten, plichten en risico's van Vlaamse influencers (Advocom)](https://legalnews.be/handel-consument/rechten-plichten-en-risicos-van-vlaamse-influencers-en-hun-opdrachtgevers-onder-de-loep-advocom/)
+- [legalnews.be: Influencers opgelet (Aternio)](https://legalnews.be/handel-consument/influencers-opgelet-groeiende-juridische-verantwoordelijkheid-van-influencers-aternio/)
+- [legalnews.be: Consumentenbescherming en influencer marketing (Sirius Legal)](https://legalnews.be/handel-consument/over-consumentenbescherming-en-influencer-marketing-sirius-legal/)
+- [legalnews.be: Het influencer certificaat (Mr. Franklin)](https://legalnews.be/handel-consument/het-influencer-certificaat-naar-meer-transparantie-en-juridische-zekerheid-in-belgie-mr-franklin/)
+- [jubel.be: Influencer marketing in het vizier](https://www.jubel.be/influencer-marketing-in-het-vizier-welke-regels-moeten-influencers-naleven/)
+- [forumforthefuture.be: Reclameboodschappen duidelijk herkennen](https://blog.forumforthefuture.be/nl/article/reclameboodschappen-duidelijk-herkennen-de-richtlijnen/14513)
+- [VRT NWS: influencers en de belastingen (2023)](https://www.vrt.be/vrtnws/nl/2023/05/04/influencers-bbi/)
+- [FOD Financiën: inkomsten als influencer](https://fin.belgium.be/de/privatpersonen/steuererklaerung/einkuenfte/influencer)
+- [CreatorIQ: State of Creators](https://www.creatoriq.com/whitepaper/state-of-creators)
+- [Vlaanderen.be: Werken als jobstudent](https://www.vlaanderen.be/werken/werken-als-student/werken-als-jobstudent)
+- [Wikifin: Mag je als student zoveel werken als je wilt](https://www.wikifin.be/nl/familie/studeren/studentenjob/mag-je-als-student-zoveel-werken-als-je-wilt)
+- [Securex: Blijft de student fiscaal ten laste van zijn ouders](https://www.securex.be/nl/lex4you/werkgever/themas/aanwerven-arbeidsovereenkomst/bijzondere-overeenkomsten/blijft-de-student-fiscaal-ten-laste-van-zijn-ouders)
+- [Partena: studentenjobs wijzigingen](https://www.partena-professional.be/nl/onze-inzichten/infoflashes/studentenjobs-wijzigingen-zicht)
+- [Unizo: Nooit zoveel student-zelfstandigen](https://www.unizo.be/berichten/pers/nooit-zoveel-student-zelfstandigen-maar-groei-bij-jonge-vrouwen-blijft-achter)

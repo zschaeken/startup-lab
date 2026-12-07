@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Founder fit and round 3 ideas
+- What: Asked Zjef about interests, customer and goal. Researched creators and students with that filter. Added idea D (AI compliance check for Flemish creators) and idea E (student income limits overview). Added a "Fits me" criterion to scoring.
+- Why: Round 2 had proof of real problems, but did not match Zjef's interests. Goal is portfolio and learning, maybe side income.
+- Files: docs/brainstorm/ideas.md, docs/brainstorm/research-2026-12.md, docs/brainstorm/scoring.md, CLAUDE.md, REPORT.md
+- Next: Zjef reacts to D and E. Check competitors and number of Flemish creators for idea D.
+
 ## 2026-12-07: Research-based ideas (round 2)
 - What: Did web research on real problems of small businesses in Belgium. Wrote findings with sources in `docs/brainstorm/research-2026-12.md`. Replaced the idea list with 3 evidence-based ideas (A: legal payment reminders, B: simple Peppol for side businesses, C: no-show reminders). Round 1 kept below as rejected.
 - Why: Zjef rejected round 1 because no idea had proof of real demand. Reddit and X could not be read by the AI tools, so official numbers, surveys and news were used.

@@ -2,6 +2,15 @@
 
 Dump every idea here first. No judging yet. Score later in `scoring.md`.
 
+## Round 3 (2026-12-07): research plus founder fit
+
+Filtered on my answers: AI, creators, students, small businesses. Goal: portfolio and learning, maybe side income. Proof in `research-2026-12.md` (findings 4 and 5).
+
+| # | Idea (one sentence) | Problem it solves | For whom | Proof | Why it fits me |
+|---|---|---|---|---|---|
+| D | AI check for creators: paste a caption or video script before posting, it flags a missing ad label, tracks brand deals and free products for taxes, and reminds of KBO duties. | Flemish creators are now treated as businesses. Every checked influencer had at least one violation. VRM monitors since Dec 2025 and gave a 1,500 euro fine. Free products count as income. | Small and starting Flemish creators, later the agencies that manage them | FOD Economie rules, VRM fine, FOD Financiën page | AI plus creators plus young people. I make AI influencer content myself, so I know the workflow. |
+| E | One overview of all student income limits (650 hours, ten laste, Groeipakket, student self-employed), with AI that explains your situation in plain Dutch. | Rules are spread over 3 systems and outdated numbers still circulate, even on a payroll firm's site. | Working students and their parents | Vlaanderen.be, Wikifin, Securex, outdated Partena page | I am the target user. Strong portfolio piece. Weak on money: students rarely pay. |
+
 ## Round 2 (2026-12-07): based on research
 
 Every idea here starts from a proven problem. Proof and sources are in `research-2026-12.md`.
