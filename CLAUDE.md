@@ -16,9 +16,10 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Round 3: ideas D (AI compliance check for Flemish creators) and E (student income limits overview), filtered on founder fit. All in `docs/brainstorm/ideas.md`, sources in `docs/brainstorm/research-2026-12.md`.
 - Own idea F (Zjef): desktop app that combines agendas, Canvas tasks, student job, side business tasks and saved web pages. Zjef likes this one most so far.
 - Foundation draft for F: `docs/product/hub-foundation.md` (MVP, future upgrades, stack decisions, open questions).
-- Stack decisions answered: desktop only (Windows), local data, no accounts in MVP, offline with clear "last updated" status per source.
-- Stack proposed in `docs/decisions/0002-desktop-stack.md` (Tauri 2, React, TypeScript, SQLite). Not accepted yet.
-- Next step: Zjef approves 0002, tests Outlook "Publish a calendar", picks a license. Then set up the app skeleton in `src/`.
+- Stack decisions answered: desktop only (Windows), local data, no accounts in MVP, offline with clear status per source, not running all day, license later.
+- Sources: Canvas ICS feed and Outlook published ICS feed (both tested), manual entries through activity templates (Randstad, sports).
+- Stack proposed in `docs/decisions/0002-desktop-stack.md`: Rust core + `hub-sync` (Task Scheduler, hourly) + Tauri 2 window with Svelte, SQLite. Not accepted yet.
+- Next step: Zjef approves 0002, then set up the project skeleton in `src/`.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.

@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Sync design, activity templates, stack update
+- What: Checked the Outlook published feed (360 single events, Windows time zone name, structured descriptions). Designed activity templates (work shift, training, match, free event) so repeating events are added in two clicks. Researched background sync: chose a separate small Rust `hub-sync` program started by Windows Task Scheduler every hour, and a Tauri + Svelte window that only runs when opened. Updated decision 0002. Looked at Frog on GitHub: it is a film tracker, not a bookmark tool.
+- Why: Zjef does not want the app running all day, and manual entry for Randstad shifts and sports must be fast.
+- Files: docs/product/hub-foundation.md, docs/decisions/0002-desktop-stack.md, CLAUDE.md, REPORT.md
+- Next: Zjef approves 0002. Test how fast the published Outlook link shows a change. Then set up the project skeleton in `src/`.
+
 ## 2026-12-07: Stack decisions answered, stack proposal
 - What: Zjef answered the stack decisions: desktop only, local data, no accounts in MVP, must work offline. Tested the Canvas feed format (26 assignment events, duplicate `VALUE=DATE` quirk). Documented the two ways to read the school Outlook calendar, offline behaviour and security rules. Proposed stack in decision 0002 (Tauri 2, React, TypeScript, SQLite). Added `*.ics`, `*.db`, `*.sqlite` to `.gitignore`.
 - Why: The foundation is now clear enough to choose a stack. Feed links contain private tokens and the repo is public.

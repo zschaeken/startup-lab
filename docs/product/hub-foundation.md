@@ -1,40 +1,88 @@
 # Idea F: student hub, foundation
 
-Status: draft (2026-12-07). Zjef still decides the open questions at the bottom.
+Status: draft (2026-12-07, updated after Zjef's answers).
 
 ## Goal in one sentence
-One desktop app that starts with my PC and shows today and this week: classes, school deadlines, student job shifts, side business tasks and my saved web pages.
+One desktop app that shows today and this week: classes, school deadlines, student job shifts, sports, side business tasks and my saved web pages. Data stays up to date in the background without the app running all day.
 
 ## Who it is for
 - First user: me.
 - Later: working students in Flanders who juggle school, a student job and maybe a side business.
 
 ## Version 1 (MVP): only what I need every day
-Rule: read only. The app shows data, it does not change data in other apps.
+Rule: outside sources are read only. The app shows them, it does not change them.
 
 | Feature | Source | Why in v1 |
 |---|---|---|
 | Today and week view | All sources below | This is the core of the app |
-| Canvas deadlines and events | Canvas calendar feed (iCal link) | Easiest source, no login or token needed |
-| Lessons and my agenda | Outlook school calendar (r-number account) | Lessons are only in this calendar |
-| Student job shifts | Manual entry | No public API known, manual is fast to build |
-| Saved web pages | Add link by hand in the app | Simple start, browser extension comes later |
-| Starts with Windows, tray icon | Desktop app | The reason to make an app and not a website |
+| Canvas deadlines | Canvas calendar feed (ICS link) | Easy, no login needed |
+| Lessons and my agenda | Outlook school calendar, published ICS link | Lessons are only in this calendar |
+| Activities from templates (work, training, match) | Own entries, see "Activity templates" | Randstad has no known export, manual must be fast |
+| Saved web pages | Add a link by hand in the app | Simple start, browser extension comes later |
+| Background sync every hour | Windows Task Scheduler, see "How sync works" | Fresh data when I open the app |
 
-Done when: I use it every day for 2 weeks instead of opening Canvas and Outlook separately.
+Done when: I use it every day for 2 weeks instead of opening Canvas, Outlook and Randstad separately.
+
+## Activity templates (reusable events)
+Problem: typing "Work at DAF" plus times and location again for every shift is slow. Same for soccer training and matches.
+
+Solution: the user makes a template once. Adding an event is then: pick template, pick date, done. Fields that are the same every time come from the template. Fields that change are asked each time.
+
+Each template has a type. The type decides which fields are asked:
+
+| Type | Saved in template (asked once) | Asked each time | Extra |
+|---|---|---|---|
+| Work shift | Employer, location, usual start and end, break | Date (time only if it differs) | Hours count towards the 650 hours limit (later, idea E) |
+| Training | Club, location, usual day and time | Nothing, or skip a date | Repeat every week until a chosen date |
+| Match | Club, home location | Date, opponent, home or away, meet-up time | Away: address of the other club |
+| Free event | Title, location | Date, time | For anything else |
+
+Rules:
+- A repeating training creates real entries in the database, so one training can be moved or cancelled without breaking the rest.
+- Editing a template changes future entries only, never past ones.
+- Templates are stored in the local database, so users can share them later as a file if wanted.
+
+## How sync works (light, not running all day)
+Research result: on Windows, a Tauri window uses WebView2, which is Chromium. A hidden window that stays open all day uses about as much memory as Electron. So the screen part should only run when I open it. [GitHub tauri-apps/tauri #5889], [Hopp DEV post]
+
+Design:
+1. **`hub-sync`**: a small separate Rust program without a window. It downloads the feeds, reads them, writes to the local SQLite database and closes. It runs for a few seconds.
+2. **Windows Task Scheduler** starts `hub-sync` every 60 minutes and once at login. The app registers this task itself on first start. Nothing stays running in between.
+3. **The app** (window) only reads the database. When it opens and the data is older than 15 minutes, it starts a sync right away and refreshes the screen. There is also a "sync now" button.
+
+Why 60 minutes and not 30: lessons and deadlines rarely change during the day, and the app syncs anyway when it is opened. Can be set to 30 in the settings.
+
+## How offline works
+- The app always reads from the local database, never straight from the internet.
+- Each source shows its status: "updated 5 min ago", "offline, data from yesterday 14:02", or "sync failed: link no longer valid".
+- A failed sync never deletes old data. It only marks the source as out of date.
+- Data older than 24 hours gets a visible warning.
+
+## Sources: what we know now
+| Source | How | What I found in my own feed |
+|---|---|---|
+| Canvas | Canvas calendar feed (ICS link) | 26 events, all assignments, mostly all-day dates, no lessons. Canvas writes `VALUE=DATE` twice in one line, so the parser must accept that. |
+| Outlook school calendar | Published calendar ICS link | 360 events up to about 2.5 months ahead. Every lesson is a separate event (no repeat rules to unfold). Time zone uses the Windows name "Romance Standard Time", which must be mapped to Europe/Brussels. The description has fixed lines (course code and name, teacher, room, activity), so the app can show course, room and teacher as separate fields. |
+| Student job (Randstad) | Templates, manual | Randstad app export not known. Later: maybe AI reads a screenshot of the schedule. |
+| Saved web pages | In the app | Frog is a film and series tracker, not a bookmark tool. Its browser extension (WXT + Svelte) can serve as an example for a later "save page" extension. |
+
+## Outlook published link: does it update?
+- Yes, the link stays the same and the content changes. Our app downloads it again every hour. Only a downloaded `.ics` file is a frozen copy.
+- Unknown: how fast Microsoft updates the published file after a change. Microsoft only documents that subscribers (like Outlook itself) refresh every few hours. Our app polls itself, so that part is under our control. To test: move an event in Outlook and see when the link shows it. [Microsoft Learn: publish and subscribe calendars], [Microsoft Q&A]
+- Fallback if it is too slow or the school blocks it: Microsoft Graph API with login (may need admin approval from the school).
 
 ## Future upgrades (not in v1)
 Ordered from most to least useful, my guess. To re-order after v1.
 
-1. Notifications before deadlines and shifts.
-2. Browser extension to save pages in one click (maybe reuse Frog).
-3. Google calendar and more accounts.
-4. Student job hours counter (650 hours limit), later all income limits (idea E).
+1. Notifications before deadlines and shifts (the hourly sync can show a Windows notification).
+2. Browser extension to save pages in one click.
+3. Student job hours counter (650 hours limit), later all income limits (idea E).
+4. Google calendar and more accounts.
 5. Side business tasks and deadlines (VAT, Peppol, invoices).
-6. Import shifts from email or PDF schedule.
+6. Import shifts from email, PDF or screenshot (AI).
 7. AI: "what do I need to do today?" summary, and planning study time around shifts.
-8. Phone app or phone view.
-9. Accounts and sync between devices, so other students can use it.
+8. Share templates between students (for example a club's training schedule).
+9. Accounts and sync between devices.
 10. Two-way sync (edit an Outlook event from the hub).
 
 ## Decisions that pick the stack (answered 2026-12-07)
@@ -44,26 +92,16 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | Phone version? | No, desktop only | Schoolwork happens on the computer. An iOS app costs money (Apple developer account) and time. |
 | Where is data stored? | Locally on the PC | No server costs, privacy is simple. The repo is public, so users can run and change it themselves. |
 | User accounts? | Not in the MVP | Only needed if there is ever a cloud version. |
-| Offline? | Must work offline | Show the last synced data, with a clear "last updated" time per source and a warning when it is old. |
-
-## How offline works (the "professional" part)
-- Every sync saves the result in a local database. The app always reads from that database, never straight from the internet.
-- Each source shows its status: "updated 5 min ago", "offline, data from yesterday 14:02", or "sync failed: wrong link".
-- A failed sync never deletes old data. It only marks the source as out of date.
-- Sync runs at start-up, every X minutes, and on a "sync now" button.
-
-## Sources: what we know now
-| Source | How | Status |
-|---|---|---|
-| Canvas deadlines | Canvas calendar feed (iCal link) | Tested with my own feed: 26 events, all assignments, mostly all-day dates. No lessons in this feed. Canvas writes `VALUE=DATE` twice in one line, so the parser must accept that. |
-| Lessons | Outlook school account (r-number mail, Microsoft 365) | Lessons are in the school Outlook calendar. Two ways to connect, see below. |
-| Student job (Randstad) | Separate Randstad app | Not known if it can export to a calendar. v1: manual entry. Later: maybe AI that reads a screenshot of the schedule. |
-| Saved web pages | Frog (own browser extension) | Not checked yet, the external drive with the Frog repo was not connected. |
-
-## Outlook school account: two options
-1. **Published calendar link (try first).** Outlook on the web, Settings, Calendar, Shared calendars, "Publish a calendar". You get an ICS link, so it works exactly like the Canvas feed. No login code needed. Risk: the school can turn publishing off.
-2. **Microsoft Graph API with login (fallback).** The app opens a Microsoft login window and gets read access to the calendar. Needs a free app registration in Microsoft Entra. Risk: many schools only allow apps that an admin approved. Then you get a "need admin approval" screen and this route is closed.
+| Offline? | Must work offline | Show the last synced data with a clear status per source. |
+| Always running? | No | Background sync every hour through Task Scheduler, window only when opened. |
+| License? | Not now | Zjef decides later. |
 
 ## Security rules
 - A calendar feed link contains a private token. Anyone with the link can read the calendar. Links are only stored in the local app settings, never in the repo. `*.ics` is in `.gitignore`.
-- Never put a real feed link in an issue, screenshot or commit.
+- Never put a real feed link, real course data or real names in an issue, screenshot, test or commit. Tests use made-up feeds.
+
+## Sources
+- [Microsoft Learn: publish and subscribe calendars](https://learn.microsoft.com/exchange/sharing/publish-subscribe-calendars)
+- [Microsoft Q&A: calendar subscription does not refresh](https://learn.microsoft.com/en-au/answers/questions/4479407/calendar-subscription-does-not-refresh)
+- [GitHub tauri-apps/tauri #5889: memory usage with WebView2](https://github.com/tauri-apps/tauri/issues/5889)
+- [DEV (Hopp): Tauri vs Electron, the real trade-offs](https://dev.to/gethopp/tauri-vs-electron-performance-bundle-size-and-the-real-trade-offs-1el4)
