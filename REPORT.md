@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Figma connected, Figma steps in the MVP plan
+- What: Checked the Figma connector (works). Added an MVP build order table: step 5 is Figma round 1 (week view), step 8 is Figma round 2 (template screens). Outlook details moved to step 6, templates to 7, Task Scheduler to 9.
+- Why: Zjef wants to iterate the UI in Figma. Design after a plain working version, so the design is based on real data.
+- Files: docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: MVP step 4 on 2026-12-08.
+
 ## 2026-12-07: UI workflow with Figma
 - What: Decided that Zjef designs screens in Figma and Claude implements them in Svelte. Working plain version first, Figma look after. Checked Figma MCP access: remote server on all plans, free plan has a low monthly limit, Education plan more. Added Figma file tips to the foundation doc.
 - Why: Zjef iterates faster on UI in Figma than in code.

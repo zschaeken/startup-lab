@@ -104,10 +104,27 @@ Ordered from most to least useful, my guess. To re-order after v1.
 - Empty links are skipped, so the new file is valid right away.
 - For now the user edits the file by hand. A settings screen in the app comes later.
 
+## MVP build order (updated 2026-12-07)
+
+| Step | What | Status |
+|---|---|---|
+| 1 | First build and tests | Done |
+| 2 | Local settings file for feed links | Done |
+| 3 | Sync Canvas and Outlook into SQLite | Done |
+| 4 | Week view, plain style, with real data and sync status | Planned 2026-12-08 |
+| 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design | After step 4 |
+| 6 | Outlook details: course, room and teacher as separate fields | |
+| 7 | Activity templates: logic and a plain form | |
+| 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | After step 7 |
+| 9 | Task Scheduler: hourly sync without the app open | |
+
+Why Figma comes after a plain version and not before: with real data on screen (360 lessons, long course names, all-day deadlines), the design solves real problems instead of guessed ones.
+
 ## UI workflow (decided 2026-12-07)
 - Zjef designs and iterates screens in Figma, because changing a design there is faster for him than in code. Claude turns the design into Svelte.
 - Order per screen: first a working, plain version (logic and data), then the look from Figma. So step 4 starts plain.
 - Connection: Figma's remote MCP server works on all plans, with a low monthly limit on the free Starter plan. A Figma Education plan (for students) gives a much higher limit. Fallback without connector: export the frame as PNG and share it.
+- Status 2026-12-07: connector works. Zjef's own team is on the Starter plan with a View seat (low limit). He has Full seats on student-tier course teams. Where the Student Hub file lives is still to decide.
 - Figma file tips so the design translates well: one frame per screen at the app window size, Auto Layout everywhere, clear layer names, colors and spacing as variables, repeated parts as components.
 
 ## Sync and database (built in MVP step 3)
