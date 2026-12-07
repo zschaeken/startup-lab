@@ -16,12 +16,18 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Round 3: ideas D (AI compliance check for Flemish creators) and E (student income limits overview), filtered on founder fit. All in `docs/brainstorm/ideas.md`, sources in `docs/brainstorm/research-2026-12.md`.
 - Own idea F (Zjef): desktop app that combines agendas, Canvas tasks, student job, side business tasks and saved web pages. Zjef likes this one most so far.
 - Foundation draft for F: `docs/product/hub-foundation.md` (MVP, future upgrades, stack decisions, open questions).
-- Next step: Zjef answers the open questions and stack decisions in that file, then pick the stack (decision record).
+- Stack decisions answered: desktop only (Windows), local data, no accounts in MVP, offline with clear "last updated" status per source.
+- Stack proposed in `docs/decisions/0002-desktop-stack.md` (Tauri 2, React, TypeScript, SQLite). Not accepted yet.
+- Next step: Zjef approves 0002, tests Outlook "Publish a calendar", picks a license. Then set up the app skeleton in `src/`.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
 - Customer: no preference (B2B or B2C).
 - Goal: portfolio and learning, possibly side income while studying. So: small, uses AI, buildable alone next to school.
+
+## Privacy rules for the hub
+- Calendar feed links (Canvas, Outlook) contain private tokens. Never commit them, never paste them in issues or docs. `*.ics` is ignored by git.
+- Real user data (Zjef's calendar, shifts) stays local. Use made-up test data in tests and examples.
 
 ## Research rules
 - Every idea needs proof of a real problem (law, survey, official numbers, study) with a source link.

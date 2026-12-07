@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: Stack decisions answered, stack proposal
+- What: Zjef answered the stack decisions: desktop only, local data, no accounts in MVP, must work offline. Tested the Canvas feed format (26 assignment events, duplicate `VALUE=DATE` quirk). Documented the two ways to read the school Outlook calendar, offline behaviour and security rules. Proposed stack in decision 0002 (Tauri 2, React, TypeScript, SQLite). Added `*.ics`, `*.db`, `*.sqlite` to `.gitignore`.
+- Why: The foundation is now clear enough to choose a stack. Feed links contain private tokens and the repo is public.
+- Files: docs/product/hub-foundation.md, docs/decisions/0002-desktop-stack.md, .gitignore, CLAUDE.md, REPORT.md
+- Next: Zjef approves or changes 0002, tests "Publish a calendar" in Outlook, picks a license. Frog not checked (T7 drive not connected).
+
 ## 2026-12-07: Foundation draft for idea F
 - What: Wrote `docs/product/hub-foundation.md` with goal, MVP (read only: Canvas feed, Outlook, manual shifts, saved links, tray app), 10 future upgrades and the decisions that pick the stack. Added `docs/product/` to README.
 - Why: Foundation before stack, because the requirements (local or cloud, phone later, other users) decide which stack fits.

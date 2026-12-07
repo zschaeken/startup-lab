@@ -3,6 +3,13 @@
 .env.*
 !.env.example
 
+# Calendar feeds: the file name and URL contain a private token, and the content is personal
+*.ics
+
+# Local app data (the hub stores user data locally, never in the repo)
+*.db
+*.sqlite
+
 # Dependencies and builds
 node_modules/
 dist/
