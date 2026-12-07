@@ -104,6 +104,12 @@ Ordered from most to least useful, my guess. To re-order after v1.
 - Empty links are skipped, so the new file is valid right away.
 - For now the user edits the file by hand. A settings screen in the app comes later.
 
+## UI workflow (decided 2026-12-07)
+- Zjef designs and iterates screens in Figma, because changing a design there is faster for him than in code. Claude turns the design into Svelte.
+- Order per screen: first a working, plain version (logic and data), then the look from Figma. So step 4 starts plain.
+- Connection: Figma's remote MCP server works on all plans, with a low monthly limit on the free Starter plan. A Figma Education plan (for students) gives a much higher limit. Fallback without connector: export the frame as PNG and share it.
+- Figma file tips so the design translates well: one frame per screen at the app window size, Auto Layout everywhere, clear layer names, colors and spacing as variables, repeated parts as components.
+
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.
 - Per feed all events are replaced in one transaction. A feed that fails keeps its old events and only gets an error status. One failing feed does not stop the others.

@@ -25,7 +25,8 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - MVP step 2 done: settings file at `%APPDATA%\be.zschaeken.studenthub\settings.toml`, created on first `hub-sync` run. Always print feed links through `settings::redact_url`.
 - Gotcha: the Claude desktop app is an MSIX package. Files that commands started from Claude create in `%APPDATA%` land in `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\` and are invisible to Notepad, Task Scheduler and Zjef's own terminal. Create the real settings file from a normal Windows Terminal outside Claude.
 - MVP step 3 done: `hub-sync` fetches Canvas and Outlook feeds and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db`. Zjef's real settings file is readable from Claude (writes are not: never write to it from Claude). The database written from Claude lands in the hidden MSIX folder, which is fine for testing.
-- Next step: MVP step 4, week view in the Tauri app that reads the database and shows the sync status per source.
+- UI workflow: Zjef designs in Figma, Claude implements in Svelte. Build a plain working screen first, apply the Figma design after.
+- Next step (planned 2026-12-08): MVP step 4, week view in the Tauri app that reads the database and shows the sync status per source. Estimated 45 to 90 min.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.

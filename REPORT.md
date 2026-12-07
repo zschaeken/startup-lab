@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-07: UI workflow with Figma
+- What: Decided that Zjef designs screens in Figma and Claude implements them in Svelte. Working plain version first, Figma look after. Checked Figma MCP access: remote server on all plans, free plan has a low monthly limit, Education plan more. Added Figma file tips to the foundation doc.
+- Why: Zjef iterates faster on UI in Figma than in code.
+- Files: docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: MVP step 4 (week view) on 2026-12-08.
+
 ## 2026-12-07: MVP step 3, feed sync into SQLite
 - What: Built the real sync in `hub-core`: own ICS parser (`feed.rs`: events, all-day dates, UTC, Windows time zones, text escapes, VALARM blocks ignored, RRULE skipped), HTTP fetch with ureq and Windows TLS (`fetch.rs`, 30 s timeout, 20 MB limit, errors without the link), SQLite store (`store.rs`: sources and events tables, schema version, replace per feed in a transaction, old data kept on failure, removed feeds cleaned up) and the sync loop (`sync.rs`). `hub-sync` prints a result per feed and exits with 1 if a feed failed. Synced both feeds (not only Canvas as planned), because the same code handles both.
 - Result: 35 tests pass, no clippy warnings. Real run: Canvas 26 and Outlook 360 events, 0 skipped, 7 s. All 358 timed Outlook events matched a hand-calculated UTC check against the downloaded file.
