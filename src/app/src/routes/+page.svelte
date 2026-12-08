@@ -1,156 +1,355 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
+  import { openUrl } from "@tauri-apps/plugin-opener";
+  import { onMount } from "svelte";
 
-  let name = $state("");
-  let greetMsg = $state("");
+  // Zelfde vorm als de structs in hub-core (week.rs en status.rs).
+  type WeekItem = {
+    source: string;
+    kind: string;
+    title: string;
+    location: string | null;
+    url: string | null;
+    start_time: string | null;
+    end_time: string | null;
+  };
+  type DayView = { date: string; is_today: boolean; all_day: WeekItem[]; timed: WeekItem[] };
+  type WeekView = { start: string; days: DayView[] };
+  type StatusView = { name: string; state: "ok" | "old" | "failed" | "never"; label: string };
+  type Overview = { settings_path: string; problem: string | null; feeds: StatusView[]; needs_sync: boolean };
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
+  // Hoe vaak de statusteksten ("5 min geleden") vernieuwd worden zolang het venster open is.
+  const REFRESH_MS = 60_000;
+
+  let offset = $state(0);
+  let week = $state<WeekView | null>(null);
+  let overview = $state<Overview | null>(null);
+  let syncing = $state(false);
+  let error = $state<string | null>(null);
+
+  const dayFormat = new Intl.DateTimeFormat("nl-BE", { weekday: "short", day: "numeric", month: "short" });
+  const titleFormat = new Intl.DateTimeFormat("nl-BE", { day: "numeric", month: "long", year: "numeric" });
+
+  // "2026-12-07" met new Date() lezen geeft UTC-middernacht, wat in sommige
+  // tijdzones de vorige dag is. Daarom bouwen we de datum zelf in lokale tijd.
+  function parseDate(text: string): Date {
+    const [year, month, day] = text.split("-").map(Number);
+    return new Date(year, month - 1, day);
   }
+
+  function timeText(item: WeekItem): string {
+    if (!item.start_time) return "";
+    return item.end_time ? `${item.start_time} - ${item.end_time}` : item.start_time;
+  }
+
+  async function loadWeek() {
+    try {
+      week = await invoke<WeekView>("load_week", { offsetWeeks: offset });
+      error = null;
+    } catch (err) {
+      error = String(err);
+    }
+  }
+
+  async function loadOverview() {
+    try {
+      overview = await invoke<Overview>("load_overview");
+    } catch (err) {
+      error = String(err);
+    }
+  }
+
+  async function syncNow() {
+    // Een tweede klik tijdens een sync zou dezelfde feeds dubbel ophalen.
+    if (syncing) return;
+    syncing = true;
+    try {
+      await invoke("sync_now");
+    } catch (err) {
+      error = String(err);
+    } finally {
+      syncing = false;
+    }
+    await Promise.all([loadOverview(), loadWeek()]);
+  }
+
+  // Bij openen en elke minuut: status vernieuwen en syncen als de data te oud is.
+  async function refresh() {
+    await loadOverview();
+    if (overview?.needs_sync) await syncNow();
+  }
+
+  function goToWeek(newOffset: number) {
+    offset = newOffset;
+    loadWeek();
+  }
+
+  onMount(() => {
+    loadWeek();
+    refresh();
+    const timer = setInterval(refresh, REFRESH_MS);
+    return () => clearInterval(timer);
+  });
 </script>
 
-<main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+<main>
+  <header>
+    <h1>
+      {#if week}Week van {titleFormat.format(parseDate(week.start))}{:else}Student Hub{/if}
+    </h1>
+    <nav>
+      <button onclick={() => goToWeek(offset - 1)}>&lsaquo; Vorige</button>
+      <button onclick={() => goToWeek(0)} disabled={offset === 0}>Deze week</button>
+      <button onclick={() => goToWeek(offset + 1)}>Volgende &rsaquo;</button>
+      <button class="sync" onclick={syncNow} disabled={syncing}>
+        {syncing ? "Bezig met syncen..." : "Sync nu"}
+      </button>
+    </nav>
+  </header>
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
-  </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
+  <section class="status" aria-label="Status per bron">
+    {#if overview?.problem}
+      <p class="problem">{overview.problem}<br /><code>{overview.settings_path}</code></p>
+    {/if}
+    {#each overview?.feeds ?? [] as feed (feed.name)}
+      <span class="feed {feed.state}"><span class="dot"></span><strong>{feed.name}</strong> {feed.label}</span>
+    {/each}
+  </section>
 
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
+  {#if error}
+    <p class="problem">{error}</p>
+  {/if}
+
+  {#if week}
+    <section class="week">
+      {#each week.days as day (day.date)}
+        <div class="day" class:today={day.is_today}>
+          <h2>{dayFormat.format(parseDate(day.date))}</h2>
+
+          {#each day.all_day as item, index (index)}
+            {@render event(item)}
+          {/each}
+          {#each day.timed as item, index (index)}
+            {@render event(item)}
+          {/each}
+          {#if day.all_day.length === 0 && day.timed.length === 0}
+            <p class="empty">Niets gepland</p>
+          {/if}
+        </div>
+      {/each}
+    </section>
+  {/if}
 </main>
 
+{#snippet event(item: WeekItem)}
+  <article class="event {item.kind}" class:all-day={!item.start_time}>
+    {#if item.start_time}<span class="time">{timeText(item)}</span>{/if}
+    {#if item.url}
+      <!-- Link openen in de gewone browser, niet in het app-venster. -->
+      <button class="title link" onclick={() => openUrl(item.url!)}>{item.title}</button>
+    {:else}
+      <span class="title">{item.title}</span>
+    {/if}
+    {#if item.location}<span class="location">{item.location}</span>{/if}
+  </article>
+{/snippet}
+
 <style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
-
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
-
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
-
-  color: #0f0f0f;
-  background-color: #f6f6f6;
-
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
-
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
-  cursor: pointer;
-}
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
-
-input,
-button {
-  outline: none;
-}
-
-#greet-input {
-  margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
+  :global(body) {
+    margin: 0;
+    font-family: "Segoe UI", -apple-system, system-ui, sans-serif;
+    font-size: 14px;
+    color: #1a1a1a;
+    background: #f5f5f5;
   }
 
-  a:hover {
-    color: #24c8db;
+  main {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 12px 16px;
+    box-sizing: border-box;
+    gap: 8px;
   }
 
-  input,
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  h1 {
+    font-size: 20px;
+    margin: 0;
+  }
+
+  nav {
+    display: flex;
+    gap: 6px;
+  }
+
   button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
+    font: inherit;
+    padding: 4px 10px;
+    border: 1px solid #c8c8c8;
+    border-radius: 4px;
+    background: #fff;
+    cursor: pointer;
   }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
 
+  button:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+
+  .sync {
+    margin-left: 12px;
+  }
+
+  .status {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    font-size: 13px;
+    color: #555;
+  }
+
+  .feed {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #999;
+  }
+
+  .ok .dot {
+    background: #2e8b57;
+  }
+
+  .old .dot {
+    background: #d49a00;
+  }
+
+  .failed .dot {
+    background: #c0392b;
+  }
+
+  .problem {
+    margin: 0;
+    padding: 6px 10px;
+    border-left: 3px solid #c0392b;
+    background: #fff;
+  }
+
+  .week {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .day {
+    background: #fff;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    padding: 6px;
+    overflow-y: auto;
+  }
+
+  .day.today {
+    border-color: #2b6cb0;
+    box-shadow: inset 0 3px 0 #2b6cb0;
+  }
+
+  h2 {
+    font-size: 13px;
+    margin: 0 0 6px;
+    text-transform: capitalize;
+  }
+
+  .event {
+    display: flex;
+    flex-direction: column;
+    padding: 4px 6px;
+    margin-bottom: 4px;
+    border-left: 3px solid #999;
+    background: #fafafa;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .event.outlook {
+    border-left-color: #2b6cb0;
+  }
+
+  .event.canvas {
+    border-left-color: #d9534f;
+  }
+
+  .event.all-day {
+    background: #fff4f0;
+  }
+
+  .time {
+    color: #555;
+  }
+
+  .title {
+    font-weight: 600;
+  }
+
+  .title.link {
+    padding: 0;
+    border: none;
+    background: none;
+    text-align: left;
+    color: inherit;
+    text-decoration: underline dotted;
+  }
+
+  .location {
+    color: #666;
+  }
+
+  .empty {
+    color: #999;
+    font-size: 12px;
+    margin: 0;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :global(body) {
+      color: #eee;
+      background: #1e1e1e;
+    }
+
+    button,
+    .day,
+    .problem {
+      background: #2a2a2a;
+      border-color: #444;
+      color: inherit;
+    }
+
+    .event {
+      background: #333;
+    }
+
+    .event.all-day {
+      background: #3a2c28;
+    }
+
+    .status,
+    .time,
+    .location {
+      color: #aaa;
+    }
+  }
 </style>

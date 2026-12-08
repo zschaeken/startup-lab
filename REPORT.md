@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-08: MVP step 4, plain week view
+- What: The Tauri window now shows a week (Monday to Sunday) from the local database, with previous, this and next week buttons and a "Sync nu" button. Above the week a status line per feed ("bijgewerkt 5 min geleden", "verouderd", "sync mislukt ... Data van ..."). The app syncs on opening when the last attempt is older than 15 minutes, and checks this every minute while open. Week and status logic in `hub-core` (`week.rs`, `status.rs`), file locations per system in `paths.rs` (Windows and macOS). The database waits up to 5 s when the background sync writes at the same time. Template logos removed, window 1200x800.
+- Result: 54 tests pass (19 new), no clippy warnings, `npm run check` 0 errors. Real run: on opening, the app synced both feeds by itself (Canvas 26, Outlook 360), this week holds 3 deadlines and 9 lessons. The look of the screen was not checked by Claude (no screen access), Zjef checks it.
+- Choices: week and status logic in Rust instead of TypeScript, because Rust already has tests and `hub-sync` can reuse it. Own small path helper instead of the `dirs` crate: three cases, easy to test. Auto sync looks at the last attempt, not the last success, so without internet it does not retry on every start.
+- Known limit: an event with an hour only shows on its start day.
+- Files: src/crates/hub-core/src (lib.rs, paths.rs, week.rs, status.rs, store.rs, model.rs, settings.rs), src/app/src-tauri (src/lib.rs, Cargo.toml, tauri.conf.json), src/app/src (routes/+page.svelte, app.html), src/app/static (logos removed), src/Cargo.lock, src/README.md, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: MVP step 5, Figma round 1.
+
 ## 2026-12-08: Mac support decided
 - What: Decision 0003: the hub also runs on macOS, Windows stays the main platform. Step 4 gets file locations that work on both systems, step 9 gets launchd next to Task Scheduler, and new step 10 builds the Mac app with GitHub Actions for a Mac tester. Checked Figma: the Education team is verified and Zjef is admin.
 - Why: A second tester at the same school (same Canvas and Outlook feeds) uses a Mac. Paths are cheapest to fix now, before more code depends on them.

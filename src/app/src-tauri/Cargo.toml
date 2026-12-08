@@ -16,6 +16,8 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 hub-core = { path = "../../crates/hub-core" }
+# Zelfde versie als hub-core, voor datums in de weekweergave.
+chrono = "0.4.45"
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }

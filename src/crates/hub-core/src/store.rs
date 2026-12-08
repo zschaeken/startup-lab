@@ -5,10 +5,10 @@
 use std::fs;
 use std::path::Path;
 
-use chrono::Utc;
+use chrono::{Days, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::model::Event;
+use crate::model::{Event, EventTime};
 use crate::settings::FeedKind;
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
@@ -49,6 +49,19 @@ pub struct SourceStatus {
     pub event_count: i64,
 }
 
+/// Een event zoals het in de database staat, met de bron erbij.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredEvent {
+    pub source: String,
+    pub kind: String,
+    pub title: String,
+    pub description: Option<String>,
+    pub location: Option<String>,
+    pub url: Option<String>,
+    pub start: EventTime,
+    pub end: EventTime,
+}
+
 pub struct Store {
     conn: Connection,
 }
@@ -71,6 +84,9 @@ impl Store {
     fn init(conn: Connection) -> Result<Self, String> {
         // Foreign keys staan in SQLite standaard uit.
         conn.pragma_update(None, "foreign_keys", true).map_err(db_error)?;
+        // De app en de achtergrond-sync kunnen tegelijk schrijven. Wacht dan
+        // even op de andere in plaats van meteen "database is locked" te geven.
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(db_error)?;
         let store = Store { conn };
         store.migrate()?;
         Ok(store)
@@ -180,6 +196,50 @@ impl Store {
             .map_err(db_error)
     }
 
+    /// Events die ruwweg tussen twee datums vallen (`to` niet inbegrepen).
+    ///
+    /// Er staan hele dagen ("2026-12-08") en UTC-tijden ("2026-12-08T07:30:00Z")
+    /// door elkaar. Daarom filtert de query met een dag marge aan elke kant
+    /// en doet de weekweergave de precieze controle in lokale tijd.
+    pub fn events_between(&self, from: NaiveDate, to: NaiveDate) -> Result<Vec<StoredEvent>, String> {
+        let from_text = (from - Days::new(1)).format("%Y-%m-%d").to_string();
+        let to_text = (to + Days::new(1)).format("%Y-%m-%d").to_string();
+        let mut statement = self
+            .conn
+            .prepare(
+                "SELECT e.source, s.kind, e.title, e.description, e.location, e.url, e.start_at, e.end_at
+                 FROM events e JOIN sources s ON s.name = e.source
+                 WHERE e.start_at < ?2 AND e.end_at >= ?1
+                 ORDER BY e.start_at",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map(params![from_text, to_text], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                ))
+            })
+            .map_err(db_error)?;
+
+        let mut events = Vec::new();
+        for row in rows {
+            let (source, kind, title, description, location, url, start, end) = row.map_err(db_error)?;
+            // Een rij met een kapotte datum slaan we over in plaats van de hele week te laten falen.
+            let (Some(start), Some(end)) = (EventTime::from_db_text(&start), EventTime::from_db_text(&end)) else {
+                continue;
+            };
+            events.push(StoredEvent { source, kind, title, description, location, url, start, end });
+        }
+        Ok(events)
+    }
+
     /// Aantal opgeslagen events van een bron.
     pub fn count_events(&self, source: &str) -> Result<i64, String> {
         self.conn
@@ -209,7 +269,6 @@ fn db_error(err: rusqlite::Error) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::EventTime;
     use chrono::NaiveDate;
 
     fn sample_event(key: &str) -> Event {
@@ -279,6 +338,24 @@ mod tests {
         assert_eq!(store.remove_sources_except(&["Canvas"]).unwrap(), 1);
         assert_eq!(store.count_events("Oud").unwrap(), 0);
         assert!(store.source_status("Oud").unwrap().is_none());
+    }
+
+    #[test]
+    fn events_between_uses_a_margin_and_skips_far_events() {
+        let mut store = Store::open_in_memory().unwrap();
+        let mut inside = sample_event("binnen");
+        inside.start = EventTime::from_db_text("2026-12-09T07:30:00Z").unwrap();
+        inside.end = EventTime::from_db_text("2026-12-09T09:30:00Z").unwrap();
+        let mut far = sample_event("ver");
+        far.start = EventTime::AllDay(NaiveDate::from_ymd_opt(2027, 1, 20).unwrap());
+        far.end = far.start;
+        store.replace_events("Canvas", FeedKind::Canvas, &[inside, far, sample_event("dag")]).unwrap();
+
+        let from = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        let events = store.events_between(from, from + Days::new(7)).unwrap();
+        let titles: Vec<&str> = events.iter().map(|event| event.title.as_str()).collect();
+        assert_eq!(titles, vec!["Test dag", "Test binnen"], "gesorteerd op start, zonder het verre event");
+        assert_eq!(events[0].kind, "canvas");
     }
 
     #[test]

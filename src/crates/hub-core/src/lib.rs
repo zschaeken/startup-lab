@@ -6,6 +6,9 @@
 pub mod feed;
 pub mod fetch;
 pub mod model;
+pub mod paths;
 pub mod settings;
+pub mod status;
 pub mod store;
 pub mod sync;
+pub mod week;

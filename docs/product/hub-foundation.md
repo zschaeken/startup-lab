@@ -98,7 +98,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | License? | Not now | Zjef decides later. |
 
 ## Settings file (built in MVP step 2)
-- Location: `%APPDATA%\be.zschaeken.studenthub\settings.toml`. Same folder name as the Tauri app identifier, so the app and `hub-sync` share it.
+- Location: `%APPDATA%\be.zschaeken.studenthub\settings.toml` (macOS: `~/Library/Application Support/be.zschaeken.studenthub/`, since step 4). Same folder name as the Tauri app identifier, so the app and `hub-sync` share it.
 - Created automatically on the first run, with comments that explain where to find each link.
 - Checks: interval 15 to 1440 minutes, unique feed names, only `https://` or `webcal://`, a clear error for an Outlook `.html` link, and typos in field names are reported instead of ignored.
 - Empty links are skipped, so the new file is valid right away.
@@ -111,7 +111,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 1 | First build and tests | Done |
 | 2 | Local settings file for feed links | Done |
 | 3 | Sync Canvas and Outlook into SQLite | Done |
-| 4 | Week view, plain style, with real data and sync status. Also: file locations that work on Windows and macOS | Next |
+| 4 | Week view, plain style, with real data and sync status. Also: file locations that work on Windows and macOS | Done |
 | 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design | After step 4 |
 | 6 | Outlook details: course, room and teacher as separate fields | |
 | 7 | Activity templates: logic and a plain form | |
@@ -129,6 +129,14 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - Connection: Figma's remote MCP server works on all plans, with a low monthly limit on the free Starter plan. A Figma Education plan (for students) gives a much higher limit. Fallback without connector: export the frame as PNG and share it.
 - Status 2026-12-08: connector works. Zjef's own team is now on the Education (student) plan, verified, with Zjef as admin. The Student Hub file goes there. The connector showed his seat as "View" earlier that day, while the admin page shows no seat at all (Education has no paid seats). Editing is checked when the file is made in step 5.
 - Figma file tips so the design translates well: one frame per screen at the app window size, Auto Layout everywhere, clear layer names, colors and spacing as variables, repeated parts as components.
+
+## Week view (built in MVP step 4)
+- The window shows one week (Monday to Sunday) with buttons for previous, this and next week, and a "Sync nu" button.
+- Above the week: one status line per feed, for example "bijgewerkt 5 min geleden", "verouderd" after 24 hours, or "sync mislukt: ... Data van 2 uur geleden". Feeds that never synced say so.
+- On opening, the app syncs when the last attempt for a feed is more than 15 minutes ago. It looks at the last attempt, not the last success, so without internet it does not retry on every start. While the window is open it checks this every minute.
+- Times are shown in the time zone of the computer. Deadlines without an hour sit at the top of the day. A multi-day all-day event shows on every day (ICS end date not included).
+- Known limit: an event with an hour only shows on the day it starts. Events over midnight are rare in our feeds.
+- File locations come from `hub-core/src/paths.rs`: Windows `%APPDATA%` (settings) and `%LOCALAPPDATA%` (database), macOS `~/Library/Application Support` for both, Linux the XDG folders.
 
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.

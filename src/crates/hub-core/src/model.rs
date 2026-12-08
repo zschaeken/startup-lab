@@ -45,6 +45,31 @@ impl EventTime {
     pub fn is_all_day(&self) -> bool {
         matches!(self, EventTime::AllDay(_))
     }
+
+    /// Omgekeerde van `to_db_text`. `None` bij tekst die niet klopt.
+    pub fn from_db_text(text: &str) -> Option<EventTime> {
+        if let Ok(date) = NaiveDate::parse_from_str(text, "%Y-%m-%d") {
+            return Some(EventTime::AllDay(date));
+        }
+        DateTime::parse_from_rfc3339(text)
+            .ok()
+            .map(|moment| EventTime::At(moment.with_timezone(&Utc)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn db_text_round_trip() {
+        let day = EventTime::AllDay(NaiveDate::from_ymd_opt(2026, 12, 8).unwrap());
+        let moment = EventTime::At(Utc.with_ymd_and_hms(2026, 12, 8, 7, 30, 0).unwrap());
+        assert_eq!(EventTime::from_db_text(&day.to_db_text()), Some(day));
+        assert_eq!(EventTime::from_db_text(&moment.to_db_text()), Some(moment));
+        assert_eq!(EventTime::from_db_text("geen datum"), None);
+    }
 }
 
 /// Een event uit een feed, klaar om op te slaan.

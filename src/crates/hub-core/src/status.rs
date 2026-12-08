@@ -1,0 +1,169 @@
+//! Sync-status per bron, als korte tekst voor de gebruiker.
+//!
+//! Offline werken mag, maar de gebruiker moet altijd zien hoe oud de data is.
+
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+
+use crate::store::SourceStatus;
+
+/// Na zoveel uur zonder gelukte sync krijgt een bron een zichtbare waarschuwing.
+const OLD_AFTER_HOURS: i64 = 24;
+/// Bij het openen van de app syncen we als de laatste poging langer geleden is.
+pub const AUTO_SYNC_AFTER_MINUTES: i64 = 15;
+
+/// Toestand van een bron. De UI kiest hiermee een kleur of icoon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SyncState {
+    Ok,
+    /// Gelukt, maar langer dan een dag geleden.
+    Old,
+    /// De laatste poging mislukte. Oude data blijft zichtbaar.
+    Failed,
+    /// Nog nooit gesynct.
+    Never,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StatusView {
+    pub name: String,
+    pub state: SyncState,
+    pub label: String,
+}
+
+/// Zet de status uit de database om naar een tekst zoals "bijgewerkt 5 min geleden".
+pub fn describe(name: &str, status: Option<&SourceStatus>, now: DateTime<Utc>) -> StatusView {
+    let last_success = status.and_then(|status| parse_utc(status.last_success.as_deref()?));
+    let last_error = status.and_then(|status| status.last_error.clone());
+
+    let (state, label) = match (last_error, last_success) {
+        (Some(error), Some(success)) => (
+            SyncState::Failed,
+            format!("sync mislukt: {error}. Data van {}", relative_age(success, now)),
+        ),
+        (Some(error), None) => (SyncState::Failed, format!("sync mislukt: {error}")),
+        (None, Some(success)) if (now - success).num_hours() >= OLD_AFTER_HOURS => {
+            (SyncState::Old, format!("verouderd: bijgewerkt {}", relative_age(success, now)))
+        }
+        (None, Some(success)) => (SyncState::Ok, format!("bijgewerkt {}", relative_age(success, now))),
+        (None, None) => (SyncState::Never, "nog niet gesynct".to_string()),
+    };
+    StatusView { name: name.to_string(), state, label }
+}
+
+/// Moet de app bij het openen meteen syncen?
+///
+/// We kijken naar de laatste poging en niet naar de laatste gelukte sync:
+/// zonder internet zou de app anders bij elke start opnieuw proberen.
+pub fn needs_sync<'a>(statuses: impl IntoIterator<Item = Option<&'a SourceStatus>>, now: DateTime<Utc>) -> bool {
+    statuses.into_iter().any(|status| {
+        let last_attempt = status.and_then(|status| parse_utc(status.last_attempt.as_deref()?));
+        match last_attempt {
+            Some(attempt) => (now - attempt).num_minutes() >= AUTO_SYNC_AFTER_MINUTES,
+            None => true,
+        }
+    })
+}
+
+/// "net nu", "5 min geleden", "3 uur geleden", "2 dagen geleden".
+pub fn relative_age(since: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let minutes = (now - since).num_minutes();
+    // Een klok die achterloopt kan een negatief verschil geven: toon dan "net nu".
+    if minutes < 1 {
+        return "net nu".to_string();
+    }
+    if minutes < 60 {
+        return format!("{minutes} min geleden");
+    }
+    let hours = minutes / 60;
+    if hours < 24 {
+        return format!("{hours} uur geleden");
+    }
+    match hours / 24 {
+        1 => "1 dag geleden".to_string(),
+        days => format!("{days} dagen geleden"),
+    }
+}
+
+/// Leest een tijd zoals de database hem bewaart ("2026-12-08T07:30:00Z").
+fn parse_utc(text: &str) -> Option<DateTime<Utc>> {
+    DateTime::parse_from_rfc3339(text).ok().map(|moment| moment.with_timezone(&Utc))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{Duration, TimeZone};
+
+    fn now() -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 12, 8, 12, 0, 0).unwrap()
+    }
+
+    fn text(moment: DateTime<Utc>) -> String {
+        moment.format("%Y-%m-%dT%H:%M:%SZ").to_string()
+    }
+
+    fn status(success_ago: Option<Duration>, attempt_ago: Option<Duration>, error: Option<&str>) -> SourceStatus {
+        SourceStatus {
+            name: "Canvas".to_string(),
+            kind: "canvas".to_string(),
+            last_attempt: attempt_ago.map(|ago| text(now() - ago)),
+            last_success: success_ago.map(|ago| text(now() - ago)),
+            last_error: error.map(str::to_string),
+            event_count: 3,
+        }
+    }
+
+    #[test]
+    fn relative_age_texts() {
+        assert_eq!(relative_age(now(), now()), "net nu");
+        assert_eq!(relative_age(now() + Duration::minutes(5), now()), "net nu");
+        assert_eq!(relative_age(now() - Duration::minutes(5), now()), "5 min geleden");
+        assert_eq!(relative_age(now() - Duration::minutes(59), now()), "59 min geleden");
+        assert_eq!(relative_age(now() - Duration::minutes(60), now()), "1 uur geleden");
+        assert_eq!(relative_age(now() - Duration::hours(25), now()), "1 dag geleden");
+        assert_eq!(relative_age(now() - Duration::days(3), now()), "3 dagen geleden");
+    }
+
+    #[test]
+    fn fresh_source_is_ok() {
+        let fresh = status(Some(Duration::minutes(5)), Some(Duration::minutes(5)), None);
+        let view = describe("Canvas", Some(&fresh), now());
+        assert_eq!(view.state, SyncState::Ok);
+        assert_eq!(view.label, "bijgewerkt 5 min geleden");
+    }
+
+    #[test]
+    fn source_older_than_a_day_gets_a_warning() {
+        let old = status(Some(Duration::hours(30)), Some(Duration::hours(30)), None);
+        assert_eq!(describe("Canvas", Some(&old), now()).state, SyncState::Old);
+    }
+
+    #[test]
+    fn failed_source_still_says_how_old_the_data_is() {
+        let failed = status(Some(Duration::hours(2)), Some(Duration::minutes(1)), Some("geen internet"));
+        let view = describe("Canvas", Some(&failed), now());
+        assert_eq!(view.state, SyncState::Failed);
+        assert_eq!(view.label, "sync mislukt: geen internet. Data van 2 uur geleden");
+    }
+
+    #[test]
+    fn unknown_source_was_never_synced() {
+        assert_eq!(describe("Canvas", None, now()).state, SyncState::Never);
+    }
+
+    #[test]
+    fn needs_sync_looks_at_the_last_attempt() {
+        let recent = status(Some(Duration::minutes(5)), Some(Duration::minutes(5)), None);
+        let old = status(Some(Duration::minutes(20)), Some(Duration::minutes(20)), None);
+        // Mislukt maar net geprobeerd: niet meteen opnieuw.
+        let failed_recently = status(None, Some(Duration::minutes(2)), Some("geen internet"));
+
+        assert!(!needs_sync([Some(&recent)], now()));
+        assert!(!needs_sync([Some(&recent), Some(&failed_recently)], now()));
+        assert!(needs_sync([Some(&recent), Some(&old)], now()));
+        assert!(needs_sync([Some(&recent), None], now()), "nieuwe feed zonder status");
+        assert!(!needs_sync([], now()), "geen feeds, niets te doen");
+    }
+}

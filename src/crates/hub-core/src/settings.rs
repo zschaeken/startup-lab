@@ -1,8 +1,9 @@
 //! Lokale instellingen: welke feeds gesynct worden en hoe vaak.
 //!
-//! Het bestand staat in %APPDATA%\be.zschaeken.studenthub\settings.toml,
-//! dus buiten de repo. Feed-links bevatten een geheime token en mogen nooit
-//! in git, logs of screenshots belanden.
+//! Het bestand staat in de map voor app-gegevens (zie `paths`), dus buiten de repo.
+//! Op Windows: %APPDATA%\be.zschaeken.studenthub\settings.toml.
+//! Feed-links bevatten een geheime token en mogen nooit in git, logs of
+//! screenshots belanden.
 
 use std::fmt;
 use std::fs;
@@ -10,8 +11,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 
-/// Zelfde naam als de Tauri-identifier, zodat app en hub-sync dezelfde map gebruiken.
-pub const APP_ID: &str = "be.zschaeken.studenthub";
+use crate::paths;
+
+pub use crate::paths::APP_ID;
 const FILE_NAME: &str = "settings.toml";
 
 /// Vaker dan elk kwartier heeft geen zin: lessen en deadlines veranderen zelden.
@@ -95,7 +97,7 @@ impl Settings {
 /// Wat er mis kan gaan bij het lezen van de instellingen.
 #[derive(Debug)]
 pub enum SettingsError {
-    /// %APPDATA% bestaat niet (zou op Windows niet mogen gebeuren).
+    /// De map voor app-gegevens werd niet gevonden (omgevingsvariabele ontbreekt).
     NoConfigDir,
     Io(std::io::Error),
     /// Het bestand is geen geldige TOML of heeft onbekende velden.
@@ -107,7 +109,7 @@ pub enum SettingsError {
 impl fmt::Display for SettingsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SettingsError::NoConfigDir => write!(f, "de map %APPDATA% werd niet gevonden"),
+            SettingsError::NoConfigDir => write!(f, "de map voor app-gegevens werd niet gevonden"),
             SettingsError::Io(err) => write!(f, "bestand lezen of schrijven mislukt: {err}"),
             SettingsError::Parse(msg) => write!(f, "fout in het bestand: {msg}"),
             SettingsError::Invalid(msg) => write!(f, "ongeldige instelling: {msg}"),
@@ -125,17 +127,17 @@ impl From<std::io::Error> for SettingsError {
 
 /// Standaardlocatie van het instellingenbestand.
 pub fn default_path() -> Result<PathBuf, SettingsError> {
-    let app_data = std::env::var_os("APPDATA").ok_or(SettingsError::NoConfigDir)?;
-    Ok(PathBuf::from(app_data).join(APP_ID).join(FILE_NAME))
+    let dirs = paths::app_dirs().ok_or(SettingsError::NoConfigDir)?;
+    Ok(dirs.config.join(FILE_NAME))
 }
 
 /// Standaardlocatie van de database.
 ///
-/// In %LOCALAPPDATA% en niet in %APPDATA%: de database is een kopie van
-/// online data en hoeft niet mee te "roamen" naar een andere pc.
+/// In de data-map en niet bij de instellingen: de database is een kopie van
+/// online data en hoeft op Windows niet mee te "roamen" naar een andere pc.
 pub fn default_db_path() -> Result<PathBuf, SettingsError> {
-    let local_data = std::env::var_os("LOCALAPPDATA").ok_or(SettingsError::NoConfigDir)?;
-    Ok(PathBuf::from(local_data).join(APP_ID).join("hub.db"))
+    let dirs = paths::app_dirs().ok_or(SettingsError::NoConfigDir)?;
+    Ok(dirs.data.join("hub.db"))
 }
 
 /// Leest de instellingen. Bestaat het bestand nog niet, dan wordt eerst
