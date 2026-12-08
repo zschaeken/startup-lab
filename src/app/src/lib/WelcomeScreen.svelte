@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import { APP_NAME } from "./brand.ts";
   import { KINDS } from "./guide.ts";
@@ -32,7 +33,7 @@
       {#each KINDS as info (info.kind)}
         <label class="option">
           <input type="checkbox" bind:checked={picked[info.kind]} />
-          <span class="tile" data-color={info.color}>{info.letter}</span>
+          <span class="tile" data-color={info.color}><Icon name={info.icon} size={17} /></span>
           <span class="option-text">
             <strong>{info.label}</strong>
             <span>{info.description}</span>

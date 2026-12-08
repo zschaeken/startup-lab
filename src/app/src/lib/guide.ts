@@ -3,6 +3,7 @@
 // gemaakt waar persoonlijke gegevens stonden.
 
 import { APP_NAME } from "./brand.ts";
+import type { IconName } from "./icons.ts";
 import type { ColorName, FeedKind } from "./types.ts";
 
 export type KindInfo = {
@@ -11,18 +12,19 @@ export type KindInfo = {
   description: string;
   /** Kleur van het tegeltje, uit de vakkleuren van theme.css. */
   color: ColorName;
-  letter: string;
+  /** Eigen neutraal icoon op het tegeltje, niet het logo van het merk. */
+  icon: IconName;
 };
 
 export const KINDS: KindInfo[] = [
-  { kind: "canvas", label: "Canvas", description: "Lessen, taken en deadlines van school", color: "pink", letter: "C" },
-  { kind: "outlook", label: "Outlook", description: "Je lesrooster uit Outlook op het web", color: "blue", letter: "O" },
+  { kind: "canvas", label: "Canvas", description: "Lessen, taken en deadlines van school", color: "pink", icon: "tasks" },
+  { kind: "outlook", label: "Outlook", description: "Je lesrooster uit Outlook op het web", color: "blue", icon: "lessons" },
   {
     kind: "other",
     label: "Andere agenda",
     description: "Google Agenda, iCloud, je sportclub: elke ICS-link",
     color: "teal",
-    letter: "A",
+    icon: "calendar",
   },
 ];
 

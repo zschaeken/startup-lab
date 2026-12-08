@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-08: job 3, own icon set
+- What: all icons are drawn new, in an own style: 24 x 24 grid, a 1.75 line with round ends, straight lines and 45 degree edges like the fold in the logo, sheets (calendar, tasks) with a folded corner. The drawings moved to `lib/icons.ts` (so plain `.ts` files know the names), `Icon.svelte` only draws. New names: `tasks`, `lessons`, `clock`, `link`, `undo`. The letter tiles that stood in for icons are icons now: Canvas (tasks) and Outlook (lessons) on the Start cards, in Instellingen, the guide, the add window and the welcome screen, and the six choices in "Kaart toevoegen". Canvas and Outlook get a neutral sign, not their brand logo. Link tiles keep their letter (that is the first letter of the link, not a stand-in).
+- Why: job 3 of `docs/product/fable-prompt.md`. The old lines came from Lucide.
+- Decided without Zjef (he was asleep and said to decide): the style above. The set is in Figma, section "7. Iconen: eigen set (gebouwd)" on the current design page.
+- Check: `npm run check` gives 0 errors and 0 warnings. All 24 icons seen at 48, 24 and 16 px in the browser, and the Start page with demo data.
+- Weight: `icons.ts` is 2.8 KB of text. No package, no image.
+- Files: src/app/src/lib/icons.ts (new), src/app/src/lib/Icon.svelte, guide.ts, FeedDialog.svelte, GuideDialog.svelte, SettingsPage.svelte, StartPage.svelte, WelcomeScreen.svelte, REPORT.md
+- Next: job 4, the Start page.
+
 ## 2026-12-08: orange accent, trademark lookup, CSP and a smaller exe
 - What:
   - Accent colour is orange like the logo (Zjef's choice): `--accent` `#dc5200`, `--accent-text` `#b84300`, dark theme `#ff7a1a` and `#ff9f52`. Deeper than the logo tile because white text on `#ff6a1a` only reaches 2.9:1. The Figma variable `accent` got the same values. The course colour "Blauw" stays blue.

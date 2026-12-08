@@ -373,7 +373,7 @@
         <div class="group">
           {#each feeds as feed (feed.id)}
             <div class="row">
-              <span class="tile" data-color={kindInfo(feed.kind).color}>{kindInfo(feed.kind).letter}</span>
+              <span class="tile" data-color={kindInfo(feed.kind).color}><Icon name={kindInfo(feed.kind).icon} size={15} /></span>
               <span class="text">
                 <span class="row-title">{feed.name}</span>
                 <span class="hint status {feed.status.state}">

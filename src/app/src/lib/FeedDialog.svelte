@@ -71,7 +71,7 @@
 <form class="dialog" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label="Agenda aanpassen">
   <header class="dialog-head">
     <div class="heading">
-      <span class="tile" data-color={kindInfo(feed.kind).color}>{kindInfo(feed.kind).letter}</span>
+      <span class="tile" data-color={kindInfo(feed.kind).color}><Icon name={kindInfo(feed.kind).icon} size={17} /></span>
       <div>
         <h2>Agenda aanpassen</h2>
         <p class="subtitle">{kindInfo(feed.kind).label}</p>

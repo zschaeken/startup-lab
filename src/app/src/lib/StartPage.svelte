@@ -1,5 +1,5 @@
 <script lang="ts">
-  import Icon from "./Icon.svelte";
+  import Icon, { type IconName } from "./Icon.svelte";
   import { dayLabel, dateText, longDay } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import {
@@ -232,13 +232,13 @@
   }
 
   // ---- Kaart toevoegen ----
-  const CHOICES: { kind: CardKind; label: string; hint: string; color: ColorName; letter: string }[] = [
-    { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", letter: "K" },
-    { kind: "photo", label: "Foto", hint: "Je achtergrond", color: "pink", letter: "F" },
-    { kind: "canvas", label: "Canvas", hint: "Wat je moet inleveren", color: kindInfo("canvas").color, letter: "C" },
-    { kind: "outlook", label: "Outlook", hint: "Je lessen van vandaag", color: kindInfo("outlook").color, letter: "O" },
-    { kind: "link", label: "Link", hint: "Een site die je vaak opent", color: "blue", letter: "L" },
-    { kind: "group", label: "Map", hint: "Een groep links", color: "orange", letter: "M" },
+  const CHOICES: { kind: CardKind; label: string; hint: string; color: ColorName; icon: IconName }[] = [
+    { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", icon: "clock" },
+    { kind: "photo", label: "Foto", hint: "Je achtergrond", color: "pink", icon: "image" },
+    { kind: "canvas", label: "Canvas", hint: "Wat je moet inleveren", color: kindInfo("canvas").color, icon: kindInfo("canvas").icon },
+    { kind: "outlook", label: "Outlook", hint: "Je lessen van vandaag", color: kindInfo("outlook").color, icon: kindInfo("outlook").icon },
+    { kind: "link", label: "Link", hint: "Een site die je vaak opent", color: "blue", icon: "link" },
+    { kind: "group", label: "Map", hint: "Een groep links", color: "orange", icon: "folder" },
   ];
 
   const missingGroups = $derived(groupNames(links).filter((name) => !visible.includes(`group:${name}`)));
@@ -313,7 +313,7 @@
             {:else}
               {#each CHOICES as choice (choice.kind)}
                 <button class="choice" disabled={chosen(choice.kind)} onclick={() => choose(choice.kind)}>
-                  <span class="choice-tile" data-color={choice.color}>{choice.letter}</span>
+                  <span class="choice-tile" data-color={choice.color}><Icon name={choice.icon} size={16} /></span>
                   <span class="choice-text">
                     <strong>{choice.label}</strong>
                     <span>{chosen(choice.kind) ? "Staat er al" : choice.hint}</span>
@@ -389,7 +389,7 @@
         {/if}
 
         {#if kind === "canvas"}
-          <h2><span class="mini" data-color={kindInfo("canvas").color}>C</span> Canvas</h2>
+          <h2><span class="mini" data-color={kindInfo("canvas").color}><Icon name={kindInfo("canvas").icon} size={11} /></span> Canvas</h2>
           {#if missing("canvas")}
             <button class="btn small connect" onclick={() => onconnect("canvas")}>Canvas koppelen</button>
           {:else}
@@ -411,7 +411,7 @@
           </div>
           {/if}
         {:else if kind === "outlook"}
-          <h2><span class="mini" data-color={kindInfo("outlook").color}>O</span> Vandaag</h2>
+          <h2><span class="mini" data-color={kindInfo("outlook").color}><Icon name={kindInfo("outlook").icon} size={11} /></span> Vandaag</h2>
           {#if missing("outlook")}
             <button class="btn small connect" onclick={() => onconnect("outlook")}>Outlook koppelen</button>
           {:else}

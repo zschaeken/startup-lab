@@ -122,7 +122,7 @@
     <div class="options">
       {#each KINDS as info (info.kind)}
         <button type="button" class="option" onclick={() => choose(info.kind)}>
-          <span class="tile" data-color={info.color}>{info.letter}</span>
+          <span class="tile" data-color={info.color}><Icon name={info.icon} size={17} /></span>
           <span class="option-text">
             <strong>{info.label}</strong>
             <span>{info.description}</span>
