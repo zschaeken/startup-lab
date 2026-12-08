@@ -124,7 +124,7 @@ Why Figma comes after a plain version and not before: with real data on screen (
 - Zjef designs and iterates screens in Figma, because changing a design there is faster for him than in code. Claude turns the design into Svelte.
 - Order per screen: first a working, plain version (logic and data), then the look from Figma. So step 4 starts plain.
 - Connection: Figma's remote MCP server works on all plans, with a low monthly limit on the free Starter plan. A Figma Education plan (for students) gives a much higher limit. Fallback without connector: export the frame as PNG and share it.
-- Status 2026-12-07: connector works. Zjef's own team is on the Starter plan with a View seat (low limit). He has Full seats on student-tier course teams. Where the Student Hub file lives is still to decide.
+- Status 2026-12-08: connector works. Zjef's own team is now on the Education (student) plan, so the Student Hub file goes there. His seat in that team still shows "View": he needs a Full seat to edit.
 - Figma file tips so the design translates well: one frame per screen at the app window size, Auto Layout everywhere, clear layer names, colors and spacing as variables, repeated parts as components.
 
 ## Sync and database (built in MVP step 3)

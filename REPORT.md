@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Figma Education plan active
+- What: Zjef's own Figma team is upgraded to the Education plan (checked via the connector). The Student Hub Figma file will live there. His seat still shows "View" and must become "Full" to edit.
+- Why: Higher Figma MCP limits and full editing, without putting a personal project in a course team.
+- Files: docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: MVP step 4. Open question: Mac version for testing by a Mac user.
+
 ## 2026-12-07: Figma connected, Figma steps in the MVP plan
 - What: Checked the Figma connector (works). Added an MVP build order table: step 5 is Figma round 1 (week view), step 8 is Figma round 2 (template screens). Outlook details moved to step 6, templates to 7, Task Scheduler to 9.
 - Why: Zjef wants to iterate the UI in Figma. Design after a plain working version, so the design is based on real data.
