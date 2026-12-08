@@ -4,8 +4,26 @@
 
   let { month, onday }: { month: MonthView; onday: (date: string) => void } = $props();
 
-  // Meer dan 3 regels per dag past niet in een vakje. De rest wordt "+2 meer".
+  // Meer dan 3 regels per dag tonen we nooit. De rest wordt "+2 meer".
   const MAX_LINES = 3;
+  // Hoogte van een regel met zijn tussenruimte, en van wat er altijd staat in een vakje
+  // (rand, opvulling en het dagnummer). Moet kloppen met de CSS hieronder.
+  const LINE_PX = 15;
+  const FIXED_PX = 37;
+
+  // In een laag venster of een maand met 6 weken passen er minder regels in een vakje.
+  // We tellen ze, zodat "+2 meer" altijd zichtbaar blijft in plaats van afgesneden.
+  let weeksHeight = $state(0);
+  const rows = $derived.by(() => {
+    if (weeksHeight === 0) return MAX_LINES;
+    const fits = Math.floor((weeksHeight / month.weeks.length - FIXED_PX) / LINE_PX);
+    return Math.max(1, Math.min(MAX_LINES, fits));
+  });
+
+  // Past alles, dan alles tonen. Anders een regel opofferen voor "+N meer".
+  function shownCount(total: number): number {
+    return total <= rows ? total : rows - 1;
+  }
 
   const monthIndex = $derived(parseDate(month.month).getMonth());
 
@@ -27,10 +45,15 @@
     {/each}
   </div>
 
-  <div class="weeks" style="grid-template-rows: repeat({month.weeks.length}, minmax(0, 1fr))">
+  <div
+    class="weeks"
+    style="grid-template-rows: repeat({month.weeks.length}, minmax(0, 1fr))"
+    bind:clientHeight={weeksHeight}
+  >
     {#each month.weeks as week (week.start)}
       {#each week.days as day (day.date)}
         {@const all = items(day)}
+        {@const shown = shownCount(all.length)}
         <button
           class="day"
           class:outside={parseDate(day.date).getMonth() !== monthIndex}
@@ -39,7 +62,7 @@
           onclick={() => onday(day.date)}
         >
           <span class="number">{parseDate(day.date).getDate()}</span>
-          {#each all.slice(0, MAX_LINES) as item, index (index)}
+          {#each all.slice(0, shown) as item, index (index)}
             <span class="line" class:yielded={item.yielded || item.cancelled}
               class:cancelled={item.cancelled} data-color={item.color} title={item.title}>
               <span class="dot"></span>
@@ -47,8 +70,9 @@
               <span class="title">{item.title}</span>
             </span>
           {/each}
-          {#if all.length > MAX_LINES}
-            <span class="more">+{all.length - MAX_LINES} meer</span>
+          {#if all.length > shown}
+            <!-- Met plaats voor maar een regel: alleen het aantal. -->
+            <span class="more">{shown === 0 ? `${all.length} gepland` : `+${all.length - shown} meer`}</span>
           {/if}
         </button>
       {/each}
@@ -91,7 +115,7 @@
   .day {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     min-width: 0;
     min-height: 0;
     padding: 6px;
@@ -113,6 +137,7 @@
     place-items: center;
     min-width: 24px;
     height: 24px;
+    flex-shrink: 0;
     border-radius: 12px;
     font-weight: 600;
   }
@@ -132,7 +157,9 @@
     align-items: center;
     gap: 4px;
     min-width: 0;
+    flex-shrink: 0;
     font-size: 11px;
+    line-height: 14px;
   }
 
   .dot {
@@ -156,7 +183,9 @@
   }
 
   .more {
+    flex-shrink: 0;
     font-size: 11px;
+    line-height: 14px;
     color: var(--label-2);
   }
 

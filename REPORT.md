@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: app check group D, narrow week and month view
+- What: in the week view the deadline flags drop to a second line when they do not fit next to the date, and a narrow column shows 2 flags plus "+N" in place of 3 (K8). The month view measures its height and counts how many lines fit in a day cell: it shows what fits and always keeps "+N meer" visible, or "N gepland" when only one line fits (K9).
+- Why: at 900 x 560 the flags and "+2" were cut off in 81 px columns, and the third line and "+N meer" fell out of 67 px month rows.
+- Check: svelte-check 0 errors. Browser with demo scenario `many` at 900 x 560 and 1200 x 720: no flag, "+N" or month line outside its cell.
+- Files: src/app/src/lib/{WeekGrid, MonthGrid}.svelte, REPORT.md
+- Next: group F (keyboard and accessibility).
+
 ## 2026-12-08: app check group G, weight
 - What: a chosen background photo is shrunk in the window to a JPEG of at most 1920 px before Rust stores it (`lib/photo.ts`, G1). A stored photo above 2 MB is shrunk once at start, and the chosen background (Effen or foto) is kept. A JPEG that is already small enough is never encoded again. The minute timer stops while the window is hidden and ticks once when it comes back (G3). Weeks are cached per offset, so the agenda, the deadlines and Start share one `load_week` in place of four, and a week you already saw needs no call (G4). The cache is cleared after every change, after a sync and at a new day (the app now also reloads at midnight). Weeks and months use `$state.raw`. On Windows only the NSIS installer is built (G8). The six guide pictures are WebP now: 210 KB became 112 KB (G7).
 - Why: the lightweight rule. The old photo was 5.78 MB on disk and about 26.6 MB decoded, loaded at every start.

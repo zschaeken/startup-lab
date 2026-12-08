@@ -19,7 +19,12 @@
   // Een uur is minstens zo hoog: kleiner wordt een les van een uur onleesbaar.
   const MIN_HOUR_PX = 40;
   // Meer dan 3 vlagjes past niet naast de datum; de rest wordt "+2".
+  // In een smalle kolom (klein venster of een week met weekend) is er maar plaats voor 2.
   const MAX_FLAGS = 3;
+  const NARROW_FLAGS = 2;
+  const WIDE_COLUMN_PX = 150;
+  const GUTTER_PX = 52;
+  let calendarWidth = $state(0);
 
   // Hoogte van het zichtbare rooster. Het rooster vult het venster, ook als het gemaximaliseerd is.
   let scrollHeight = $state(0);
@@ -34,7 +39,8 @@
     week.days.map((day, index) => ({ day, weekday: WEEKDAYS[index] })).filter((_, index) => index < 5 || showWeekend),
   );
   const hasTop = $derived(days.some(({ day }) => allDay(day).length > 0));
-  const columns = $derived(`52px repeat(${days.length}, minmax(0, 1fr))`);
+  const columns = $derived(`${GUTTER_PX}px repeat(${days.length}, minmax(0, 1fr))`);
+  const maxFlags = $derived((calendarWidth - GUTTER_PX) / days.length >= WIDE_COLUMN_PX ? MAX_FLAGS : NARROW_FLAGS);
   const nowMinute = $derived(now.getHours() * 60 + now.getMinutes());
   const showNow = $derived(nowMinute >= week.first_hour * 60 && nowMinute <= week.last_hour * 60);
 
@@ -83,7 +89,7 @@
   }
 </script>
 
-<div class="calendar">
+<div class="calendar" bind:clientWidth={calendarWidth}>
   <div class="row head" style="grid-template-columns: {columns}">
     <div></div>
     {#each days as { day, weekday } (day.date)}
@@ -92,7 +98,7 @@
         <span class="weekday">{weekday}</span>
         <!-- Een vlagje per deadline: je ziet welke dag iets inleveren is, de details staan in de zijbalk. -->
         <span class="flags">
-          {#each deadlinesOf(day).slice(0, MAX_FLAGS) as item, index (index)}
+          {#each deadlinesOf(day).slice(0, maxFlags) as item, index (index)}
             <button
               class="flag"
               data-color={item.color}
@@ -103,8 +109,8 @@
               <Icon name="flag" size={12} filled />
             </button>
           {/each}
-          {#if deadlinesOf(day).length > MAX_FLAGS}
-            <span class="more">+{deadlinesOf(day).length - MAX_FLAGS}</span>
+          {#if deadlinesOf(day).length > maxFlags}
+            <span class="more">+{deadlinesOf(day).length - maxFlags}</span>
           {/if}
         </span>
       </div>
@@ -190,10 +196,13 @@
     display: grid;
   }
 
+  /* Passen de vlagjes niet meer naast de datum, dan zakken ze naar een tweede regel
+     in plaats van afgesneden te worden. */
   .day-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 6px;
+    gap: 0 6px;
     padding: 10px 8px 8px;
     overflow: hidden;
     white-space: nowrap;
