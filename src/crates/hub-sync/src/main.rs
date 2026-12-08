@@ -25,15 +25,14 @@ fn run() -> Result<(), String> {
         .map_err(|err| format!("instellingen in {} : {err}", path.display()))?;
 
     println!("instellingen: {}", path.display());
-    if settings.active_feeds().count() == 0 {
-        // Geen fout: na de eerste start is het bestand nog leeg.
-        println!("nog geen feed-links ingevuld. Open het bestand hierboven en plak je links.");
-        return Ok(());
-    }
-
     let db_path = settings::default_db_path().map_err(|err| err.to_string())?;
     println!("database: {}", db_path.display());
     let report = sync::run(&settings, &db_path)?;
+    if report.outcomes.is_empty() {
+        // Geen fout: de agenda's koppel je in de app.
+        println!("nog geen agenda's gekoppeld. Open Blok, Instellingen, Agenda's.");
+        return Ok(());
+    }
     print_report(&report);
 
     if report.failed_count() > 0 {

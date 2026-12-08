@@ -101,3 +101,17 @@ export type CalendarView = "week" | "month";
 
 /** Wat de popover nodig heeft: het item, de dag en waar het blok op het scherm staat. */
 export type Selection = { item: WeekItem; date: string; anchor: DOMRect };
+
+/** Soort agenda, zie FeedKind in hub-core/src/settings.rs. */
+export type FeedKind = "canvas" | "outlook" | "other";
+
+/** Een gekoppelde agenda (FeedRow in src-tauri/src/lib.rs). De volledige link zit er
+ *  bewust niet in: die bevat een geheime token en komt alleen via "Toon". */
+export type FeedRow = {
+  id: number;
+  name: string;
+  kind: FeedKind;
+  /** Alleen het begin van de link, bv. "https://school.instructure.com/...". */
+  url_hint: string;
+  status: StatusView;
+};

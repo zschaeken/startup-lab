@@ -15,10 +15,11 @@ use crate::colors;
 use crate::favicon::Icon;
 use crate::links::{self, Link};
 use crate::model::{Event, EventTime};
-use crate::settings::FeedKind;
+use crate::feeds::{self, Feed};
+use crate::settings::{FeedKind, FeedSettings};
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-const SCHEMA_VERSION: i32 = 7;
+const SCHEMA_VERSION: i32 = 8;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -125,6 +126,18 @@ const SCHEMA_V7: &str = "
 ALTER TABLE links ADD COLUMN icon BLOB;
 ALTER TABLE links ADD COLUMN icon_type TEXT;
 ALTER TABLE links ADD COLUMN icon_checked TEXT;
+";
+
+/// Versie 8: de agenda-links zelf (beslissing 0007). Stonden eerst in settings.toml.
+/// De naam is ook de sleutel in `sources` en `events`, daarom uniek.
+const SCHEMA_V8: &str = "
+CREATE TABLE feeds (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE,
+    kind       TEXT NOT NULL,
+    url        TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
 ";
 
 /// Na zoveel dagen proberen we een ontbrekend logo opnieuw (de site kan er intussen een hebben).
@@ -234,6 +247,9 @@ impl Store {
         }
         if version < 7 {
             self.conn.execute_batch(SCHEMA_V7).map_err(db_error)?;
+        }
+        if version < 8 {
+            self.conn.execute_batch(SCHEMA_V8).map_err(db_error)?;
         }
         self.conn.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(db_error)?;
         Ok(())
@@ -888,6 +904,124 @@ impl Store {
         transaction.commit().map_err(db_error)
     }
 
+    /// Alle gekoppelde agenda's, in de volgorde waarin ze toegevoegd zijn.
+    pub fn feeds(&self) -> Result<Vec<Feed>, String> {
+        let mut statement = self.conn.prepare("SELECT id, name, kind, url FROM feeds ORDER BY id").map_err(db_error)?;
+        let feeds = statement
+            .query_map([], feed_from_row)
+            .map_err(db_error)?
+            .collect::<Result<Vec<Feed>, _>>()
+            .map_err(db_error)?;
+        Ok(feeds)
+    }
+
+    pub fn feed(&self, id: i64) -> Result<Feed, String> {
+        self.conn
+            .query_row("SELECT id, name, kind, url FROM feeds WHERE id = ?1", params![id], feed_from_row)
+            .optional()
+            .map_err(db_error)?
+            .ok_or_else(|| "deze agenda bestaat niet meer".to_string())
+    }
+
+    /// Controleert en bewaart een nieuwe agenda. Een lege naam wordt "Canvas", "Outlook 2", ...
+    pub fn add_feed(&self, name: &str, kind: FeedKind, url: &str) -> Result<Feed, String> {
+        let url = feeds::normalize_url(url, kind)?;
+        let name = if name.trim().is_empty() {
+            let taken: Vec<String> = self.feeds()?.into_iter().map(|feed| feed.name).collect();
+            feeds::default_name(kind, &taken)
+        } else {
+            feeds::clean_name(name)?
+        };
+        self.check_unique_name(&name, None)?;
+        self.conn
+            .execute(
+                "INSERT INTO feeds (name, kind, url, created_at) VALUES (?1, ?2, ?3, ?4)",
+                params![name, kind.as_str(), url, now_text()],
+            )
+            .map_err(db_error)?;
+        Ok(Feed { id: self.conn.last_insert_rowid(), name, kind, url })
+    }
+
+    /// Past naam en/of link aan. `url` is None als de gebruiker de link niet aanraakte.
+    ///
+    /// Bij een nieuwe naam verhuizen de events, de status en de keuzes (voorrang,
+    /// gaat niet door) mee, zodat er niets verdwijnt tot de volgende sync.
+    pub fn update_feed(&self, id: i64, name: &str, url: Option<&str>) -> Result<Feed, String> {
+        let current = self.feed(id)?;
+        let name = feeds::clean_name(name)?;
+        let url = match url {
+            Some(text) => feeds::normalize_url(text, current.kind)?,
+            None => current.url.clone(),
+        };
+        self.check_unique_name(&name, Some(id))?;
+
+        let tx = self.conn.unchecked_transaction().map_err(db_error)?;
+        tx.execute("UPDATE feeds SET name = ?2, url = ?3 WHERE id = ?1", params![id, name, url])
+            .map_err(db_error)?;
+        if name != current.name {
+            rename_source(&tx, &current.name, &name)?;
+        }
+        tx.commit().map_err(db_error)?;
+        Ok(Feed { id, name, kind: current.kind, url })
+    }
+
+    /// Haalt een agenda weg, samen met zijn events, status en keuzes.
+    pub fn delete_feed(&self, id: i64) -> Result<(), String> {
+        let feed = self.feed(id)?;
+        let tx = self.conn.unchecked_transaction().map_err(db_error)?;
+        tx.execute("DELETE FROM feeds WHERE id = ?1", params![id]).map_err(db_error)?;
+        // De events verdwijnen mee door ON DELETE CASCADE.
+        tx.execute("DELETE FROM sources WHERE name = ?1", params![feed.name]).map_err(db_error)?;
+        let prefix = feed_item_key(&feed.name, "");
+        for table in MARK_TABLES {
+            tx.execute(
+                &format!("DELETE FROM {table} WHERE substr(item, 1, length(?1)) = ?1"),
+                params![prefix],
+            )
+            .map_err(db_error)?;
+        }
+        tx.commit().map_err(db_error)
+    }
+
+    /// Neemt de links uit een oud settings.toml een keer over. Daarna telt alleen de database,
+    /// ook als iemand de agenda in de app weghaalt (anders kwam hij bij elke start terug).
+    pub fn import_feeds(&self, legacy: &[FeedSettings]) -> Result<usize, String> {
+        if self.preference("feeds_imported")?.is_some() {
+            return Ok(0);
+        }
+        let tx = self.conn.unchecked_transaction().map_err(db_error)?;
+        let mut imported = 0;
+        for feed in legacy.iter().filter(|feed| !feed.url.trim().is_empty()) {
+            imported += tx
+                .execute(
+                    "INSERT OR IGNORE INTO feeds (name, kind, url, created_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![feed.name.trim(), feed.kind.as_str(), feed.url.trim(), now_text()],
+                )
+                .map_err(db_error)?;
+        }
+        set_preference(&tx, "feeds_imported", &now_text())?;
+        tx.commit().map_err(db_error)?;
+        Ok(imported)
+    }
+
+    /// Het welkomstscherm komt alleen zolang er geen agenda is en de gebruiker het niet
+    /// weggeklikt heeft ("Later").
+    pub fn needs_onboarding(&self) -> Result<bool, String> {
+        Ok(self.preference("onboarding_done")?.is_none() && self.feeds()?.is_empty())
+    }
+
+    pub fn finish_onboarding(&self) -> Result<(), String> {
+        set_preference(&self.conn, "onboarding_done", &now_text())
+    }
+
+    fn check_unique_name(&self, name: &str, except_id: Option<i64>) -> Result<(), String> {
+        let clash = self.feeds()?.into_iter().any(|feed| Some(feed.id) != except_id && feed.name.eq_ignore_ascii_case(name));
+        if clash {
+            return Err(format!("er is al een agenda met de naam \"{name}\""));
+        }
+        Ok(())
+    }
+
     /// Pad en interval van de achtergrondtaak, zoals de app hem het laatst aanmeldde
     /// (zie `schedule::registration_key`).
     pub fn sync_registration(&self) -> Result<Option<String>, String> {
@@ -933,6 +1067,40 @@ fn with_margin(from: NaiveDate, to: NaiveDate) -> (String, String) {
     let from_text = (from - Days::new(1)).format("%Y-%m-%d").to_string();
     let to_text = (to + Days::new(1)).format("%Y-%m-%d").to_string();
     (from_text, to_text)
+}
+
+fn feed_from_row(row: &rusqlite::Row) -> rusqlite::Result<Feed> {
+    let kind: String = row.get(2)?;
+    Ok(Feed {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        kind: FeedKind::parse(&kind).unwrap_or(FeedKind::Other),
+        url: row.get(3)?,
+    })
+}
+
+/// Zet events, status en keuzes over naar een nieuwe agendanaam. De foreign key van
+/// events wijst naar sources(name), dus eerst de nieuwe bron, dan de events, dan de oude weg.
+fn rename_source(conn: &Connection, old: &str, new: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO sources (name, kind, last_attempt, last_success, last_error, event_count)
+         SELECT ?2, kind, last_attempt, last_success, last_error, event_count FROM sources WHERE name = ?1",
+        params![old, new],
+    )
+    .map_err(db_error)?;
+    conn.execute("UPDATE events SET source = ?2 WHERE source = ?1", params![old, new]).map_err(db_error)?;
+    conn.execute("DELETE FROM sources WHERE name = ?1", params![old]).map_err(db_error)?;
+    let (old_prefix, new_prefix) = (feed_item_key(old, ""), feed_item_key(new, ""));
+    for table in MARK_TABLES {
+        conn.execute(
+            &format!(
+                "UPDATE {table} SET item = ?2 || substr(item, length(?1) + 1) WHERE substr(item, 1, length(?1)) = ?1"
+            ),
+            params![old_prefix, new_prefix],
+        )
+        .map_err(db_error)?;
+    }
+    Ok(())
 }
 
 fn set_preference(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
@@ -1384,6 +1552,76 @@ mod tests {
         store.set_sync_registration(r"C:\Apps\hub-app.exe|60").unwrap();
         store.set_sync_registration(r"D:\Nieuw\hub-app.exe|30").unwrap();
         assert_eq!(store.sync_registration().unwrap().as_deref(), Some(r"D:\Nieuw\hub-app.exe|30"));
+    }
+
+    const CANVAS_URL: &str = "https://school.example.com/feeds/calendars/user_test.ics";
+
+    #[test]
+    fn feeds_are_added_with_unique_names() {
+        let store = Store::open_in_memory().unwrap();
+        let first = store.add_feed("", FeedKind::Canvas, CANVAS_URL).unwrap();
+        assert_eq!(first.name, "Canvas");
+        let second = store.add_feed(" ", FeedKind::Canvas, &format!("webcal://{}", &CANVAS_URL[8..])).unwrap();
+        assert_eq!(second.name, "Canvas 2");
+        assert_eq!(second.url, CANVAS_URL);
+        assert!(store.add_feed("canvas", FeedKind::Other, "https://club.example.com/a.ics").unwrap_err().contains("al een agenda"));
+        assert!(store.add_feed("Club", FeedKind::Other, "geen link").is_err());
+        assert_eq!(store.feeds().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn renaming_a_feed_keeps_events_and_choices() {
+        let mut store = Store::open_in_memory().unwrap();
+        let feed = store.add_feed("Canvas", FeedKind::Canvas, CANVAS_URL).unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("a")]).unwrap();
+        store.set_cancelled(&feed_item_key("Canvas", "a"), true).unwrap();
+
+        let renamed = store.update_feed(feed.id, "School", None).unwrap();
+        assert_eq!(renamed.url, CANVAS_URL);
+        assert!(store.source_status("Canvas").unwrap().is_none());
+        assert_eq!(store.source_status("School").unwrap().unwrap().event_count, 1);
+        let range_start = NaiveDate::from_ymd_opt(2000, 1, 1).unwrap();
+        let events = store.events_between(range_start, NaiveDate::from_ymd_opt(2100, 1, 1).unwrap()).unwrap();
+        assert_eq!(events[0].source, "School");
+        assert_eq!(events[0].item_key, feed_item_key("School", "a"));
+        assert!(events[0].cancelled);
+    }
+
+    #[test]
+    fn deleting_a_feed_removes_its_events() {
+        let mut store = Store::open_in_memory().unwrap();
+        let feed = store.add_feed("Canvas", FeedKind::Canvas, CANVAS_URL).unwrap();
+        store.replace_events("Canvas", FeedKind::Canvas, &[sample_event("a")]).unwrap();
+        store.set_cancelled(&feed_item_key("Canvas", "a"), true).unwrap();
+        store.delete_feed(feed.id).unwrap();
+        assert!(store.feeds().unwrap().is_empty());
+        assert!(store.source_status("Canvas").unwrap().is_none());
+        let left: i64 = store.conn.query_row("SELECT COUNT(*) FROM cancellations", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0);
+        assert!(store.delete_feed(feed.id).is_err());
+    }
+
+    #[test]
+    fn old_settings_feeds_are_imported_once() {
+        let store = Store::open_in_memory().unwrap();
+        let legacy = vec![
+            FeedSettings { name: "Canvas".into(), kind: FeedKind::Canvas, url: CANVAS_URL.into() },
+            FeedSettings { name: "Leeg".into(), kind: FeedKind::Outlook, url: String::new() },
+        ];
+        assert!(store.needs_onboarding().unwrap());
+        assert_eq!(store.import_feeds(&legacy).unwrap(), 1);
+        assert!(!store.needs_onboarding().unwrap());
+        // Weggehaald in de app: komt bij de volgende start niet terug.
+        store.delete_feed(store.feeds().unwrap()[0].id).unwrap();
+        assert_eq!(store.import_feeds(&legacy).unwrap(), 0);
+        assert!(store.feeds().unwrap().is_empty());
+    }
+
+    #[test]
+    fn onboarding_can_be_skipped() {
+        let store = Store::open_in_memory().unwrap();
+        store.finish_onboarding().unwrap();
+        assert!(!store.needs_onboarding().unwrap());
     }
 
     #[test]

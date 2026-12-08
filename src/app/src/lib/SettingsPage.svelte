@@ -1,13 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import type { Appearance } from "./types.ts";
+  import { APP_NAME } from "./brand.ts";
+  import { kindInfo } from "./guide.ts";
+  import type { Appearance, FeedRow } from "./types.ts";
 
   let {
+    feeds,
+    onaddfeed,
+    oneditfeed,
     appearance,
     photoUrl,
     onchange,
   }: {
+    feeds: FeedRow[];
+    onaddfeed: () => void;
+    oneditfeed: (feed: FeedRow) => void;
     appearance: Appearance;
     /** De bewaarde foto als blob-URL, of leeg als er geen is. */
     photoUrl: string | null;
@@ -107,6 +115,30 @@
     <h1>Instellingen</h1>
     <p class="subtitle">Alles blijft op deze computer</p>
   </header>
+
+  <section class="card">
+    <div>
+      <h2>Agenda's</h2>
+      <p class="hint">{APP_NAME} haalt je lessen en deadlines uit deze links. Je kan er zoveel toevoegen als je wil.</p>
+    </div>
+    {#if feeds.length > 0}
+      <ul class="feeds">
+        {#each feeds as feed (feed.id)}
+          <li>
+            <span class="tile" data-color={kindInfo(feed.kind).color}>{kindInfo(feed.kind).letter}</span>
+            <span class="feed-text">
+              <strong>{feed.name}</strong>
+              <span class="feed-status {feed.status.state}">
+                {kindInfo(feed.kind).label} · <span class="dot"></span>{feed.status.label}
+              </span>
+            </span>
+            <button class="plain" onclick={() => oneditfeed(feed)}>Wijzigen</button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    <button class="add" onclick={onaddfeed}>+ Agenda toevoegen</button>
+  </section>
 
   <section class="card">
     <h2>Achtergrond</h2>
@@ -269,6 +301,87 @@
     border: none;
     border-radius: 8px;
     background: var(--bg-control);
+  }
+
+  .feeds {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .feeds li {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--separator);
+  }
+
+  .feeds li:first-child {
+    padding-top: 0;
+  }
+
+  .tile {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 8px;
+    background: var(--solid);
+    color: #fff;
+    font-weight: 700;
+  }
+
+  .feed-text {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+  }
+
+  .feed-status {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
+  /* Zelfde kleuren als de statusregel onderaan de zijbalk. */
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--status-ok);
+  }
+
+  .feed-status.never .dot {
+    background: var(--status-never);
+  }
+
+  .feed-status.old .dot {
+    background: var(--status-old);
+  }
+
+  .feed-status.failed {
+    color: var(--status-failed);
+  }
+
+  .feed-status.failed .dot {
+    background: var(--status-failed);
+  }
+
+  .add {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-weight: 600;
   }
 
   .switch-row {

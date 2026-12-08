@@ -8,6 +8,7 @@ pub mod appearance;
 pub mod colors;
 pub mod favicon;
 pub mod feed;
+pub mod feeds;
 pub mod fetch;
 pub mod links;
 pub mod model;

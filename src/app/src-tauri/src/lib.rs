@@ -12,10 +12,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use hub_core::activities::{self, ActivityEdit, ActivityInput, Template, TemplateInput};
 use hub_core::appearance::{self, Appearance, BackgroundMode};
 use hub_core::favicon::{self, Icon};
+use hub_core::feeds::FeedSummary;
 use hub_core::links::Link;
 use hub_core::paths;
 use hub_core::schedule;
-use hub_core::settings;
+use hub_core::settings::{self, FeedKind};
 use hub_core::status::{self, StatusSummary, StatusView};
 use hub_core::store::Store;
 use hub_core::sync;
@@ -26,7 +27,8 @@ use hub_core::week::{self, MonthView, WeekView};
 struct Overview {
     /// Waar het instellingenbestand staat, zodat de gebruiker het kan openen.
     settings_path: String,
-    /// Uitleg als er nog niets te syncen valt of het bestand een fout heeft.
+    /// Uitleg als het instellingenbestand een fout heeft. Zonder agenda's toont het
+    /// venster zelf een knop om er een te koppelen.
     problem: Option<String>,
     feeds: Vec<StatusView>,
     /// Een regel voor alle feeds samen, voor onderaan de zijbalk.
@@ -292,7 +294,64 @@ pub fn sync_in_background() -> i32 {
     }
 }
 
-/// Status per feed uit de instellingen, met teksten als "bijgewerkt 5 min geleden".
+/// Een gekoppelde agenda voor de kaart "Agenda's" in Instellingen.
+#[derive(Serialize)]
+struct FeedRow {
+    #[serde(flatten)]
+    feed: FeedSummary,
+    status: StatusView,
+}
+
+#[tauri::command]
+fn load_feeds() -> Result<Vec<FeedRow>, String> {
+    let store = open_store_imported()?;
+    let now = Utc::now();
+    let mut rows = Vec::new();
+    for feed in store.feeds()? {
+        let current = store.source_status(&feed.name)?;
+        let status = status::describe(&feed.name, current.as_ref(), now);
+        rows.push(FeedRow { feed: feed.summary(), status });
+    }
+    Ok(rows)
+}
+
+/// De volledige link, alleen als de gebruiker zelf op "Toon" klikt.
+#[tauri::command]
+fn load_feed_url(id: i64) -> Result<String, String> {
+    Ok(open_store()?.feed(id)?.url)
+}
+
+/// `name` leeg = Blok kiest een naam ("Canvas", "Canvas 2", ...).
+#[tauri::command]
+fn add_feed(name: String, kind: String, url: String) -> Result<FeedSummary, String> {
+    let kind = FeedKind::parse(&kind).ok_or("onbekende soort agenda")?;
+    Ok(open_store_imported()?.add_feed(&name, kind, &url)?.summary())
+}
+
+/// `url` leeg = de link blijft dezelfde. Zo hoeft het venster de link niet te kennen.
+#[tauri::command]
+fn update_feed(id: i64, name: String, url: Option<String>) -> Result<FeedSummary, String> {
+    let url = url.filter(|url| !url.trim().is_empty());
+    Ok(open_store()?.update_feed(id, &name, url.as_deref())?.summary())
+}
+
+#[tauri::command]
+fn delete_feed(id: i64) -> Result<(), String> {
+    open_store()?.delete_feed(id)
+}
+
+/// True als het welkomstscherm moet komen: eerste start en nog geen agenda's.
+#[tauri::command]
+fn load_onboarding() -> Result<bool, String> {
+    open_store_imported()?.needs_onboarding()
+}
+
+#[tauri::command]
+fn finish_onboarding() -> Result<(), String> {
+    open_store()?.finish_onboarding()
+}
+
+/// Status per gekoppelde agenda, met teksten als "bijgewerkt 5 min geleden".
 #[tauri::command]
 fn load_overview() -> Result<Overview, String> {
     let path = settings::default_path().map_err(|err| err.to_string())?;
@@ -313,21 +372,19 @@ fn load_overview() -> Result<Overview, String> {
     };
 
     let store = open_store()?;
+    store.import_feeds(&settings.feeds)?;
     let now = Utc::now();
     let mut feeds = Vec::new();
     let mut statuses = Vec::new();
-    for feed in settings.active_feeds() {
+    for feed in store.feeds()? {
         let current = store.source_status(&feed.name)?;
         feeds.push(status::describe(&feed.name, current.as_ref(), now));
         statuses.push(current);
     }
 
-    let problem = feeds
-        .is_empty()
-        .then(|| "Nog geen feed-links ingevuld. Open het instellingenbestand en plak je links.".to_string());
     let needs_sync = status::needs_sync(statuses.iter().map(Option::as_ref), now);
     let summary = status::summarize(&feeds);
-    Ok(Overview { settings_path, problem, feeds, summary, needs_sync })
+    Ok(Overview { settings_path, problem: None, feeds, summary, needs_sync })
 }
 
 /// Haalt alle feeds nu op. Duurt een paar seconden, dus niet op de hoofdthread:
@@ -356,6 +413,18 @@ fn data_dir() -> Result<PathBuf, String> {
 fn open_store() -> Result<Store, String> {
     let db_path = settings::default_db_path().map_err(|err| err.to_string())?;
     Store::open(&db_path)
+}
+
+/// Zoals `open_store`, maar neemt eerst (een keer) de links uit een oud settings.toml over.
+/// Anders zou iemand die al links had, bij de update het welkomstscherm krijgen.
+fn open_store_imported() -> Result<Store, String> {
+    let store = open_store()?;
+    let path = settings::default_path().map_err(|err| err.to_string())?;
+    // Een kapot bestand houdt de app niet tegen: load_overview toont die fout al.
+    if let Ok(settings) = settings::load_or_create(&path) {
+        store.import_feeds(&settings.feeds)?;
+    }
+    Ok(store)
 }
 
 fn shift_weeks(start: NaiveDate, offset_weeks: i64) -> Option<NaiveDate> {
@@ -404,7 +473,14 @@ pub fn run() {
             load_background_photo,
             remove_background_photo,
             load_background_sync,
-            set_background_sync
+            set_background_sync,
+            load_feeds,
+            load_feed_url,
+            add_feed,
+            update_feed,
+            delete_feed,
+            load_onboarding,
+            finish_onboarding
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

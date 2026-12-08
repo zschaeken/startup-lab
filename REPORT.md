@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-08: Agenda's koppelen in the app (guide, Instellingen, welcome screen)
+- What: agenda links moved from `settings.toml` to a table `feeds` in the database (schema version 8, decision 0007). New `hub-core/src/feeds.rs` checks names and links (https only, webcal becomes https, Outlook HTML link becomes ICS, a clear message for a link of the wrong kind, never the link itself in an error). The store can add, rename (events, status and choices move along), delete and import old links once. Old links in `settings.toml` are copied on the first start, the file now only holds the sync interval. The sync and `hub-sync` read the database.
+- App: Instellingen has a card "Agenda's" (one row per agenda with status, Wijzigen, + Agenda toevoegen). The add window lets you choose Canvas, Outlook or Andere agenda and then shows the guide: the blurred screenshots from Figma round 4 with amber markings, the step texts and a paste field on the last step. Outlook step 1 has a button to the Outlook settings page. The edit window hides the link (Toon on request), has "Hoe vind ik deze link?" and Verwijderen with a confirmation. On the first start without agenda's a welcome screen shows the guides one after the other ("Later" skips it). After every change the app syncs at once, so you see if the link works.
+- Images: the 6 blurred screenshots are cropped and stored in `src/app/static/guide/`. They show only the Thomas More logo and the Outlook and Canvas menus, no names, courses or links.
+- Why: users had to paste links in a hidden text file. Zjef wants a professional guide and a place to change and add links.
+- Checked: svelte-check 0 errors. Rust is not compiled locally yet (heavy build, Zjef decides): the Mac build runs the hub-core tests (new tests for links, names, rename, delete, import, onboarding) and clippy.
+- Files: src/crates/hub-core/src/{feeds.rs,lib.rs,settings.rs,store.rs,sync.rs}, src/crates/hub-sync/src/main.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/{GuideDialog,FeedDialog,WelcomeScreen,SettingsPage}.svelte, src/app/src/lib/{guide.ts,types.ts}, src/app/src/routes/+page.svelte, src/app/static/guide/*, docs/decisions/0007-feeds-in-database.md, docs/product/{hub-foundation.md,mac-tester-guide.md}, src/README.md, CLAUDE.md
+- Next: check in the running app (needs `npm run tauri dev`), then a new installer for the installed app.
+
 ## 2026-12-08: Blok installed on Zjef's laptop, dev builds leave the task alone
 - What: release installer built (`npm run tauri build -- --bundles nsis`, `Blok_0.1.0_x64-setup.exe`, 2.6 MB) and installed per user in `%LOCALAPPDATA%\Blok`, with a desktop shortcut `Blok.lnk` and a Start menu entry. On its first start the installed app moved the task "Blok bijwerken" to its own exe. A dev build (`debug_assertions`) no longer re-registers the task on start, so `tauri dev` cannot take it back to `target\debug`.
 - Why: Zjef wants to start Blok from the desktop. The dev version only works while `tauri dev` runs.

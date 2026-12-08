@@ -37,7 +37,7 @@ cd app; npm run tauri dev
 Note: the first Rust build compiles all dependencies and takes several minutes of heavy CPU.
 
 ## Settings
-The first run of `hub-sync` (or the app) creates the settings file: `%APPDATA%\be.zschaeken.studenthub\settings.toml` on Windows, `~/Library/Application Support/be.zschaeken.studenthub/settings.toml` on macOS. Paste your Canvas and Outlook ICS links there. The file stays on your PC, outside the repo. Links are only shown shortened (host only), never in full.
+The first run of `hub-sync` (or the app) creates the settings file: `%APPDATA%\be.zschaeken.studenthub\settings.toml` on Windows, `~/Library/Application Support/be.zschaeken.studenthub/settings.toml` on macOS. It only holds the sync interval. Agenda links are added in the app (Instellingen > Agenda's) and stored in `hub.db` (decision 0007). Links are only shown shortened (host only), never in full.
 
 ## Privacy
 Never put real feed links or real calendar data in code, tests or commits. Tests use made-up data.

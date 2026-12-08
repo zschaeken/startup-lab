@@ -1,4 +1,7 @@
-//! Lokale instellingen: welke feeds gesynct worden en hoe vaak.
+//! Lokale instellingen: hoe vaak de sync draait.
+//!
+//! Agenda-links stonden vroeger ook hier (`[[feeds]]`). Sinds beslissing 0007 staan ze in
+//! de database en beheer je ze in de app. Oude links worden een keer overgenomen.
 //!
 //! Het bestand staat in de map voor app-gegevens (zie `paths`), dus buiten de repo.
 //! Op Windows: %APPDATA%\be.zschaeken.studenthub\settings.toml.
@@ -22,27 +25,13 @@ const MIN_INTERVAL_MINUTES: u32 = 15;
 const MAX_INTERVAL_MINUTES: u32 = 24 * 60;
 const DEFAULT_INTERVAL_MINUTES: u32 = 60;
 
-/// Inhoud van een nieuw instellingenbestand. Lege links worden overgeslagen,
-/// zodat dit bestand meteen geldig is.
+/// Inhoud van een nieuw instellingenbestand.
 const TEMPLATE: &str = r#"# Blok instellingen
-# Dit bestand blijft alleen op deze pc. Deel het nooit: de links bevatten een geheime code.
+# Je agenda's koppel je in de app: Instellingen, Agenda's.
 
 # Hoe vaak de achtergrond-sync draait, in minuten (15 tot 1440).
 # Na een wijziging: open de app een keer, dan past de taak zich aan.
 sync_interval_minutes = 60
-
-# Canvas: Calendar, rechtsonder "Calendar Feed", kopieer de link.
-[[feeds]]
-name = "Canvas"
-kind = "canvas"
-url = ""
-
-# Outlook op het web: Settings, Calendar, Shared calendars, "Publish a calendar".
-# Gebruik de ICS-link (eindigt op calendar.ics), niet de HTML-link.
-[[feeds]]
-name = "Outlook school"
-kind = "outlook"
-url = ""
 "#;
 
 /// Soort feed. Bepaalt later hoe de events gelezen worden.
@@ -51,6 +40,8 @@ url = ""
 pub enum FeedKind {
     Canvas,
     Outlook,
+    /// Elke andere ICS-link (Google Agenda, iCloud, een sportclub). Events blijven zoals ze zijn.
+    Other,
 }
 
 impl FeedKind {
@@ -59,6 +50,17 @@ impl FeedKind {
         match self {
             FeedKind::Canvas => "canvas",
             FeedKind::Outlook => "outlook",
+            FeedKind::Other => "other",
+        }
+    }
+
+    /// Omgekeerde van `as_str`, voor wat het venster of de database terugstuurt.
+    pub fn parse(text: &str) -> Option<FeedKind> {
+        match text {
+            "canvas" => Some(FeedKind::Canvas),
+            "outlook" => Some(FeedKind::Outlook),
+            "other" => Some(FeedKind::Other),
+            _ => None,
         }
     }
 }
@@ -80,6 +82,7 @@ pub struct FeedSettings {
 pub struct Settings {
     #[serde(default = "default_interval")]
     pub sync_interval_minutes: u32,
+    /// Alleen nog om oude bestanden een keer over te nemen (zie `Store::import_feeds`).
     #[serde(default)]
     pub feeds: Vec<FeedSettings>,
 }
@@ -231,11 +234,18 @@ mod tests {
     }
 
     #[test]
-    fn template_is_valid_and_has_no_active_feeds() {
+    fn template_is_valid_and_has_no_feeds() {
         let settings = parse(TEMPLATE).expect("template moet geldig zijn");
         assert_eq!(settings.sync_interval_minutes, 60);
-        assert_eq!(settings.feeds.len(), 2);
-        assert_eq!(settings.active_feeds().count(), 0);
+        assert!(settings.feeds.is_empty());
+    }
+
+    #[test]
+    fn kinds_round_trip() {
+        for kind in [FeedKind::Canvas, FeedKind::Outlook, FeedKind::Other] {
+            assert_eq!(FeedKind::parse(kind.as_str()), Some(kind));
+        }
+        assert_eq!(FeedKind::parse("google"), None);
     }
 
     #[test]
@@ -243,7 +253,7 @@ mod tests {
         let path = temp_settings_path("create");
         let settings = load_or_create(&path).expect("aanmaken moet lukken");
         assert!(path.exists());
-        assert_eq!(settings.feeds.len(), 2);
+        assert_eq!(settings.sync_interval_minutes, 60);
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 

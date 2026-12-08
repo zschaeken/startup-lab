@@ -5,6 +5,8 @@
   import { onMount } from "svelte";
   import ActivityDialog from "#lib/ActivityDialog.svelte";
   import EventPopover from "#lib/EventPopover.svelte";
+  import FeedDialog from "#lib/FeedDialog.svelte";
+  import GuideDialog from "#lib/GuideDialog.svelte";
   import Icon from "#lib/Icon.svelte";
   import LinksPage from "#lib/LinksPage.svelte";
   import MonthGrid from "#lib/MonthGrid.svelte";
@@ -13,6 +15,7 @@
   import TemplatesPage from "#lib/TemplatesPage.svelte";
   import TitleBar from "#lib/TitleBar.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
+  import WelcomeScreen from "#lib/WelcomeScreen.svelte";
   import { dateText, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
   import type {
     ActivityDraft,
@@ -21,6 +24,8 @@
     CalendarView,
     ColorName,
     DatedItem,
+    FeedKind,
+    FeedRow,
     Link,
     MonthView,
     Overview,
@@ -57,6 +62,21 @@
   let appearance = $state<Appearance>({ background: "plain", photo_style: "soft" });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
+
+  // Agenda's koppelen. `guide` is het open gidsvenster: `kind` leeg = eerst de soort kiezen,
+  // `feed` gezet = de link van die agenda vervangen.
+  let feeds = $state<FeedRow[]>([]);
+  let guide = $state<{ kind: FeedKind | null; feed: FeedRow | null } | null>(null);
+  let editingFeed = $state<FeedRow | null>(null);
+  // Welkomstscherm bij de eerste start. De wachtrij is wat de gebruiker aanvinkte en
+  // nog niet koppelde of oversloeg.
+  let onboarding = $state(false);
+  let queue = $state<FeedKind[]>([]);
+  let queueTotal = $state(0);
+
+  const progress = $derived(
+    onboarding && queueTotal > 1 ? `Agenda ${queueTotal - queue.length + 1} van ${queueTotal}` : null,
+  );
 
   // Op Windows tekent de app zijn eigen titelbalk (tauri.windows.conf.json zet de gewone uit).
   // Op de Mac blijft de balk van macOS zelf, met de drie gekleurde knopjes.
@@ -147,6 +167,64 @@
     if (found) links = (await call<Link[]>("load_links")) ?? links;
   }
 
+  async function loadFeeds() {
+    feeds = (await call<FeedRow[]>("load_feeds")) ?? feeds;
+  }
+
+  async function loadOnboarding() {
+    onboarding = (await call<boolean>("load_onboarding")) ?? false;
+  }
+
+  function startOnboarding(kinds: FeedKind[]) {
+    queue = kinds;
+    queueTotal = kinds.length;
+    guide = { kind: kinds[0], feed: null };
+  }
+
+  // Volgende aangevinkte agenda, of klaar.
+  async function nextInQueue() {
+    queue = queue.slice(1);
+    if (queue.length > 0) {
+      guide = { kind: queue[0], feed: null };
+      return;
+    }
+    guide = null;
+    await finishOnboarding();
+  }
+
+  async function finishOnboarding() {
+    await call("finish_onboarding");
+    onboarding = false;
+    queue = [];
+    await afterFeedChange();
+  }
+
+  // Een nieuwe of gewijzigde agenda meteen ophalen, zodat je ziet of de link werkt.
+  async function afterFeedChange() {
+    await loadFeeds();
+    await syncNow();
+  }
+
+  async function guideDone() {
+    if (onboarding) {
+      await nextInQueue();
+      return;
+    }
+    guide = null;
+    await afterFeedChange();
+  }
+
+  // Annuleren tijdens het welkomstscherm: terug naar dat scherm, dan kan je opnieuw kiezen.
+  function closeGuide() {
+    guide = null;
+    queue = [];
+  }
+
+  async function feedSaved() {
+    editingFeed = null;
+    await afterFeedChange();
+  }
+
   async function loadTemplates() {
     templates = (await call<Template[]>("load_templates")) ?? templates;
   }
@@ -203,7 +281,7 @@
     syncing = true;
     await call("sync_now");
     syncing = false;
-    await Promise.all([loadOverview(), loadCalendar(), loadDeadlines()]);
+    await Promise.all([loadOverview(), loadCalendar(), loadDeadlines(), loadFeeds()]);
   }
 
   // Bij openen en elke minuut: status vernieuwen en syncen als de data te oud is.
@@ -304,6 +382,7 @@
   function onkeydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
     if (place !== "agenda" || selection || draft || editing || target.closest("input, textarea")) return;
+    if (guide || editingFeed || onboarding) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "ArrowLeft") move(-1);
     else if (event.key === "ArrowRight") move(1);
@@ -331,6 +410,8 @@
     loadDeadlines();
     loadLinks();
     loadTemplates();
+    loadFeeds();
+    loadOnboarding();
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);
     return () => clearInterval(timer);
@@ -346,88 +427,130 @@
 <div class="app">
   {#if ownTitleBar}<TitleBar />{/if}
   <div class="body">
-    <Sidebar
-      {place}
-      feeds={overview?.feeds ?? []}
-      summary={overview?.summary ?? null}
-      {syncing}
-      {favorites}
-      {deadlines}
-      {deadlineLabel}
-      today={todayText}
-      onplace={(next) => {
-        selection = null;
-        place = next;
-      }}
-      onopen={openLink}
-      onsync={syncNow}
-      ondeadlineweek={moveDeadlines}
-      onselect={select}
-    />
+    {#if onboarding}
+      <WelcomeScreen onstart={startOnboarding} onlater={finishOnboarding} />
+    {:else}
+      <Sidebar
+        {place}
+        feeds={overview?.feeds ?? []}
+        summary={overview?.summary ?? null}
+        {syncing}
+        {favorites}
+        {deadlines}
+        {deadlineLabel}
+        today={todayText}
+        onplace={(next) => {
+          selection = null;
+          place = next;
+        }}
+        onopen={openLink}
+        onsync={syncNow}
+        ondeadlineweek={moveDeadlines}
+        onselect={select}
+      />
 
-    <main>
-      {#if error}
-        <p class="problem">{error}</p>
-      {/if}
-      {#if overview?.problem}
-        <p class="problem">{overview.problem}<br /><code>{overview.settings_path}</code></p>
-      {/if}
-
-      {#if place === "agenda"}
-        <header class="toolbar">
-          <div>
-            <h1>{title}</h1>
-            {#if view === "week" && week}<p class="subtitle">Week {week.week_number}</p>{/if}
-          </div>
-          <div class="actions">
-            <button class="round" title="Activiteit toevoegen (N)" aria-label="Activiteit toevoegen" onclick={() => openNew()}>
-              <Icon name="plus" />
-            </button>
-            <div class="segmented" role="group" aria-label="Weergave">
-              <button class:selected={view === "week"} aria-pressed={view === "week"} onclick={() => setView("week")}>
-                Week
-              </button>
-              <button class:selected={view === "month"} aria-pressed={view === "month"} onclick={() => setView("month")}>
-                Maand
-              </button>
-            </div>
-            <div class="nav">
-              <button aria-label={view === "week" ? "Vorige week" : "Vorige maand"} onclick={() => move(-1)}>
-                <Icon name="chevronLeft" />
-              </button>
-              <button class="today" onclick={goToToday}>Vandaag</button>
-              <button aria-label={view === "week" ? "Volgende week" : "Volgende maand"} onclick={() => move(1)}>
-                <Icon name="chevronRight" />
-              </button>
-            </div>
-            <button class="sync" class:spinning={syncing} title={syncTitle} aria-label={syncTitle} onclick={syncNow}>
-              <Icon name="refresh" />
-            </button>
-          </div>
-        </header>
-
-        {#if view === "week" && week}
-          <WeekGrid {week} {now} onselect={select} onadd={addAt} />
-        {:else if view === "month" && month}
-          <MonthGrid {month} onday={openDay} />
+      <main>
+        {#if error}
+          <p class="problem">{error}</p>
         {/if}
-      {:else if place === "templates"}
-        <TemplatesPage
-          {templates}
-          onchange={async () => {
-            await loadTemplates();
-            await reloadAgenda();
-          }}
-          onplan={(template) => openNew(template.id)}
-        />
-      {:else if place === "settings"}
-        <SettingsPage {appearance} {photoUrl} onchange={loadAppearance} />
-      {:else}
-        <LinksPage {links} onchange={loadLinks} onopen={openLink} />
-      {/if}
-    </main>
+        {#if overview?.problem}
+          <p class="problem">{overview.problem}<br /><code>{overview.settings_path}</code></p>
+        {:else if overview && overview.feeds.length === 0 && place === "agenda"}
+          <p class="notice">
+            Nog geen agenda's gekoppeld.
+            <button onclick={() => (guide = { kind: null, feed: null })}>Agenda koppelen</button>
+          </p>
+        {/if}
+
+        {#if place === "agenda"}
+          <header class="toolbar">
+            <div>
+              <h1>{title}</h1>
+              {#if view === "week" && week}<p class="subtitle">Week {week.week_number}</p>{/if}
+            </div>
+            <div class="actions">
+              <button class="round" title="Activiteit toevoegen (N)" aria-label="Activiteit toevoegen" onclick={() => openNew()}>
+                <Icon name="plus" />
+              </button>
+              <div class="segmented" role="group" aria-label="Weergave">
+                <button class:selected={view === "week"} aria-pressed={view === "week"} onclick={() => setView("week")}>
+                  Week
+                </button>
+                <button class:selected={view === "month"} aria-pressed={view === "month"} onclick={() => setView("month")}>
+                  Maand
+                </button>
+              </div>
+              <div class="nav">
+                <button aria-label={view === "week" ? "Vorige week" : "Vorige maand"} onclick={() => move(-1)}>
+                  <Icon name="chevronLeft" />
+                </button>
+                <button class="today" onclick={goToToday}>Vandaag</button>
+                <button aria-label={view === "week" ? "Volgende week" : "Volgende maand"} onclick={() => move(1)}>
+                  <Icon name="chevronRight" />
+                </button>
+              </div>
+              <button class="sync" class:spinning={syncing} title={syncTitle} aria-label={syncTitle} onclick={syncNow}>
+                <Icon name="refresh" />
+              </button>
+            </div>
+          </header>
+
+          {#if view === "week" && week}
+            <WeekGrid {week} {now} onselect={select} onadd={addAt} />
+          {:else if view === "month" && month}
+            <MonthGrid {month} onday={openDay} />
+          {/if}
+        {:else if place === "templates"}
+          <TemplatesPage
+            {templates}
+            onchange={async () => {
+              await loadTemplates();
+              await reloadAgenda();
+            }}
+            onplan={(template) => openNew(template.id)}
+          />
+        {:else if place === "settings"}
+          <SettingsPage
+            {feeds}
+            onaddfeed={() => (guide = { kind: null, feed: null })}
+            oneditfeed={(feed) => (editingFeed = feed)}
+            {appearance}
+            {photoUrl}
+            onchange={loadAppearance}
+          />
+        {:else}
+          <LinksPage {links} onchange={loadLinks} onopen={openLink} />
+        {/if}
+      </main>
+    {/if}
   </div>
 </div>
+
+{#if editingFeed}
+  <FeedDialog
+    feed={editingFeed}
+    onclose={() => (editingFeed = null)}
+    onsaved={feedSaved}
+    onguide={(feed) => {
+      editingFeed = null;
+      guide = { kind: feed.kind, feed };
+    }}
+  />
+{/if}
+
+{#if guide}
+  <!-- key: een nieuwe agenda in de wachtrij begint weer bij stap 1. -->
+  {#key guide}
+    <GuideDialog
+      kind={guide.kind}
+      feed={guide.feed}
+      {progress}
+      onclose={closeGuide}
+      ondone={guideDone}
+      onskip={onboarding ? nextInQueue : null}
+    />
+  {/key}
+{/if}
 
 {#if selection}
   <EventPopover
@@ -614,6 +737,25 @@
     .sync.spinning :global(svg) {
       animation: none;
     }
+  }
+
+  .notice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    padding: 6px 10px;
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    background: var(--bg-card);
+  }
+
+  .notice button {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent);
+    font-weight: 600;
   }
 
   .problem {

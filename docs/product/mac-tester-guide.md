@@ -22,19 +22,18 @@ De app is een testversie. Ze staat niet in de App Store en is niet bij Apple ger
 Daarna opent de app gewoon met een dubbelklik.
 
 ## 3. Je agenda's koppelen
-De app heeft nog geen scherm voor links. Je plakt ze in een tekstbestand.
+Bij de eerste start toont de app een welkomstscherm.
 
-1. Haal je links op:
-   - **Canvas:** Calendar, rechtsonder **Calendar Feed**, kopieer de link.
-   - **Outlook op het web:** Instellingen, Agenda, Gedeelde agenda's, **Een agenda publiceren**. Kies je agenda en "Kan alle details zien". Kopieer de **ICS**-link (eindigt op `calendar.ics`), niet de HTML-link.
-2. In Finder: **Ga > Ga naar map** en typ `~/Library/Application Support/be.zschaeken.studenthub/`
-3. Open `settings.toml` met TextEdit (rechtsklik, Open met).
-4. Plak elke link tussen de twee aanhalingstekens achter `url = `. Typ zelf geen aanhalingstekens: TextEdit maakt er soms krulletjes van, en dan werkt het bestand niet meer.
-5. Bewaar, ga terug naar de app en klik op de knop met de ronde pijl (rechtsboven) om bij te werken.
+1. Vink aan welke agenda's je wil koppelen (Canvas, Outlook of een andere agenda) en klik op **Start met koppelen**.
+2. Volg de stappen. Elke stap toont een schermafbeelding met een oranje kader rond waar je moet klikken.
+3. Plak op de laatste stap je link en klik op **Koppelen**. De app haalt je agenda meteen op.
+
+Later wijzigen of een agenda toevoegen kan in **Instellingen**, kaart **Agenda's**.
 
 ## 4. Wat je test
 Kruis aan wat werkt. Noteer wat raar is, liefst met een screenshot (Cmd+Shift+4).
 
+- [ ] Het welkomstscherm en de stappen om je links te vinden zijn duidelijk.
 - [ ] De week toont je lessen en deadlines op de juiste uren.
 - [ ] Week/Maand wisselen en naar een andere week gaan werkt.
 - [ ] Klik op een les: je ziet lokaal en docent, en je kan een kleur kiezen.

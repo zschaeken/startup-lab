@@ -1,12 +1,13 @@
 //! Een volledige sync-ronde: feeds ophalen, lezen en opslaan.
 //!
-//! Wordt aangeroepen door `hub-sync` (Task Scheduler) en later door de knop "sync now" in de app.
+//! Wordt aangeroepen door de app (knop, bij openen en `--sync`) en door `hub-sync`.
 
 use std::path::Path;
 
 use crate::feed;
 use crate::fetch;
-use crate::settings::{FeedSettings, Settings};
+use crate::feeds::Feed;
+use crate::settings::Settings;
 use crate::store::Store;
 
 /// Wat er met een feed gebeurde.
@@ -26,7 +27,7 @@ pub struct FeedStats {
 #[derive(Debug, Default)]
 pub struct SyncReport {
     pub outcomes: Vec<FeedOutcome>,
-    /// Bronnen die uit de instellingen verdwenen en dus opgeruimd zijn.
+    /// Bronnen zonder agenda (bv. weggehaald in de app) die opgeruimd zijn.
     pub removed_sources: usize,
 }
 
@@ -36,20 +37,22 @@ impl SyncReport {
     }
 }
 
-/// Synct alle feeds met een ingevulde link.
+/// Synct alle gekoppelde agenda's.
 ///
 /// Een feed die mislukt, stopt de andere niet. Alleen een probleem met de
-/// database zelf breekt de hele ronde af.
+/// database zelf breekt de hele ronde af. Links uit een oud settings.toml
+/// worden eerst een keer overgenomen.
 pub fn run(settings: &Settings, db_path: &Path) -> Result<SyncReport, String> {
     let mut store = Store::open(db_path)?;
-    let active: Vec<&FeedSettings> = settings.active_feeds().collect();
+    store.import_feeds(&settings.feeds)?;
+    let active = store.feeds()?;
     let names: Vec<&str> = active.iter().map(|feed| feed.name.as_str()).collect();
 
     let mut report = SyncReport {
         removed_sources: store.remove_sources_except(&names)?,
         ..SyncReport::default()
     };
-    for feed in active {
+    for feed in &active {
         let result = sync_feed(&mut store, feed);
         if let Err(reason) = &result {
             store.mark_failed(&feed.name, feed.kind, reason)?;
@@ -59,7 +62,7 @@ pub fn run(settings: &Settings, db_path: &Path) -> Result<SyncReport, String> {
     Ok(report)
 }
 
-fn sync_feed(store: &mut Store, feed: &FeedSettings) -> Result<FeedStats, String> {
+fn sync_feed(store: &mut Store, feed: &Feed) -> Result<FeedStats, String> {
     let raw = fetch::fetch_feed(&feed.url)?;
     let parsed = feed::parse_events(&raw);
     store.replace_events(&feed.name, feed.kind, &parsed.events)?;
