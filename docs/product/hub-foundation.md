@@ -14,7 +14,7 @@ Rule: outside sources are read only. The app shows them, it does not change them
 
 | Feature | Source | Why in v1 |
 |---|---|---|
-| Today and week view | All sources below | This is the core of the app |
+| Today, week and month view | All sources below | This is the core of the app. Month view added 2026-12-08 for planning ahead |
 | Canvas deadlines | Canvas calendar feed (ICS link) | Easy, no login needed |
 | Lessons and my agenda | Outlook school calendar, published ICS link | Lessons are only in this calendar |
 | Activities from templates (work, training, match) | Own entries, see "Activity templates" | Randstad has no known export, manual must be fast |
@@ -112,7 +112,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 2 | Local settings file for feed links | Done |
 | 3 | Sync Canvas and Outlook into SQLite | Done |
 | 4 | Week view, plain style, with real data and sync status. Also: file locations that work on Windows and macOS | Done |
-| 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design | In progress: iOS-style start design is in Figma, Zjef iterates |
+| 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design. Added 2026-12-08: a month view with a Week/Maand switch | In progress: iOS-style week and month design are in Figma, Zjef iterates |
 | 6 | Outlook details: course, room and teacher as separate fields | |
 | 7 | Activity templates: logic and a plain form | |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | After step 7 |
@@ -144,6 +144,7 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - Built so it translates to code: colours, spacing and corner radius are variables (collection "Student Hub", modes Light and Dark), text uses 6 text styles, and lesson, deadline, status chip, day header and button are components. A light and a dark copy of the screen sit next to each other.
 - Demo data is made up (no real courses or rooms), because Figma is an online service.
 - Font: Inter in Figma. SF Pro shows up in Figma's font list but is missing when rendered, and Apple's licence only allows SF Pro on Apple platforms. In the app the CSS asks for the system font first, so a Mac shows SF Pro and Windows shows Segoe UI.
+- Month view (added on Zjef's request): one white card with the month grid (Monday first), thin lines between days, today as a blue circle, days of other months in light grey. Each day shows at most 3 compact lines (Canvas deadlines first, then lessons); more becomes "+N meer". A Week/Maand switch (segmented control) sits in the header of both views. Extra components: Segmented control, Month/Event line, Month/Date.
 - The connector reports Zjef's seat as "View", but creating and editing the file works.
 - Next: Zjef changes the design in Figma, then Claude reads the frames and applies them in Svelte.
 

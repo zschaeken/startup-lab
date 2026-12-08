@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Month view design in Figma
+- What: Added a month view to the Figma file in the same iOS style (light and dark): month grid in one white card, today as a blue circle, at most 3 compact event lines per day (deadlines first), "+N meer" for the rest. Added a Week/Maand switch to the header of both views. New components: Segmented control, Month/Event line, Month/Date. Moved the week screens down so they no longer overlap the components.
+- Why: Zjef wants a monthly view next to the week view, to plan ahead (deadlines, busy weeks).
+- Files: docs/product/hub-foundation.md, CLAUDE.md, REPORT.md (the design itself lives in Figma)
+- Next: Zjef iterates both views in Figma, then Claude builds them in Svelte (month view needs a new `load_month` command in Rust).
+
 ## 2026-12-08: MVP step 5 started, iOS-style week view in Figma
 - What: Created the Figma file "Student Hub" in Zjef's own Education team. Built a clean, iOS-like week view (1200x800) with colour, spacing and radius variables (Light and Dark mode), 6 text styles and components for lesson, deadline, status chip, day header and button. A dark copy sits next to the light screen. Demo data is made up.
 - Why: Zjef asked for a clean, iOS-like front end. Variables and components make the design easy to change in Figma and easy to copy into Svelte.
