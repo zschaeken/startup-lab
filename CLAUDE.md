@@ -30,7 +30,8 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - MVP step 4 done (2026-12-08): plain week view in the Tauri app (`load_week`, `load_overview`, `sync_now` commands), status line per feed, auto sync on open when the last attempt is older than 15 min. File locations come from `hub-core/src/paths.rs` (Windows and macOS). Logic for weeks and status texts lives in `hub-core` (`week.rs`, `status.rs`) with tests, the Svelte page only formats dates.
 - MVP step 5 in progress (2026-12-08): iOS-style week and month view (with a Week/Maand switch) in Figma file "Student Hub" (key `izLbwbkL4EJbkCFc31nvZR`, page "Week view"), with variables (Light/Dark), text styles and components. Editing works despite the "View" seat. Use Inter in Figma: SF Pro is listed but missing when rendered (and Apple-only by licence). Figma gets made-up demo data only.
 - Figma round 2 (2026-12-08, page "Round 2"): week view v2 with time grid, deadline strip and sidebar, popover with a course colour picker (8 colours, chosen by the user), links dashboard. Details and open points in `docs/product/hub-foundation.md`.
-- Next step: Zjef reviews round 2 in Figma, then Claude applies it in Svelte (finish step 5).
+- Round 2 built in Svelte (2026-12-08): sidebar, week time grid, month view, popover with colour picker, links dashboard. Colours and links are stored in the local database (schema version 2). Tests (76) and clippy pass; the app itself is not checked with real data yet.
+- Next step: Zjef opens the app and checks it with his real calendar. Then MVP step 6 (Outlook details).
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
@@ -63,6 +64,7 @@ Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `s
 - `src/crates/hub-core`: Rust library, shared logic (feeds, templates, SQLite).
 - `src/crates/hub-sync`: Rust program without window, started hourly by Windows Task Scheduler.
 - `src/app`: Tauri 2 window, Svelte 5 + SvelteKit 3 + TypeScript. SvelteKit 3 has no `svelte.config.js`: its config lives in the `sveltekit()` plugin in `vite.config.js`.
+- SvelteKit 3 removed `$lib`. Import shared code as `#lib/...` (set in `package.json` "imports") and write the `.ts` extension yourself, for example `#lib/format.ts`.
 - Cargo workspace root: `src/Cargo.toml`.
 - Zjef's laptop throttles under heavy CPU load. Rust builds are heavy: ask Zjef before running `cargo build`, `cargo test` or `npm run tauri dev`.
 

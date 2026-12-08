@@ -1,0 +1,84 @@
+// Datums en teksten voor de UI. Alleen opmaak: de regels zelf staan in hub-core.
+
+import type { ColorName } from "./types.ts";
+
+export const WEEKDAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
+
+export const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
+
+export const COLOR_NAMES: Record<ColorName, string> = {
+  blue: "Blauw",
+  green: "Groen",
+  indigo: "Indigo",
+  purple: "Paars",
+  pink: "Roze",
+  orange: "Oranje",
+  teal: "Blauwgroen",
+  brown: "Bruin",
+};
+
+const monthFormat = new Intl.DateTimeFormat("nl-BE", { month: "long" });
+const longDayFormat = new Intl.DateTimeFormat("nl-BE", { weekday: "long", day: "numeric", month: "long" });
+
+// "2026-12-07" met new Date() lezen geeft UTC-middernacht, wat in sommige
+// tijdzones de vorige dag is. Daarom bouwen we de datum zelf in lokale tijd.
+export function parseDate(text: string): Date {
+  const [year, month, day] = text.split("-").map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** 0 = maandag, 6 = zondag (JavaScript begint zelf op zondag). */
+export function weekdayIndex(date: Date): number {
+  return (date.getDay() + 6) % 7;
+}
+
+export function mondayOf(date: Date): Date {
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  monday.setDate(monday.getDate() - weekdayIndex(monday));
+  return monday;
+}
+
+/** Aantal weken tussen twee maandagen. Afronden, want bij zomertijd is een week geen exact aantal ms. */
+export function weeksBetween(from: Date, to: Date): number {
+  return Math.round((mondayOf(to).getTime() - mondayOf(from).getTime()) / (7 * 24 * 60 * 60 * 1000));
+}
+
+export function monthYear(date: Date): string {
+  return `${monthFormat.format(date)} ${date.getFullYear()}`;
+}
+
+/** "december 2026", of "november - december 2026" als een week over twee maanden loopt. */
+export function rangeTitle(first: Date, last: Date): string {
+  if (first.getFullYear() !== last.getFullYear()) return `${monthYear(first)} - ${monthYear(last)}`;
+  if (first.getMonth() !== last.getMonth()) return `${monthFormat.format(first)} - ${monthYear(last)}`;
+  return monthYear(first);
+}
+
+/** "Dinsdag 8 december". */
+export function longDay(date: Date): string {
+  const text = longDayFormat.format(date);
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** "2 uur", "45 min" of "1 u 30 min". */
+export function durationText(startMinute: number, endMinute: number): string {
+  const total = endMinute - startMinute;
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  if (hours === 0) return `${minutes} min`;
+  if (minutes === 0) return `${hours} uur`;
+  return `${hours} u ${minutes} min`;
+}
+
+/** "canvas.school.be" uit een volledige link, zonder "www.". */
+export function hostname(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+export function pad(value: number): string {
+  return String(value).padStart(2, "0");
+}

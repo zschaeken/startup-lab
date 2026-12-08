@@ -1,0 +1,41 @@
+<script lang="ts" module>
+  // Lijnen van Lucide-iconen (open source, ISC-licentie), dezelfde als in Figma.
+  // Zelf inplakken is lichter dan een hele icon-library als dependency.
+  const ICONS = {
+    calendar: ["M8 2v4", "M16 2v4", "M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M3 10h18"],
+    globe: ["M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20", "M12 2a14.5 14.5 0 0 0 0 20a14.5 14.5 0 0 0 0-20", "M2 12h20"],
+    flag: ["M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z", "M4 22v-7"],
+    chevronLeft: ["m15 18-6-6 6-6"],
+    chevronRight: ["m9 18 6-6-6-6"],
+    refresh: ["M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8", "M21 3v5h-5"],
+    plus: ["M5 12h14", "M12 5v14"],
+    close: ["M18 6 6 18", "m6 6 12 12"],
+    arrowUpRight: ["M7 7h10v10", "M7 17 17 7"],
+    search: ["M11 3a8 8 0 1 0 0 16a8 8 0 1 0 0-16", "m21 21-4.3-4.3"],
+    star: ["M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"],
+    trash: ["M3 6h18", "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6", "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"],
+  } as const;
+
+  export type IconName = keyof typeof ICONS;
+  export { ICONS };
+</script>
+
+<script lang="ts">
+  let { name, size = 16, filled = false }: { name: IconName; size?: number; filled?: boolean } = $props();
+</script>
+
+<svg
+  viewBox="0 0 24 24"
+  width={size}
+  height={size}
+  fill={filled ? "currentColor" : "none"}
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+>
+  {#each ICONS[name] as d, index (index)}
+    <path {d} />
+  {/each}
+</svg>

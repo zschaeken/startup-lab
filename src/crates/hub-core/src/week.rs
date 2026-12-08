@@ -1,13 +1,21 @@
-//! Weekweergave: de events van een week, per dag, in lokale tijd.
+//! Week- en maandweergave: de events per dag, in lokale tijd, klaar voor het tijdrooster.
 //!
 //! De database bewaart tijden in UTC. Pas hier rekenen we om naar de tijdzone
 //! van de computer, zodat een les om 07:30 UTC als 08:30 in Brussel verschijnt.
 
-use chrono::{Datelike, Days, NaiveDate, TimeZone};
+use std::collections::HashMap;
+
+use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, TimeZone, Timelike};
 use serde::Serialize;
 
+use crate::colors;
 use crate::model::EventTime;
 use crate::store::StoredEvent;
+
+/// Standaard zichtbare uren van het tijdrooster. Vroegere of latere events maken het rooster groter.
+const GRID_FIRST_HOUR: u32 = 8;
+const GRID_LAST_HOUR: u32 = 18;
+const MINUTES_PER_DAY: u32 = 24 * 60;
 
 /// De maandag van de week waarin `day` valt. Weken beginnen op maandag, zoals in België.
 pub fn week_start(day: NaiveDate) -> NaiveDate {
@@ -18,6 +26,11 @@ pub fn week_start(day: NaiveDate) -> NaiveDate {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WeekView {
     pub start: String,
+    /// ISO-weeknummer, zoals in Outlook ("week 50").
+    pub week_number: u32,
+    /// Eerste en laatste uur van het tijdrooster (standaard 8 tot 18).
+    pub first_hour: u32,
+    pub last_hour: u32,
     pub days: Vec<DayView>,
 }
 
@@ -25,9 +38,10 @@ pub struct WeekView {
 pub struct DayView {
     pub date: String,
     pub is_today: bool,
-    /// Deadlines en andere events zonder uur, bovenaan de dag.
-    pub all_day: Vec<WeekItem>,
-    /// Events met een uur, gesorteerd op begintijd.
+    /// Bovenaan de dag: hele-dag-events en deadlines zonder duur (een deadline om
+    /// 23:59 zou anders buiten het rooster vallen).
+    pub top: Vec<WeekItem>,
+    /// Events met een duur, gesorteerd op begintijd, voor het tijdrooster.
     pub timed: Vec<WeekItem>,
 }
 
@@ -35,45 +49,115 @@ pub struct DayView {
 pub struct WeekItem {
     pub source: String,
     pub kind: String,
+    /// Sleutel voor de kleur, zie `colors::course_key`.
+    pub course: String,
+    /// Een van `colors::COURSE_COLORS`.
+    pub color: String,
     pub title: String,
+    pub description: Option<String>,
     pub location: Option<String>,
     pub url: Option<String>,
+    /// True voor een Canvas-opdracht of een event zonder duur: de UI toont dan een vlagje.
+    pub is_deadline: bool,
     /// "08:30" in lokale tijd, leeg bij een hele dag.
     pub start_time: Option<String>,
     /// Leeg als het event geen duur heeft, zoals een Canvas-deadline.
     pub end_time: Option<String>,
+    /// Minuten sinds middernacht, voor de plaats in het rooster.
+    pub start_minute: Option<u32>,
+    /// Hoogstens 1440: een event over middernacht stopt onderaan de dag.
+    pub end_minute: Option<u32>,
+    /// Overlappende events staan naast elkaar: kolom `lane` van `lanes`.
+    pub lane: u32,
+    pub lanes: u32,
+}
+
+/// Een maand als reeks volledige weken (maandag tot zondag), zoals een maandkalender.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MonthView {
+    /// Eerste dag van de maand, bv. "2026-12-01". Dagen buiten deze maand toont de UI grijs.
+    pub month: String,
+    pub weeks: Vec<WeekView>,
 }
 
 /// Verdeelt events over de 7 dagen vanaf `start`.
 ///
 /// `tz` is de tijdzone van de computer (in de app `chrono::Local`), in tests vast Brussel.
+/// `chosen` zijn de kleuren die de gebruiker per vak koos.
 /// Een event met een uur staat alleen op de dag waarop het begint. Dat is genoeg
 /// voor lessen en shifts; events over middernacht zijn zeldzaam.
-pub fn build_week<Tz: TimeZone>(start: NaiveDate, today: NaiveDate, events: &[StoredEvent], tz: &Tz) -> WeekView {
+pub fn build_week<Tz: TimeZone>(
+    start: NaiveDate,
+    today: NaiveDate,
+    events: &[StoredEvent],
+    tz: &Tz,
+    chosen: &HashMap<String, String>,
+) -> WeekView {
     let mut days: Vec<DayView> = (0..7)
         .map(|offset| {
             let date = start + Days::new(offset);
-            DayView { date: date_text(date), is_today: date == today, all_day: Vec::new(), timed: Vec::new() }
+            DayView { date: date_text(date), is_today: date == today, top: Vec::new(), timed: Vec::new() }
         })
         .collect();
 
     for event in events {
         match event.start {
-            EventTime::AllDay(first) => add_all_day(&mut days, start, first, event),
+            EventTime::AllDay(first) => add_all_day(&mut days, start, first, event, chosen),
             EventTime::At(moment) => {
-                let local = moment.with_timezone(tz);
-                if let Some(index) = day_index(start, local.date_naive()) {
-                    days[index].timed.push(timed_item(event, local.time().format("%H:%M").to_string(), tz));
+                let local = moment.with_timezone(tz).naive_local();
+                let Some(index) = day_index(start, local.date()) else { continue };
+                let item = timed_item(event, local, tz, chosen);
+                if item.end_minute.is_some() {
+                    days[index].timed.push(item);
+                } else {
+                    days[index].top.push(item);
                 }
             }
         }
     }
-    WeekView { start: date_text(start), days }
+
+    for day in &mut days {
+        day.timed.sort_by_key(|item| item.start_minute);
+        assign_lanes(&mut day.timed);
+    }
+    let (first_hour, last_hour) = grid_hours(&days);
+    WeekView { start: date_text(start), week_number: start.iso_week().week(), first_hour, last_hour, days }
+}
+
+/// Eerste en laatste dag (niet inbegrepen) van het maandrooster rond de maand van `day`.
+pub fn month_range(day: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
+    let first = day.with_day(1)?;
+    let last = first.checked_add_months(Months::new(1))? - Days::new(1);
+    Some((week_start(first), week_start(last) + Days::new(7)))
+}
+
+/// Bouwt de maand van `day` uit weken, met dezelfde regels als de weekweergave.
+pub fn build_month<Tz: TimeZone>(
+    day: NaiveDate,
+    today: NaiveDate,
+    events: &[StoredEvent],
+    tz: &Tz,
+    chosen: &HashMap<String, String>,
+) -> Option<MonthView> {
+    let (start, end) = month_range(day)?;
+    let mut weeks = Vec::new();
+    let mut monday = start;
+    while monday < end {
+        weeks.push(build_week(monday, today, events, tz, chosen));
+        monday = monday + Days::new(7);
+    }
+    Some(MonthView { month: date_text(day.with_day(1)?), weeks })
 }
 
 /// Een hele-dag-event kan meerdere dagen duren. In ICS is de einddatum
 /// "niet inbegrepen": een event van 7 tot 10 december staat op 7, 8 en 9.
-fn add_all_day(days: &mut [DayView], week_start: NaiveDate, first: NaiveDate, event: &StoredEvent) {
+fn add_all_day(
+    days: &mut [DayView],
+    week_start: NaiveDate,
+    first: NaiveDate,
+    event: &StoredEvent,
+    chosen: &HashMap<String, String>,
+) {
     let after_last = match event.end {
         EventTime::AllDay(end) if end > first => end,
         // Canvas zet soms begin en einde op dezelfde dag: dan is het een dag.
@@ -82,31 +166,117 @@ fn add_all_day(days: &mut [DayView], week_start: NaiveDate, first: NaiveDate, ev
     for (index, day) in days.iter_mut().enumerate() {
         let date = week_start + Days::new(index as u64);
         if date >= first && date < after_last {
-            day.all_day.push(item(event, None, None));
+            let mut item = item(event, chosen);
+            item.is_deadline = event.kind == "canvas";
+            day.top.push(item);
         }
     }
 }
 
-fn timed_item<Tz: TimeZone>(event: &StoredEvent, start_time: String, tz: &Tz) -> WeekItem {
-    let end_time = match (event.start, event.end) {
-        (EventTime::At(start), EventTime::At(end)) if end > start => {
-            Some(end.with_timezone(tz).time().format("%H:%M").to_string())
-        }
-        _ => None,
-    };
-    item(event, Some(start_time), end_time)
+fn timed_item<Tz: TimeZone>(
+    event: &StoredEvent,
+    local_start: NaiveDateTime,
+    tz: &Tz,
+    chosen: &HashMap<String, String>,
+) -> WeekItem {
+    let start_minute = minutes(local_start);
+    let mut item = item(event, chosen);
+    item.start_time = Some(local_start.format("%H:%M").to_string());
+    item.start_minute = Some(start_minute);
+
+    if let (EventTime::At(start), EventTime::At(end)) = (event.start, event.end)
+        && end > start
+    {
+        let local_end = end.with_timezone(tz).naive_local();
+        item.end_time = Some(local_end.format("%H:%M").to_string());
+        let end_minute = if local_end.date() > local_start.date() { MINUTES_PER_DAY } else { minutes(local_end) };
+        // Minstens een minuut, zodat een blok nooit hoogte 0 krijgt.
+        item.end_minute = Some(end_minute.max(start_minute + 1));
+    }
+    item.is_deadline = item.end_minute.is_none();
+    item
 }
 
-fn item(event: &StoredEvent, start_time: Option<String>, end_time: Option<String>) -> WeekItem {
+fn item(event: &StoredEvent, chosen: &HashMap<String, String>) -> WeekItem {
+    let course = colors::course_key(&event.title);
+    let color = colors::color_for(&course, chosen);
     WeekItem {
         source: event.source.clone(),
         kind: event.kind.clone(),
+        course,
+        color,
         title: event.title.clone(),
+        description: event.description.clone(),
         location: event.location.clone(),
         url: event.url.clone(),
-        start_time,
-        end_time,
+        is_deadline: false,
+        start_time: None,
+        end_time: None,
+        start_minute: None,
+        end_minute: None,
+        lane: 0,
+        lanes: 1,
     }
+}
+
+/// Zet overlappende events naast elkaar.
+///
+/// Events die elkaar (via via) overlappen vormen een groep. Elk event krijgt de eerste
+/// vrije kolom in zijn groep, en de hele groep deelt de breedte door het aantal kolommen.
+/// `items` moet gesorteerd zijn op begintijd.
+fn assign_lanes(items: &mut [WeekItem]) {
+    let mut group_start = 0;
+    let mut group_end = 0;
+    // Per kolom: wanneer het laatste event in die kolom stopt.
+    let mut lane_ends: Vec<u32> = Vec::new();
+
+    for index in 0..items.len() {
+        let start = items[index].start_minute.unwrap_or(0);
+        let end = items[index].end_minute.unwrap_or(start);
+        if index > 0 && start >= group_end {
+            set_lane_count(&mut items[group_start..index], lane_ends.len());
+            group_start = index;
+            lane_ends.clear();
+        }
+        let lane = match lane_ends.iter().position(|&lane_end| lane_end <= start) {
+            Some(free) => {
+                lane_ends[free] = end;
+                free
+            }
+            None => {
+                lane_ends.push(end);
+                lane_ends.len() - 1
+            }
+        };
+        items[index].lane = lane as u32;
+        group_end = group_end.max(end);
+    }
+    if !items.is_empty() {
+        set_lane_count(&mut items[group_start..], lane_ends.len());
+    }
+}
+
+fn set_lane_count(group: &mut [WeekItem], lanes: usize) {
+    for item in group {
+        item.lanes = lanes as u32;
+    }
+}
+
+/// Het rooster toont standaard 8 tot 18 uur en groeit mee met vroegere of latere events.
+fn grid_hours(days: &[DayView]) -> (u32, u32) {
+    let mut first = GRID_FIRST_HOUR;
+    let mut last = GRID_LAST_HOUR;
+    for item in days.iter().flat_map(|day| &day.timed) {
+        if let (Some(start), Some(end)) = (item.start_minute, item.end_minute) {
+            first = first.min(start / 60);
+            last = last.max(end.div_ceil(60));
+        }
+    }
+    (first, last)
+}
+
+fn minutes(moment: NaiveDateTime) -> u32 {
+    moment.hour() * 60 + moment.minute()
 }
 
 /// Plaats van een datum in de week (0 = maandag), of `None` buiten de week.
@@ -141,8 +311,16 @@ mod tests {
         }
     }
 
+    fn week(start: &str, events: &[StoredEvent]) -> WeekView {
+        build_week(date(start), date(start), events, &Brussels, &HashMap::new())
+    }
+
     fn titles(items: &[WeekItem]) -> Vec<&str> {
         items.iter().map(|item| item.title.as_str()).collect()
+    }
+
+    fn lanes(items: &[WeekItem]) -> Vec<(u32, u32)> {
+        items.iter().map(|item| (item.lane, item.lanes)).collect()
     }
 
     #[test]
@@ -154,61 +332,141 @@ mod tests {
     }
 
     #[test]
-    fn week_has_seven_days_and_marks_today() {
-        let week = build_week(date("2026-12-07"), date("2026-12-09"), &[], &Brussels);
+    fn week_has_seven_days_marks_today_and_has_a_number() {
+        let week = build_week(date("2026-12-07"), date("2026-12-09"), &[], &Brussels, &HashMap::new());
         assert_eq!(week.days.len(), 7);
         assert_eq!(week.days[6].date, "2026-12-13");
         let today: Vec<bool> = week.days.iter().map(|day| day.is_today).collect();
         assert_eq!(today, vec![false, false, true, false, false, false, false]);
+        assert_eq!(week.week_number, 50);
+        assert_eq!((week.first_hour, week.last_hour), (8, 18));
     }
 
     #[test]
     fn times_are_shown_in_local_time() {
         let winter = event("Winterles", "2026-12-08T07:30:00Z", "2026-12-08T09:30:00Z");
-        let week = build_week(date("2026-12-07"), date("2026-12-07"), &[winter], &Brussels);
-        let lesson = &week.days[1].timed[0];
+        let view = week("2026-12-07", &[winter]);
+        let lesson = &view.days[1].timed[0];
         assert_eq!(lesson.start_time.as_deref(), Some("08:30"));
         assert_eq!(lesson.end_time.as_deref(), Some("10:30"));
+        assert_eq!((lesson.start_minute, lesson.end_minute), (Some(510), Some(630)));
 
         // Zomertijd: UTC+2 in plaats van UTC+1.
         let summer = event("Zomerles", "2026-07-01T06:30:00Z", "2026-07-01T08:00:00Z");
-        let week = build_week(date("2026-06-29"), date("2026-06-29"), &[summer], &Brussels);
-        assert_eq!(week.days[2].timed[0].start_time.as_deref(), Some("08:30"));
+        assert_eq!(week("2026-06-29", &[summer]).days[2].timed[0].start_time.as_deref(), Some("08:30"));
     }
 
     #[test]
     fn late_utc_time_lands_on_the_next_local_day() {
         // 23:30 UTC is al 00:30 de volgende dag in Brussel.
         let late = event("Laat", "2026-12-08T23:30:00Z", "2026-12-09T00:30:00Z");
-        let week = build_week(date("2026-12-07"), date("2026-12-07"), &[late], &Brussels);
+        let week = week("2026-12-07", &[late]);
         assert!(week.days[1].timed.is_empty());
         assert_eq!(titles(&week.days[2].timed), vec!["Laat"]);
+        assert_eq!(week.first_hour, 0, "het rooster groeit mee naar boven");
     }
 
     #[test]
-    fn deadline_without_duration_has_no_end_time() {
+    fn deadline_without_duration_goes_to_the_top_strip() {
         let deadline = event("Opdracht", "2026-12-10T22:59:00Z", "2026-12-10T22:59:00Z");
-        let week = build_week(date("2026-12-07"), date("2026-12-07"), &[deadline], &Brussels);
-        let item = &week.days[3].timed[0];
+        let week = week("2026-12-07", &[deadline]);
+        assert!(week.days[3].timed.is_empty());
+        let item = &week.days[3].top[0];
         assert_eq!(item.start_time.as_deref(), Some("23:59"));
         assert_eq!(item.end_time, None);
+        assert!(item.is_deadline);
+        assert_eq!(week.last_hour, 18, "een deadline maakt het rooster niet groter");
     }
 
     #[test]
     fn all_day_events_span_days_with_exclusive_end() {
         let trip = event("Uitstap", "2026-12-07", "2026-12-10");
-        let single = event("Deadline", "2026-12-11", "2026-12-11");
-        let week = build_week(date("2026-12-07"), date("2026-12-07"), &[trip, single], &Brussels);
-        let per_day: Vec<usize> = week.days.iter().map(|day| day.all_day.len()).collect();
+        let mut single = event("Deadline", "2026-12-11", "2026-12-11");
+        single.kind = "canvas".to_string();
+        let week = week("2026-12-07", &[trip, single]);
+        let per_day: Vec<usize> = week.days.iter().map(|day| day.top.len()).collect();
         assert_eq!(per_day, vec![1, 1, 1, 0, 1, 0, 0]);
-        assert_eq!(week.days[4].all_day[0].start_time, None);
+        assert_eq!(week.days[4].top[0].start_time, None);
+        assert!(!week.days[0].top[0].is_deadline, "een uitstap is geen deadline");
+        assert!(week.days[4].top[0].is_deadline, "een Canvas-item zonder uur wel");
     }
 
     #[test]
     fn events_outside_the_week_are_left_out() {
         let before = event("Vorige week", "2026-12-06T10:00:00Z", "2026-12-06T11:00:00Z");
         let after = event("Volgende week", "2026-12-14", "2026-12-14");
-        let week = build_week(date("2026-12-07"), date("2026-12-07"), &[before, after], &Brussels);
-        assert!(week.days.iter().all(|day| day.all_day.is_empty() && day.timed.is_empty()));
+        let week = week("2026-12-07", &[before, after]);
+        assert!(week.days.iter().all(|day| day.top.is_empty() && day.timed.is_empty()));
+    }
+
+    #[test]
+    fn event_over_midnight_stops_at_the_end_of_the_day() {
+        let party = event("Feest", "2026-12-11T21:00:00Z", "2026-12-12T01:00:00Z");
+        let week = week("2026-12-07", &[party]);
+        let item = &week.days[4].timed[0];
+        assert_eq!(item.end_minute, Some(1440));
+        assert_eq!(item.end_time.as_deref(), Some("02:00"));
+        assert_eq!(week.last_hour, 24);
+    }
+
+    #[test]
+    fn overlapping_events_are_placed_side_by_side() {
+        // In Brussel: A 08:30-10:30 en B 09:00-10:00 overlappen, C 10:30-11:00 en D 13:00-14:00 staan alleen.
+        let events = [
+            event("A", "2026-12-08T07:30:00Z", "2026-12-08T09:30:00Z"),
+            event("B", "2026-12-08T08:00:00Z", "2026-12-08T09:00:00Z"),
+            event("C", "2026-12-08T09:30:00Z", "2026-12-08T10:00:00Z"),
+            event("D", "2026-12-08T12:00:00Z", "2026-12-08T13:00:00Z"),
+        ];
+        let view = week("2026-12-07", &events);
+        let timed = &view.days[1].timed;
+        assert_eq!(titles(timed), vec!["A", "B", "C", "D"]);
+        // C begint als A stopt: dat is geen overlap, dus een nieuwe groep op volle breedte.
+        assert_eq!(lanes(timed), vec![(0, 2), (1, 2), (0, 1), (0, 1)]);
+    }
+
+    #[test]
+    fn free_lane_is_reused_within_a_group() {
+        // A 08:00-12:00 loopt lang; B 08:00-09:00 en daarna C 09:00-10:00 in dezelfde tweede kolom.
+        let events = [
+            event("A", "2026-12-08T07:00:00Z", "2026-12-08T11:00:00Z"),
+            event("B", "2026-12-08T07:00:00Z", "2026-12-08T08:00:00Z"),
+            event("C", "2026-12-08T08:00:00Z", "2026-12-08T09:00:00Z"),
+        ];
+        let view = week("2026-12-07", &events);
+        let timed = &view.days[1].timed;
+        assert_eq!(lanes(timed), vec![(0, 2), (1, 2), (1, 2)]);
+    }
+
+    #[test]
+    fn chosen_color_is_used_for_every_lesson_of_that_course() {
+        let mut chosen = HashMap::new();
+        chosen.insert("Web Development".to_string(), "teal".to_string());
+        let events = [
+            event("Web Development", "2026-12-07T07:30:00Z", "2026-12-07T09:30:00Z"),
+            event("Web Development", "2026-12-10T12:45:00Z", "2026-12-10T14:45:00Z"),
+        ];
+        let week = build_week(date("2026-12-07"), date("2026-12-07"), &events, &Brussels, &chosen);
+        assert_eq!(week.days[0].timed[0].color, "teal");
+        assert_eq!(week.days[3].timed[0].color, "teal");
+    }
+
+    #[test]
+    fn month_grid_uses_full_weeks() {
+        // December 2026 begint op dinsdag en eindigt op donderdag: 5 weken.
+        assert_eq!(month_range(date("2026-12-15")), Some((date("2026-11-30"), date("2027-01-04"))));
+        // Februari 2027 begint op maandag en eindigt op zondag: precies 4 weken.
+        assert_eq!(month_range(date("2027-02-10")), Some((date("2027-02-01"), date("2027-03-01"))));
+    }
+
+    #[test]
+    fn month_view_contains_its_weeks_and_events() {
+        let lesson = event("Les", "2026-12-08T07:30:00Z", "2026-12-08T09:30:00Z");
+        let month = build_month(date("2026-12-20"), date("2026-12-08"), &[lesson], &Brussels, &HashMap::new()).unwrap();
+        assert_eq!(month.month, "2026-12-01");
+        assert_eq!(month.weeks.len(), 5);
+        assert_eq!(month.weeks[0].start, "2026-11-30");
+        assert_eq!(titles(&month.weeks[1].days[1].timed), vec!["Les"]);
+        assert!(month.weeks[1].days[1].is_today);
     }
 }

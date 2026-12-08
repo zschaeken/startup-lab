@@ -9,7 +9,10 @@
     "skipLibCheck": true,
     "sourceMap": true,
     "strict": true,
-    "moduleResolution": "bundler"
+    "moduleResolution": "bundler",
+    // SvelteKit 3 gebruikt "#lib/..." (package.json "imports") in plaats van "$lib".
+    // Die vult geen extensie aan, dus schrijven we ".ts" zelf. Mag omdat Vite bouwt, niet tsc.
+    "allowImportingTsExtensions": true
   },
   // Since SvelteKit 3 the includes/excludes must be listed here,
   // because TypeScript does not merge them from the extended config.

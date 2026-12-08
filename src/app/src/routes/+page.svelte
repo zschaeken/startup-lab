@@ -1,178 +1,253 @@
 <script lang="ts">
+  import "#lib/theme.css";
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { onMount } from "svelte";
+  import EventPopover from "#lib/EventPopover.svelte";
+  import Icon from "#lib/Icon.svelte";
+  import LinksPage from "#lib/LinksPage.svelte";
+  import MonthGrid from "#lib/MonthGrid.svelte";
+  import Sidebar from "#lib/Sidebar.svelte";
+  import WeekGrid from "#lib/WeekGrid.svelte";
+  import { monthYear, parseDate, rangeTitle, weeksBetween } from "#lib/format.ts";
+  import type {
+    CalendarView,
+    ColorName,
+    Link,
+    MonthView,
+    Overview,
+    Place,
+    Selection,
+    WeekItem,
+    WeekView,
+  } from "#lib/types.ts";
 
-  // Zelfde vorm als de structs in hub-core (week.rs en status.rs).
-  type WeekItem = {
-    source: string;
-    kind: string;
-    title: string;
-    location: string | null;
-    url: string | null;
-    start_time: string | null;
-    end_time: string | null;
-  };
-  type DayView = { date: string; is_today: boolean; all_day: WeekItem[]; timed: WeekItem[] };
-  type WeekView = { start: string; days: DayView[] };
-  type StatusView = { name: string; state: "ok" | "old" | "failed" | "never"; label: string };
-  type Overview = { settings_path: string; problem: string | null; feeds: StatusView[]; needs_sync: boolean };
-
-  // Hoe vaak de statusteksten ("5 min geleden") vernieuwd worden zolang het venster open is.
+  // Hoe vaak de statusteksten en de rode "nu"-lijn vernieuwd worden zolang het venster open is.
   const REFRESH_MS = 60_000;
 
-  let offset = $state(0);
+  let place = $state<Place>("agenda");
+  let view = $state<CalendarView>("week");
+  let weekOffset = $state(0);
+  let monthOffset = $state(0);
   let week = $state<WeekView | null>(null);
+  let month = $state<MonthView | null>(null);
   let overview = $state<Overview | null>(null);
+  let links = $state<Link[]>([]);
+  let selection = $state<Selection | null>(null);
   let syncing = $state(false);
   let error = $state<string | null>(null);
+  let now = $state(new Date());
 
-  const dayFormat = new Intl.DateTimeFormat("nl-BE", { weekday: "short", day: "numeric", month: "short" });
-  const titleFormat = new Intl.DateTimeFormat("nl-BE", { day: "numeric", month: "long", year: "numeric" });
+  const favorites = $derived(links.filter((link) => link.favorite));
 
-  // "2026-12-07" met new Date() lezen geeft UTC-middernacht, wat in sommige
-  // tijdzones de vorige dag is. Daarom bouwen we de datum zelf in lokale tijd.
-  function parseDate(text: string): Date {
-    const [year, month, day] = text.split("-").map(Number);
-    return new Date(year, month - 1, day);
-  }
+  const title = $derived.by(() => {
+    if (view === "month") return month ? monthYear(parseDate(month.month)) : "";
+    if (!week) return "";
+    return rangeTitle(parseDate(week.days[0].date), parseDate(week.days[6].date));
+  });
 
-  function timeText(item: WeekItem): string {
-    if (!item.start_time) return "";
-    return item.end_time ? `${item.start_time} - ${item.end_time}` : item.start_time;
-  }
+  const syncTitle = $derived.by(() => {
+    if (syncing) return "Bezig met syncen...";
+    const feeds = overview?.feeds ?? [];
+    if (feeds.length === 0) return "Sync nu";
+    return "Sync nu. " + feeds.map((feed) => `${feed.name}: ${feed.label}`).join(". ");
+  });
 
-  async function loadWeek() {
+  // Elke aanroep naar Rust op dezelfde manier: fout tonen in plaats van stil falen.
+  async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     try {
-      week = await invoke<WeekView>("load_week", { offsetWeeks: offset });
+      const result = await invoke<T>(command, args);
       error = null;
+      return result;
     } catch (err) {
       error = String(err);
+      return null;
+    }
+  }
+
+  async function loadCalendar() {
+    if (view === "week") {
+      week = (await call<WeekView>("load_week", { offsetWeeks: weekOffset })) ?? week;
+    } else {
+      month = (await call<MonthView>("load_month", { offsetMonths: monthOffset })) ?? month;
     }
   }
 
   async function loadOverview() {
-    try {
-      overview = await invoke<Overview>("load_overview");
-    } catch (err) {
-      error = String(err);
-    }
+    overview = (await call<Overview>("load_overview")) ?? overview;
+  }
+
+  async function loadLinks() {
+    links = (await call<Link[]>("load_links")) ?? links;
   }
 
   async function syncNow() {
     // Een tweede klik tijdens een sync zou dezelfde feeds dubbel ophalen.
     if (syncing) return;
     syncing = true;
-    try {
-      await invoke("sync_now");
-    } catch (err) {
-      error = String(err);
-    } finally {
-      syncing = false;
-    }
-    await Promise.all([loadOverview(), loadWeek()]);
+    await call("sync_now");
+    syncing = false;
+    await Promise.all([loadOverview(), loadCalendar()]);
   }
 
   // Bij openen en elke minuut: status vernieuwen en syncen als de data te oud is.
   async function refresh() {
+    now = new Date();
     await loadOverview();
     if (overview?.needs_sync) await syncNow();
   }
 
-  function goToWeek(newOffset: number) {
-    offset = newOffset;
-    loadWeek();
+  function move(step: number) {
+    selection = null;
+    if (view === "week") weekOffset += step;
+    else monthOffset += step;
+    loadCalendar();
+  }
+
+  function goToToday() {
+    selection = null;
+    weekOffset = 0;
+    monthOffset = 0;
+    loadCalendar();
+  }
+
+  function setView(next: CalendarView) {
+    if (view === next) return;
+    selection = null;
+    view = next;
+    loadCalendar();
+  }
+
+  // Klik op een dag in de maand: toon de week van die dag.
+  function openDay(date: string) {
+    weekOffset = weeksBetween(new Date(), parseDate(date));
+    view = "week";
+    loadCalendar();
+  }
+
+  function select(item: WeekItem, date: string, element: HTMLElement) {
+    selection = { item, date, anchor: element.getBoundingClientRect() };
+  }
+
+  async function setColor(course: string, color: ColorName | null) {
+    await call("set_course_color", { course, color });
+    await loadCalendar();
+    // De popover blijft open en toont meteen de nieuwe kleur.
+    if (selection && week) {
+      const updated = week.days.flatMap((day) => [...day.top, ...day.timed]).find((item) => item.course === course);
+      if (updated) selection = { ...selection, item: { ...selection.item, color: updated.color } };
+    }
+  }
+
+  function openLink(link: Link) {
+    openUrl(link.url).catch((err) => (error = String(err)));
+  }
+
+  // Sneltoetsen zoals in Apple Agenda. Niet tijdens het typen in een invoerveld.
+  function onkeydown(event: KeyboardEvent) {
+    const target = event.target as HTMLElement;
+    if (place !== "agenda" || selection || target.closest("input, textarea")) return;
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "ArrowLeft") move(-1);
+    else if (event.key === "ArrowRight") move(1);
+    else if (event.key === "t") goToToday();
+    else if (event.key === "w") setView("week");
+    else if (event.key === "m") setView("month");
   }
 
   onMount(() => {
-    loadWeek();
+    loadCalendar();
+    loadLinks();
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);
     return () => clearInterval(timer);
   });
 </script>
 
-<main>
-  <header>
-    <h1>
-      {#if week}Week van {titleFormat.format(parseDate(week.start))}{:else}Student Hub{/if}
-    </h1>
-    <nav>
-      <button onclick={() => goToWeek(offset - 1)}>&lsaquo; Vorige</button>
-      <button onclick={() => goToWeek(0)} disabled={offset === 0}>Deze week</button>
-      <button onclick={() => goToWeek(offset + 1)}>Volgende &rsaquo;</button>
-      <button class="sync" onclick={syncNow} disabled={syncing}>
-        {syncing ? "Bezig met syncen..." : "Sync nu"}
-      </button>
-    </nav>
-  </header>
+<svelte:window {onkeydown} />
 
-  <section class="status" aria-label="Status per bron">
+<div class="app">
+  <Sidebar
+    {place}
+    feeds={overview?.feeds ?? []}
+    {favorites}
+    onplace={(next) => {
+      selection = null;
+      place = next;
+    }}
+    onopen={openLink}
+  />
+
+  <main>
+    {#if error}
+      <p class="problem">{error}</p>
+    {/if}
     {#if overview?.problem}
       <p class="problem">{overview.problem}<br /><code>{overview.settings_path}</code></p>
     {/if}
-    {#each overview?.feeds ?? [] as feed (feed.name)}
-      <span class="feed {feed.state}"><span class="dot"></span><strong>{feed.name}</strong> {feed.label}</span>
-    {/each}
-  </section>
 
-  {#if error}
-    <p class="problem">{error}</p>
-  {/if}
-
-  {#if week}
-    <section class="week">
-      {#each week.days as day (day.date)}
-        <div class="day" class:today={day.is_today}>
-          <h2>{dayFormat.format(parseDate(day.date))}</h2>
-
-          {#each day.all_day as item, index (index)}
-            {@render event(item)}
-          {/each}
-          {#each day.timed as item, index (index)}
-            {@render event(item)}
-          {/each}
-          {#if day.all_day.length === 0 && day.timed.length === 0}
-            <p class="empty">Niets gepland</p>
-          {/if}
+    {#if place === "agenda"}
+      <header class="toolbar">
+        <div>
+          <h1>{title}</h1>
+          {#if view === "week" && week}<p class="subtitle">Week {week.week_number}</p>{/if}
         </div>
-      {/each}
-    </section>
-  {/if}
-</main>
+        <div class="actions">
+          <div class="segmented" role="group" aria-label="Weergave">
+            <button class:selected={view === "week"} aria-pressed={view === "week"} onclick={() => setView("week")}>
+              Week
+            </button>
+            <button class:selected={view === "month"} aria-pressed={view === "month"} onclick={() => setView("month")}>
+              Maand
+            </button>
+          </div>
+          <div class="nav">
+            <button aria-label={view === "week" ? "Vorige week" : "Vorige maand"} onclick={() => move(-1)}>
+              <Icon name="chevronLeft" />
+            </button>
+            <button class="today" onclick={goToToday}>Vandaag</button>
+            <button aria-label={view === "week" ? "Volgende week" : "Volgende maand"} onclick={() => move(1)}>
+              <Icon name="chevronRight" />
+            </button>
+          </div>
+          <button class="sync" class:spinning={syncing} title={syncTitle} aria-label={syncTitle} onclick={syncNow}>
+            <Icon name="refresh" />
+          </button>
+        </div>
+      </header>
 
-{#snippet event(item: WeekItem)}
-  <article class="event {item.kind}" class:all-day={!item.start_time}>
-    {#if item.start_time}<span class="time">{timeText(item)}</span>{/if}
-    {#if item.url}
-      <!-- Link openen in de gewone browser, niet in het app-venster. -->
-      <button class="title link" onclick={() => openUrl(item.url!)}>{item.title}</button>
+      {#if view === "week" && week}
+        <WeekGrid {week} {now} onselect={select} />
+      {:else if view === "month" && month}
+        <MonthGrid {month} onday={openDay} />
+      {/if}
     {:else}
-      <span class="title">{item.title}</span>
+      <LinksPage {links} onchange={loadLinks} onopen={openLink} />
     {/if}
-    {#if item.location}<span class="location">{item.location}</span>{/if}
-  </article>
-{/snippet}
+  </main>
+</div>
+
+{#if selection}
+  <EventPopover {selection} onclose={() => (selection = null)} oncolor={setColor} />
+{/if}
 
 <style>
-  :global(body) {
-    margin: 0;
-    font-family: "Segoe UI", -apple-system, system-ui, sans-serif;
-    font-size: 14px;
-    color: #1a1a1a;
-    background: #f5f5f5;
+  .app {
+    display: flex;
+    height: 100vh;
   }
 
   main {
     display: flex;
     flex-direction: column;
-    height: 100vh;
-    padding: 12px 16px;
+    gap: 14px;
+    flex: 1;
+    min-width: 0;
+    padding: 20px;
     box-sizing: border-box;
-    gap: 8px;
   }
 
-  header {
+  .toolbar {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -180,176 +255,112 @@
   }
 
   h1 {
-    font-size: 20px;
     margin: 0;
+    font-size: 28px;
+    font-weight: 700;
   }
 
-  nav {
+  /* Maandnamen zijn in het Nederlands klein ("december"): in de titel met hoofdletter. */
+  h1::first-letter {
+    text-transform: uppercase;
+  }
+
+  .subtitle {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
+  .actions {
     display: flex;
-    gap: 6px;
+    align-items: center;
+    gap: 10px;
   }
 
-  button {
-    font: inherit;
-    padding: 4px 10px;
-    border: 1px solid #c8c8c8;
-    border-radius: 4px;
-    background: #fff;
-    cursor: pointer;
+  .segmented {
+    display: flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--bg-control);
   }
 
-  button:disabled {
-    cursor: default;
-    opacity: 0.5;
+  .segmented button {
+    min-width: 64px;
+    height: 26px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--label-2);
+  }
+
+  .segmented button.selected {
+    background: var(--bg-card);
+    color: var(--label);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  }
+
+  .nav {
+    display: flex;
+    align-items: center;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--bg-card);
+  }
+
+  .nav button {
+    display: flex;
+    align-items: center;
+    height: 100%;
+    padding: 0 8px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    color: var(--accent);
+  }
+
+  .nav .today {
+    font-weight: 600;
+  }
+
+  .nav button:hover,
+  .sync:hover {
+    background: var(--bg-control);
   }
 
   .sync {
-    margin-left: 12px;
-  }
-
-  .status {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 16px;
-    font-size: 13px;
-    color: #555;
-  }
-
-  .feed {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .dot {
-    width: 8px;
-    height: 8px;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: none;
     border-radius: 50%;
-    background: #999;
+    background: var(--bg-card);
+    color: var(--accent);
   }
 
-  .ok .dot {
-    background: #2e8b57;
+  /* Draaiend icoon tijdens het syncen, in plaats van een tekst die de knop breder maakt. */
+  .sync.spinning :global(svg) {
+    animation: spin 1s linear infinite;
   }
 
-  .old .dot {
-    background: #d49a00;
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
   }
 
-  .failed .dot {
-    background: #c0392b;
+  @media (prefers-reduced-motion: reduce) {
+    .sync.spinning :global(svg) {
+      animation: none;
+    }
   }
 
   .problem {
     margin: 0;
     padding: 6px 10px;
-    border-left: 3px solid #c0392b;
-    background: #fff;
-  }
-
-  .week {
-    flex: 1;
-    min-height: 0;
-    display: grid;
-    grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .day {
-    background: #fff;
-    border: 1px solid #ddd;
+    border-left: 3px solid var(--status-failed);
     border-radius: 4px;
-    padding: 6px;
-    overflow-y: auto;
-  }
-
-  .day.today {
-    border-color: #2b6cb0;
-    box-shadow: inset 0 3px 0 #2b6cb0;
-  }
-
-  h2 {
-    font-size: 13px;
-    margin: 0 0 6px;
-    text-transform: capitalize;
-  }
-
-  .event {
-    display: flex;
-    flex-direction: column;
-    padding: 4px 6px;
-    margin-bottom: 4px;
-    border-left: 3px solid #999;
-    background: #fafafa;
-    font-size: 12px;
-    overflow-wrap: anywhere;
-  }
-
-  .event.outlook {
-    border-left-color: #2b6cb0;
-  }
-
-  .event.canvas {
-    border-left-color: #d9534f;
-  }
-
-  .event.all-day {
-    background: #fff4f0;
-  }
-
-  .time {
-    color: #555;
-  }
-
-  .title {
-    font-weight: 600;
-  }
-
-  .title.link {
-    padding: 0;
-    border: none;
-    background: none;
-    text-align: left;
-    color: inherit;
-    text-decoration: underline dotted;
-  }
-
-  .location {
-    color: #666;
-  }
-
-  .empty {
-    color: #999;
-    font-size: 12px;
-    margin: 0;
-  }
-
-  @media (prefers-color-scheme: dark) {
-    :global(body) {
-      color: #eee;
-      background: #1e1e1e;
-    }
-
-    button,
-    .day,
-    .problem {
-      background: #2a2a2a;
-      border-color: #444;
-      color: inherit;
-    }
-
-    .event {
-      background: #333;
-    }
-
-    .event.all-day {
-      background: #3a2c28;
-    }
-
-    .status,
-    .time,
-    .location {
-      color: #aaa;
-    }
+    background: var(--bg-card);
   }
 </style>

@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-08: Round 2 built in Svelte
+- What: Built the Figma round 2 design in the app. Sidebar, week view with a time grid and deadline strip, month view, popover with a colour picker, links dashboard. hub-core got colours (`colors.rs`), links (`links.rs`), lanes for overlapping events and a month view (`week.rs`), a short status text (`status.rs`) and database schema version 2 with tables for colours and links. New Tauri commands: `load_month`, `set_course_color`, `load_links`, `add_link`, `delete_link`, `set_link_favorite`.
+- Why: Zjef approved round 2 and asked to start the Svelte build.
+- Choices: logic that can be tested (lanes, colours, link checks, month grid) lives in Rust with tests; Svelte only draws. Default colours use an own FNV hash, because Rust's built-in hasher may change between versions. Links only allow http and https.
+- Gotcha: SvelteKit 3 removed `$lib`. Imports now use `#lib/...` from `package.json` "imports", with explicit `.ts` extensions.
+- Checked: `npm run check` (0 errors, 0 warnings), `npm run build`, `cargo test -p hub-core` (76 passed) and `cargo clippy --workspace --all-targets` (no warnings). Not yet checked: the app itself with real data.
+- Files: src/crates/hub-core/src/{colors,links,week,store,status,lib}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/*, src/app/src/routes/+page.svelte, src/app/package.json, src/app/tsconfig.json, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: Zjef opens the app (`npm run tauri dev`) and checks it with his real calendar.
+
 ## 2026-12-08: Later ideas in the design backlog
 - What: Added ideas 14 to 21 to the design backlog: own background with a glass effect, real logos for links, a collapsible sidebar (from Zjef), and reminders, quick add in plain words, week load, study blocks and backup (from Claude). Corrected the favicon note in round 2: fetching the icon from the site itself is fine, a third-party service is not.
 - Why: Zjef shared ideas that are not for now, and asked for more professional input. Writing them down keeps the MVP small.

@@ -30,6 +30,8 @@ pub struct StatusView {
     pub name: String,
     pub state: SyncState,
     pub label: String,
+    /// Korte versie voor de zijbalk: "3 min", "2 u", "fout".
+    pub short: String,
 }
 
 /// Zet de status uit de database om naar een tekst zoals "bijgewerkt 5 min geleden".
@@ -37,6 +39,11 @@ pub fn describe(name: &str, status: Option<&SourceStatus>, now: DateTime<Utc>) -
     let last_success = status.and_then(|status| parse_utc(status.last_success.as_deref()?));
     let last_error = status.and_then(|status| status.last_error.clone());
 
+    let short = match (&last_error, last_success) {
+        (Some(_), _) => "fout".to_string(),
+        (None, Some(success)) => short_age(success, now),
+        (None, None) => "nog niet".to_string(),
+    };
     let (state, label) = match (last_error, last_success) {
         (Some(error), Some(success)) => (
             SyncState::Failed,
@@ -49,7 +56,7 @@ pub fn describe(name: &str, status: Option<&SourceStatus>, now: DateTime<Utc>) -
         (None, Some(success)) => (SyncState::Ok, format!("bijgewerkt {}", relative_age(success, now))),
         (None, None) => (SyncState::Never, "nog niet gesynct".to_string()),
     };
-    StatusView { name: name.to_string(), state, label }
+    StatusView { name: name.to_string(), state, label, short }
 }
 
 /// Moet de app bij het openen meteen syncen?
@@ -83,6 +90,17 @@ pub fn relative_age(since: DateTime<Utc>, now: DateTime<Utc>) -> String {
     match hours / 24 {
         1 => "1 dag geleden".to_string(),
         days => format!("{days} dagen geleden"),
+    }
+}
+
+/// "nu", "5 min", "3 u", "2 d": past naast een naam in de smalle zijbalk.
+pub fn short_age(since: DateTime<Utc>, now: DateTime<Utc>) -> String {
+    let minutes = (now - since).num_minutes();
+    match minutes {
+        i64::MIN..1 => "nu".to_string(),
+        1..60 => format!("{minutes} min"),
+        60..1440 => format!("{} u", minutes / 60),
+        _ => format!("{} d", minutes / 1440),
     }
 }
 
@@ -127,11 +145,27 @@ mod tests {
     }
 
     #[test]
+    fn short_age_texts() {
+        assert_eq!(short_age(now() + Duration::minutes(5), now()), "nu");
+        assert_eq!(short_age(now() - Duration::minutes(3), now()), "3 min");
+        assert_eq!(short_age(now() - Duration::minutes(150), now()), "2 u");
+        assert_eq!(short_age(now() - Duration::days(3), now()), "3 d");
+    }
+
+    #[test]
+    fn short_label_per_state() {
+        let failed = status(Some(Duration::hours(2)), Some(Duration::minutes(1)), Some("geen internet"));
+        assert_eq!(describe("Canvas", Some(&failed), now()).short, "fout");
+        assert_eq!(describe("Canvas", None, now()).short, "nog niet");
+    }
+
+    #[test]
     fn fresh_source_is_ok() {
         let fresh = status(Some(Duration::minutes(5)), Some(Duration::minutes(5)), None);
         let view = describe("Canvas", Some(&fresh), now());
         assert_eq!(view.state, SyncState::Ok);
         assert_eq!(view.label, "bijgewerkt 5 min geleden");
+        assert_eq!(view.short, "5 min");
     }
 
     #[test]

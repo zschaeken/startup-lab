@@ -2,14 +2,15 @@
 //!
 //! Het venster leest alleen de lokale database. Internet is enkel nodig voor "sync nu".
 
-use chrono::{Days, Local, Utc};
+use chrono::{Datelike, Days, Local, Months, NaiveDate, Utc};
 use serde::Serialize;
 
+use hub_core::links::Link;
 use hub_core::settings;
 use hub_core::status::{self, StatusView};
 use hub_core::store::Store;
 use hub_core::sync;
-use hub_core::week::{self, WeekView};
+use hub_core::week::{self, MonthView, WeekView};
 
 /// Alles wat de statusbalk nodig heeft.
 #[derive(Serialize)]
@@ -33,8 +34,49 @@ fn load_week(offset_weeks: i64) -> Result<WeekView, String> {
 
     let store = open_store()?;
     let events = store.events_between(start, end)?;
+    let colors = store.course_colors()?;
     // Local = de tijdzone van deze computer, zodat ook de Mac-gebruiker juiste uren ziet.
-    Ok(week::build_week(start, today, &events, &Local))
+    Ok(week::build_week(start, today, &events, &Local, &colors))
+}
+
+/// De maand rond vandaag, verschoven met `offset_months` (-1 = vorige maand).
+#[tauri::command]
+fn load_month(offset_months: i64) -> Result<MonthView, String> {
+    let today = Local::now().date_naive();
+    let this_month = today.with_day(1).ok_or("ongeldige datum")?;
+    let month = shift_months(this_month, offset_months).ok_or("die maand ligt te ver weg")?;
+    let (start, end) = week::month_range(month).ok_or("die maand ligt te ver weg")?;
+
+    let store = open_store()?;
+    let events = store.events_between(start, end)?;
+    let colors = store.course_colors()?;
+    week::build_month(month, today, &events, &Local, &colors).ok_or_else(|| "die maand ligt te ver weg".to_string())
+}
+
+/// Kleur voor alle events van een vak. `color` leeg = terug naar de standaardkleur.
+#[tauri::command]
+fn set_course_color(course: String, color: Option<String>) -> Result<(), String> {
+    open_store()?.set_course_color(&course, color.as_deref())
+}
+
+#[tauri::command]
+fn load_links() -> Result<Vec<Link>, String> {
+    open_store()?.links()
+}
+
+#[tauri::command]
+fn add_link(name: String, url: String, group: String, favorite: bool) -> Result<Link, String> {
+    open_store()?.add_link(&name, &url, &group, favorite)
+}
+
+#[tauri::command]
+fn delete_link(id: i64) -> Result<(), String> {
+    open_store()?.delete_link(id)
+}
+
+#[tauri::command]
+fn set_link_favorite(id: i64, favorite: bool) -> Result<(), String> {
+    open_store()?.set_link_favorite(id, favorite)
 }
 
 /// Status per feed uit de instellingen, met teksten als "bijgewerkt 5 min geleden".
@@ -91,16 +133,31 @@ fn open_store() -> Result<Store, String> {
     Store::open(&db_path)
 }
 
-fn shift_weeks(start: chrono::NaiveDate, offset_weeks: i64) -> Option<chrono::NaiveDate> {
+fn shift_weeks(start: NaiveDate, offset_weeks: i64) -> Option<NaiveDate> {
     let days = Days::new(offset_weeks.unsigned_abs().checked_mul(7)?);
     if offset_weeks >= 0 { start.checked_add_days(days) } else { start.checked_sub_days(days) }
+}
+
+fn shift_months(first: NaiveDate, offset_months: i64) -> Option<NaiveDate> {
+    let months = Months::new(u32::try_from(offset_months.unsigned_abs()).ok()?);
+    if offset_months >= 0 { first.checked_add_months(months) } else { first.checked_sub_months(months) }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![load_week, load_overview, sync_now])
+        .invoke_handler(tauri::generate_handler![
+            load_week,
+            load_month,
+            load_overview,
+            sync_now,
+            set_course_color,
+            load_links,
+            add_link,
+            delete_link,
+            set_link_favorite
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

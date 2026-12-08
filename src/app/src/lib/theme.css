@@ -1,0 +1,93 @@
+/* Kleuren en lettertypes uit de Figma-variabelen (Student Hub, licht en donker).
+   Komponenten gebruiken alleen deze variabelen, nooit losse kleurcodes. */
+
+:root {
+  color-scheme: light dark;
+  --bg-window: #f2f2f7;
+  --bg-card: #ffffff;
+  --bg-control: #e3e3e8;
+  --bg-sidebar: #e9e9ee;
+  --bg-sidebar-selected: #d8d8de;
+  --label: #000000;
+  --label-2: #6c6c70;
+  /* Laag contrast (ongeveer 2.2:1): alleen voor onbelangrijke tekst. */
+  --label-3: #aeaeb2;
+  --separator: #e5e5ea;
+  --accent: #007aff;
+  --status-ok: #34c759;
+  --status-old: #ffcc00;
+  --status-failed: #ff3b30;
+  --status-never: #aeaeb2;
+  --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.18);
+  --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg-window: #000000;
+    --bg-card: #1c1c1e;
+    --bg-control: #2c2c2e;
+    --bg-sidebar: #121214;
+    --bg-sidebar-selected: #2c2c2e;
+    --label: #ffffff;
+    --label-2: #98989f;
+    --label-3: #636366;
+    --separator: #38383a;
+    --accent: #0a84ff;
+    --status-ok: #30d158;
+    --status-old: #ffd60a;
+    --status-failed: #ff453a;
+    --status-never: #636366;
+    --shadow-popover: 0 8px 28px rgb(0 0 0 / 0.6);
+  }
+}
+
+/* Vakkleuren: een element met data-color="blue" krijgt --solid (balk), --tint (achtergrond)
+   en --text (tekst die leesbaar is op de tint). */
+[data-color="blue"] { --solid: #007aff; --tint: #dbecff; --text: #0058b8; }
+[data-color="green"] { --solid: #34c759; --tint: #e3f7e8; --text: #258f40; }
+[data-color="indigo"] { --solid: #5856d6; --tint: #e8e7f9; --text: #3f3e9a; }
+[data-color="purple"] { --solid: #af52de; --tint: #f4e7fa; --text: #7e3ba0; }
+[data-color="pink"] { --solid: #ff2d55; --tint: #ffe2e7; --text: #b8203d; }
+[data-color="orange"] { --solid: #ff9500; --tint: #fff0db; --text: #b86b00; }
+[data-color="teal"] { --solid: #30b0c7; --tint: #e2f4f7; --text: #237f8f; }
+[data-color="brown"] { --solid: #a2845e; --tint: #f2eee8; --text: #755f44; }
+
+@media (prefers-color-scheme: dark) {
+  [data-color="blue"] { --solid: #0a84ff; --tint: #173759; --text: #47a3ff; }
+  [data-color="green"] { --solid: #30d158; --tint: #214b2d; --text: #64dc82; }
+  [data-color="indigo"] { --solid: #5e5ce6; --tint: #2d2d52; --text: #8685ec; }
+  [data-color="purple"] { --solid: #bf5af2; --tint: #462c55; --text: #cf83f5; }
+  [data-color="pink"] { --solid: #ff375f; --tint: #57232f; --text: #ff6987; }
+  [data-color="orange"] { --solid: #ff9f0a; --tint: #573e19; --text: #ffb747; }
+  [data-color="teal"] { --solid: #40c8e0; --tint: #254950; --text: #70d6e8; }
+  [data-color="brown"] { --solid: #ac8e68; --tint: #413a31; --text: #c1aa8e; }
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font);
+  font-size: 13px;
+  color: var(--label);
+  background: var(--bg-window);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+/* Zichtbare focusrand voor wie met het toetsenbord werkt, niet bij een muisklik. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

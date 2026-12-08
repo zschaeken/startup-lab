@@ -112,7 +112,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 2 | Local settings file for feed links | Done |
 | 3 | Sync Canvas and Outlook into SQLite | Done |
 | 4 | Week view, plain style, with real data and sync status. Also: file locations that work on Windows and macOS | Done |
-| 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design. Added 2026-12-08: a month view with a Week/Maand switch | In progress: iOS-style week and month design are in Figma, Zjef iterates |
+| 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design. Added 2026-12-08: a month view with a Week/Maand switch | In progress: Figma rounds 1 and 2 done, round 2 built in Svelte, tests pass, not yet checked in the app with real data |
 | 6 | Outlook details: course, room and teacher as separate fields | |
 | 7 | Activity templates: logic and a plain form | |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | After step 7 |
@@ -137,6 +137,16 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - Times are shown in the time zone of the computer. Deadlines without an hour sit at the top of the day. A multi-day all-day event shows on every day (ICS end date not included).
 - Known limit: an event with an hour only shows on the day it starts. Events over midnight are rare in our feeds.
 - File locations come from `hub-core/src/paths.rs`: Windows `%APPDATA%` (settings) and `%LOCALAPPDATA%` (database), macOS `~/Library/Application Support` for both, Linux the XDG folders.
+
+## Round 2 in the app (MVP step 5, 2026-12-08)
+- Layout: sidebar (Agenda, Links, sources with status, favourite links) and a main part. Vandaag, Deadlines, Templates and Instellingen are left out until those screens exist.
+- Week: time grid that grows past 08:00 to 18:00 when needed, a strip for deadlines and all-day events, narrow empty weekend columns and a red now line. Overlapping events sit side by side (rule in `week.rs`, with tests). An event over midnight stops at the bottom of its first day.
+- Month: full weeks Monday to Sunday, up to 3 lines per day plus "+N meer". Clicking a day opens that week.
+- Popover: full title, day and time with duration, location, description (scrolls when long), a button to open the link, and the colour row.
+- Colours: stored in the local database (table `course_colors`), keyed by the event title for now. Without a choice, a course gets a fixed default colour from a small hash of its name, so colours never jump between starts.
+- Links: table `links` in the same database. Only http and https links are accepted, because a `file://` link could start a program. Letter tiles, groups, search, favourites in the sidebar, delete in two clicks.
+- Keys: left and right for weeks or months, T for today, W and M for the view, Escape closes the popover.
+- The database is now schema version 2. Colours and links sit in their own tables, so a sync never deletes them.
 
 ## Figma round 1 (MVP step 5, started 2026-12-08)
 - File: "Student Hub" in Zjef's own Education team (https://www.figma.com/design/izLbwbkL4EJbkCFc31nvZR). Page "Week view".
