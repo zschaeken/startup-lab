@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: app check group H, one set of words and one window style
+- What: the app says "bijwerken" everywhere in the window ("Nu bijwerken", "Bezig met bijwerken...", "Klik om nu bij te werken") and "aanpassen" in place of "wijzigen" ("Agenda aanpassen", "Sjabloon aanpassen", button "Aanpassen") (V4). The windows "Agenda aanpassen" and the guide, and the buttons of the welcome screen, now use the shared classes from `theme.css` (`.dialog`, `.dialog-head`, `.form-row`, `.input`, `.btn`, `.text-btn`), and the Week/Maand switch uses `.seg` (V6). About 250 lines of copied CSS are gone. In "Agenda aanpassen" the placeholder is short and the known part of the link stands in the hint. Unused icons `star`, `globe` and `repeat` and the function `hostname()` are removed (B7).
+- Not done here: the status texts from Rust ("sync mislukt", "Nog niet gesynct") change with the Rust part. The reset colour icon (V5) and the lock emoji (V12) wait for the icon set of job 3.
+- Check: svelte-check 0 errors. Seen in the browser with demo data: "Agenda aanpassen", the guide (step with picture and last step), the welcome screen.
+- Files: src/app/src/lib/{FeedDialog, GuideDialog, WelcomeScreen, TemplateDialog, SettingsPage, Sidebar, Icon}.svelte, src/app/src/lib/format.ts, src/app/src/routes/+page.svelte, REPORT.md
+- Next: the part of group E that needs no new design.
+
 ## 2026-12-08: app check group F, keyboard and accessibility
 - What: new action `use:modal` (`lib/modal.ts`) on every window and on the popover (K7). It moves the focus into the window (to the field with autofocus when there is one), keeps Tab inside, closes on Escape, sets `role="dialog"` and `aria-modal`, switches the app behind it off with `inert`, and gives the focus back to the button you came from. The own Escape handlers per window are gone. A click next to a window no longer closes it once you typed something (V9). The search fields on Start and in Instellingen show a focus ring (B1). The roles `menu` and `menuitem` are removed, because those menus are plain lists of buttons. New colours `--accent-text` (#0068d9, 5.3:1 on white, for small blue text) and `--placeholder` (#767679, 4.5:1, also for the search fields), and the source line in the popover uses `--label-2`.
 - Why: with the keyboard the focus stayed behind the window, Tab walked through the page behind it, and blue 12 px text and placeholders were below the contrast norm.

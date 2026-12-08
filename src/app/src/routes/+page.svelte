@@ -156,10 +156,10 @@
   });
 
   const syncTitle = $derived.by(() => {
-    if (syncing) return "Bezig met syncen...";
+    if (syncing) return "Bezig met bijwerken...";
     const feeds = overview?.feeds ?? [];
-    if (feeds.length === 0) return "Sync nu";
-    return "Sync nu. " + feeds.map((feed) => `${feed.name}: ${feed.label}`).join(". ");
+    if (feeds.length === 0) return "Nu bijwerken";
+    return "Nu bijwerken. " + feeds.map((feed) => `${feed.name}: ${feed.label}`).join(". ");
   });
 
   // Elke aanroep naar Rust op dezelfde manier: fout tonen in plaats van stil falen.
@@ -643,7 +643,7 @@
               <button class="round" title="Activiteit toevoegen (N)" aria-label="Activiteit toevoegen" onclick={() => openNew()}>
                 <Icon name="plus" />
               </button>
-              <div class="segmented" role="group" aria-label="Weergave">
+              <div class="seg" role="group" aria-label="Weergave">
                 <button class:selected={view === "week"} aria-pressed={view === "week"} onclick={() => setView("week")}>
                   Week
                 </button>
@@ -846,27 +846,9 @@
     gap: 10px;
   }
 
-  .segmented {
-    display: flex;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--bg-control);
-  }
-
-  .segmented button {
-    min-width: 64px;
-    height: 26px;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--label-2);
-  }
-
-  .segmented button.selected {
-    background: var(--bg-card);
-    color: var(--label);
-    font-weight: 600;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  /* De schakelaar zelf komt uit theme.css (.seg). Hier alleen even brede knoppen. */
+  .seg button {
+    min-width: 60px;
   }
 
   .nav {

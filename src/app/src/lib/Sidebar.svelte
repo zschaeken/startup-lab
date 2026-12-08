@@ -57,7 +57,7 @@
 
   // De details per bron staan in de tooltip: de zijbalk zelf blijft rustig.
   const statusTitle = $derived(
-    feeds.map((feed) => `${feed.name}: ${feed.label}`).join("\n") + "\n\nKlik om nu te syncen",
+    feeds.map((feed) => `${feed.name}: ${feed.label}`).join("\n") + "\n\nKlik om nu bij te werken",
   );
 </script>
 
@@ -143,7 +143,7 @@
   {#if summary}
     <button class="status {summary.state}" title={statusTitle} onclick={onsync} disabled={syncing}>
       <span class="dot"></span>
-      <span class="status-text">{syncing ? "Bezig met syncen..." : summary.text}</span>
+      <span class="status-text">{syncing ? "Bezig met bijwerken..." : summary.text}</span>
     </button>
   {/if}
 </nav>

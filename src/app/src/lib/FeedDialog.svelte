@@ -66,39 +66,44 @@
   let touched = false;
 </script>
 
-<div class="backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
+<div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
 
-<form class="sheet" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label="Agenda wijzigen">
-  <header>
+<form class="dialog" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label="Agenda aanpassen">
+  <header class="dialog-head">
     <div class="heading">
       <span class="tile" data-color={kindInfo(feed.kind).color}>{kindInfo(feed.kind).letter}</span>
       <div>
-        <h2>Agenda wijzigen</h2>
+        <h2>Agenda aanpassen</h2>
         <p class="subtitle">{kindInfo(feed.kind).label}</p>
       </div>
     </div>
-    <button type="button" class="close" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
+    <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
   </header>
 
-  <label class="field">
-    <span class="label">Naam</span>
-    <input bind:value={name} maxlength="40" required />
-  </label>
+  <div class="form">
+    <label class="form-row">
+      <span class="form-label">Naam</span>
+      <input class="input" bind:value={name} maxlength="40" required />
+    </label>
 
-  <div class="field">
-    <div class="label-row">
-      <label class="label" for="feed-url">Link</label>
-      {#if !shown}<button type="button" class="link" onclick={show}>Toon</button>{/if}
+    <div class="form-row">
+      <label class="form-label" for="feed-url">Link</label>
+      <div class="form-field">
+        <input
+          class="input"
+          id="feed-url"
+          bind:value={url}
+          placeholder="Plak hier een nieuwe link"
+          spellcheck="false"
+          autocomplete="off"
+        />
+        <p class="hint">Nu: {feed.url_hint} De rest is verborgen, zodat de link niet op een screenshot belandt.</p>
+        <div class="form-line">
+          {#if !shown}<button type="button" class="text-btn" onclick={show}>Toon de link</button>{/if}
+          <button type="button" class="text-btn" onclick={() => onguide(feed)}>Hoe vind ik deze link?</button>
+        </div>
+      </div>
     </div>
-    <input
-      id="feed-url"
-      bind:value={url}
-      placeholder="{feed.url_hint} (verborgen, plak hier een nieuwe link)"
-      spellcheck="false"
-      autocomplete="off"
-    />
-    <p class="hint">De link is verborgen, zodat hij niet op een screenshot belandt.</p>
-    <button type="button" class="link" onclick={() => onguide(feed)}>Hoe vind ik deze link?</button>
   </div>
 
   {#if confirmDelete}
@@ -108,68 +113,31 @@
         opnieuw koppelen.
       </p>
       <div class="buttons">
-        <button type="button" class="plain" onclick={() => (confirmDelete = false)} disabled={busy}>Nee</button>
-        <button type="button" class="danger" onclick={remove} disabled={busy}>Ja, verwijderen</button>
+        <button type="button" class="btn" onclick={() => (confirmDelete = false)} disabled={busy}>Nee</button>
+        <button type="button" class="btn danger" onclick={remove} disabled={busy}>Ja, verwijderen</button>
       </div>
     </div>
   {/if}
 
   {#if problem}<p class="problem">{problem}</p>{/if}
 
-  <footer>
-    <button type="button" class="delete" onclick={() => (confirmDelete = true)} disabled={busy || confirmDelete}>
-      Verwijderen
-    </button>
-    <button type="button" class="plain" onclick={onclose}>Annuleren</button>
-    <button type="submit" class="primary" disabled={busy}>{busy ? "Bezig..." : "Bewaren"}</button>
+  <footer class="dialog-foot">
+    <!-- Verwijderen links, weg van Bewaren, zodat je er niet per ongeluk op klikt. -->
+    {#if !confirmDelete}
+      <button type="button" class="text-btn danger" onclick={() => (confirmDelete = true)} disabled={busy}>Verwijderen</button>
+    {/if}
+    <span class="grow"></span>
+    <button type="button" class="btn" onclick={onclose}>Annuleren</button>
+    <button type="submit" class="btn primary" disabled={busy}>{busy ? "Bewaren..." : "Bewaren"}</button>
   </footer>
 </form>
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    background: rgb(0 0 0 / 0.18);
-  }
-
-  /* Midden in het venster met inset en margin auto, niet met transform (zie ActivityDialog). */
-  .sheet {
-    position: fixed;
-    z-index: 21;
-    inset: 0;
-    margin: auto;
-    height: fit-content;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    width: 440px;
-    max-width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-    overflow-y: auto;
-    box-sizing: border-box;
-    padding: 18px;
-    border-radius: 14px;
-    background: var(--bg-card);
-    box-shadow: var(--shadow-popover);
-  }
-
-  header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-  }
-
+  /* Het venster zelf, de velden en de knoppen komen uit theme.css, zoals bij de andere vensters. */
   .heading {
     display: flex;
     align-items: center;
     gap: 10px;
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 17px;
-    font-weight: 600;
   }
 
   .subtitle {
@@ -189,63 +157,10 @@
     font-weight: 700;
   }
 
-  .close {
-    display: flex;
-    padding: 4px;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--label-2);
-  }
-
-  .close:hover {
-    background: var(--bg-control);
-  }
-
-  .field {
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 4px;
-  }
-
-  .field > .link {
-    align-self: flex-start;
-  }
-
-  .label-row {
-    display: flex;
-    justify-content: space-between;
-  }
-
-  .label {
-    font-size: 12px;
-    color: var(--label-2);
-  }
-
-  input {
-    box-sizing: border-box;
-    min-height: 30px;
-    padding: 4px 8px;
-    border: 1px solid var(--separator);
-    border-radius: 8px;
-    background: var(--bg-window);
-    color: var(--label);
-    font: inherit;
-  }
-
   .hint {
     margin: 0;
     font-size: 12px;
     color: var(--label-2);
-  }
-
-  .link {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent-text);
-    font-size: 12px;
   }
 
   .confirm {
@@ -265,59 +180,5 @@
     display: flex;
     justify-content: flex-end;
     gap: 8px;
-  }
-
-  .problem {
-    margin: 0;
-    padding: 6px 10px;
-    border-left: 3px solid var(--status-failed);
-    border-radius: 4px;
-    background: var(--bg-window);
-  }
-
-  footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding-top: 4px;
-  }
-
-  /* Verwijderen links, weg van Bewaren, zodat je er niet per ongeluk op klikt. */
-  .delete {
-    margin-right: auto;
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--status-failed);
-  }
-
-  .primary,
-  .plain,
-  .danger {
-    height: 30px;
-    padding: 0 14px;
-    border: none;
-    border-radius: 8px;
-  }
-
-  .primary {
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-  }
-
-  .danger {
-    background: var(--status-failed);
-    color: #fff;
-    font-weight: 600;
-  }
-
-  .primary:disabled,
-  .danger:disabled {
-    opacity: 0.6;
-  }
-
-  .plain {
-    background: var(--bg-control);
   }
 </style>

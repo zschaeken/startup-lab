@@ -41,8 +41,8 @@
       {/each}
     </div>
 
-    <button class="primary" onclick={() => onstart(chosen)} disabled={chosen.length === 0}>Start met koppelen</button>
-    <button class="link" onclick={onlater}>Later, ik doe het in Instellingen</button>
+    <button class="btn primary start" onclick={() => onstart(chosen)} disabled={chosen.length === 0}>Start met koppelen</button>
+    <button class="text-btn" onclick={onlater}>Later, ik doe het in Instellingen</button>
   </div>
 </section>
 
@@ -135,24 +135,9 @@
     font-weight: 700;
   }
 
-  .primary {
+  /* De hoofdknop van dit scherm: even breed als de keuzes erboven. */
+  .start {
     width: 100%;
     height: 34px;
-    border: none;
-    border-radius: 8px;
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-  }
-
-  .primary:disabled {
-    opacity: 0.5;
-  }
-
-  .link {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent-text);
   }
 </style>

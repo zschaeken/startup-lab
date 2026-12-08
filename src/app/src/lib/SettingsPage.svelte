@@ -380,7 +380,7 @@
                   {kindInfo(feed.kind).label} · <span class="dot"></span>{feed.status.label}
                 </span>
               </span>
-              <button class="btn small" onclick={() => oneditfeed(feed)}>Wijzigen</button>
+              <button class="btn small" onclick={() => oneditfeed(feed)}>Aanpassen</button>
             </div>
           {/each}
           <button class="row add" onclick={onaddfeed}><Icon name="plus" size={13} /> Agenda toevoegen</button>

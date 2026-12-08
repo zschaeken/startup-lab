@@ -118,15 +118,6 @@ export function sentence(error: unknown): string {
   return text.charAt(0).toUpperCase() + text.slice(1) + end;
 }
 
-/** "canvas.school.be" uit een volledige link, zonder "www.". */
-export function hostname(url: string): string {
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return url;
-  }
-}
-
 /** Een datum als "2026-12-08", in lokale tijd (toISOString zou naar UTC omrekenen). */
 export function dateText(date: Date): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;

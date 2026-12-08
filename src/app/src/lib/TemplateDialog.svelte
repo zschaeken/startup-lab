@@ -6,7 +6,7 @@
   import { COLORS, COLOR_NAMES, KIND_LABELS, sentence } from "./format.ts";
   import type { ActivityKind, ColorName, Template } from "./types.ts";
 
-  // "Sjabloon wijzigen" uit Instellingen > Sjablonen. Vervangt de oude pagina Templates.
+  // "Sjabloon aanpassen" uit Instellingen > Sjablonen. Vervangt de oude pagina Templates.
   let {
     template,
     templates,
@@ -76,9 +76,9 @@
 
 <div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
 
-<form class="dialog" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label={start ? "Sjabloon wijzigen" : "Nieuw sjabloon"}>
+<form class="dialog" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label={start ? "Sjabloon aanpassen" : "Nieuw sjabloon"}>
   <header class="dialog-head">
-    <h2>{start ? "Sjabloon wijzigen" : "Nieuw sjabloon"}</h2>
+    <h2>{start ? "Sjabloon aanpassen" : "Nieuw sjabloon"}</h2>
     <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
   </header>
 

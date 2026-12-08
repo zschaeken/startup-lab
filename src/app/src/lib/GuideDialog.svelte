@@ -93,15 +93,17 @@
   let touched = false;
 </script>
 
-<div class="backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
+<div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
 
 <form
-  class="sheet"
+  class="dialog"
   class:wide={chosen !== null && step?.image}
   use:modal={onclose}
   oninput={() => (touched = true)}
-  onsubmit={save} aria-label={title}>
-  <header>
+  onsubmit={save}
+  aria-label={title}
+>
+  <header class="dialog-head">
     <div>
       <h2>{title}</h2>
       {#if chosen && steps.length > 1}
@@ -112,7 +114,7 @@
         <p class="subtitle">{progress}</p>
       {/if}
     </div>
-    <button type="button" class="close" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
+    <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
   </header>
 
   {#if !chosen}
@@ -129,8 +131,9 @@
         </button>
       {/each}
     </div>
-    <footer>
-      <button type="button" class="plain" onclick={onclose}>Annuleren</button>
+    <footer class="dialog-foot">
+      <span class="grow"></span>
+      <button type="button" class="btn" onclick={onclose}>Annuleren</button>
     </footer>
   {:else if step}
     {#if step.image}
@@ -152,7 +155,7 @@
 
     {#if step.button}
       {@const target = step.button.url}
-      <button type="button" class="plain open" onclick={() => openPage(target)}>
+      <button type="button" class="btn open" onclick={() => openPage(target)}>
         {step.button.label}
         <Icon name="arrowUpRight" size={13} />
       </button>
@@ -160,15 +163,15 @@
 
     {#if isLast}
       {#if chosen === "other" && !feed}
-        <label class="field">
-          <span class="label">Naam</span>
-          <input bind:value={name} maxlength="40" placeholder="Bv. Voetbalclub" />
+        <label class="form-row">
+          <span class="form-label">Naam</span>
+          <input class="input" bind:value={name} maxlength="40" placeholder="Bv. Voetbalclub" />
         </label>
       {/if}
-      <label class="field">
-        <span class="label">Link</span>
+      <label class="form-row">
+        <span class="form-label">Link</span>
         <!-- svelte-ignore a11y_autofocus -->
-        <input bind:value={url} required placeholder="https://..." spellcheck="false" autocomplete="off" autofocus />
+        <input class="input" bind:value={url} required placeholder="https://..." spellcheck="false" autocomplete="off" autofocus />
       </label>
       <p class="hint">{LINK_HINTS[chosen]}</p>
       <p class="hint">🔒 Je link blijft op deze computer. Deel hem met niemand: wie hem heeft, kan je agenda lezen.</p>
@@ -176,16 +179,17 @@
 
     {#if problem}<p class="problem">{problem}</p>{/if}
 
-    <footer>
+    <footer class="dialog-foot">
       {#if onskip}
-        <button type="button" class="link skip" onclick={onskip}>Overslaan</button>
+        <button type="button" class="text-btn" onclick={onskip}>Overslaan</button>
       {/if}
+      <span class="grow"></span>
       {#if canGoBack}
-        <button type="button" class="plain" onclick={back}>Terug</button>
+        <button type="button" class="btn" onclick={back}>Terug</button>
       {:else}
-        <button type="button" class="plain" onclick={onclose}>Annuleren</button>
+        <button type="button" class="btn" onclick={onclose}>Annuleren</button>
       {/if}
-      <button type="submit" class="primary" disabled={saving}>
+      <button type="submit" class="btn primary" disabled={saving}>
         {#if !isLast}Volgende{:else if saving}Bezig...{:else if feed}Bewaren{:else}Koppelen{/if}
       </button>
     </footer>
@@ -193,68 +197,16 @@
 </form>
 
 <style>
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    background: rgb(0 0 0 / 0.18);
-  }
-
-  /* Midden in het venster met inset en margin auto, niet met transform (zie ActivityDialog). */
-  .sheet {
-    position: fixed;
-    z-index: 21;
-    inset: 0;
-    margin: auto;
-    height: fit-content;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    width: 440px;
-    max-width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-    overflow-y: auto;
-    box-sizing: border-box;
-    padding: 18px;
-    border-radius: 14px;
-    background: var(--bg-card);
-    box-shadow: var(--shadow-popover);
-  }
-
-  /* Met een schermafbeelding breder, zodat de tekst op de afbeelding leesbaar blijft. */
-  .sheet.wide {
+  /* Het venster zelf, de velden en de knoppen komen uit theme.css.
+     Met een schermafbeelding breder, zodat de tekst op de afbeelding leesbaar blijft. */
+  .dialog.wide {
     width: 600px;
-  }
-
-  header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 17px;
-    font-weight: 600;
   }
 
   .subtitle {
     margin: 2px 0 0;
     font-size: 12px;
     color: var(--label-2);
-  }
-
-  .close {
-    display: flex;
-    padding: 4px;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--label-2);
-  }
-
-  .close:hover {
-    background: var(--bg-control);
   }
 
   .text {
@@ -366,81 +318,10 @@
     font-weight: 600;
   }
 
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .label {
-    font-size: 12px;
-    color: var(--label-2);
-  }
-
-  input {
-    box-sizing: border-box;
-    min-height: 30px;
-    padding: 4px 8px;
-    border: 1px solid var(--separator);
-    border-radius: 8px;
-    background: var(--bg-window);
-    color: var(--label);
-    font: inherit;
-  }
-
   .hint {
     margin: 0;
     font-size: 12px;
     color: var(--label-2);
   }
 
-  .problem {
-    margin: 0;
-    padding: 6px 10px;
-    border-left: 3px solid var(--status-failed);
-    border-radius: 4px;
-    background: var(--bg-window);
-  }
-
-  footer {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 8px;
-    padding-top: 4px;
-  }
-
-  .skip {
-    margin-right: auto;
-  }
-
-  .link {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent-text);
-    font-size: 13px;
-  }
-
-  .primary,
-  .plain {
-    height: 30px;
-    padding: 0 14px;
-    border: none;
-    border-radius: 8px;
-  }
-
-  .primary {
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-  }
-
-  .primary:disabled {
-    opacity: 0.6;
-  }
-
-  .plain {
-    background: var(--bg-control);
-  }
 </style>
