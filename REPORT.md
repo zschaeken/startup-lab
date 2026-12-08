@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-08: final build installed, Blok removed, all Fable jobs checked in the real app
+- What: third release build of the day (23:22, 317 s, two cores) with jobs 3, 4 and 5. Exe 5,84 MB (5,6 KB more than before the jobs), setup 2,31 MB. Installed on Zjef's laptop without questions: a script started through `explorer.exe` (so outside the MSIX box of the Claude app) closed the app, copied the data to `Documents\Onefold-backup-2026-12-08`, ran the old Blok uninstaller with `/S`, ran the new setup with `/S` and started Onefold. New: `scripts/install-local.cmd`, the same steps without the Blok part, for the next update.
+- Why: Zjef asked, before going to sleep, to finish every job and to leave the new app installed and working.
+- Rust: no Rust file changed since the last test run (161 tests and clippy passed then), so the tests were not run again. Only `hub-app` itself was compiled again.
+- Checked: `%LOCALAPPDATA%\Onefold\hub-app.exe` has the size and time of the build, `%LOCALAPPDATA%\Blok` and the Blok shortcut are gone, the data is still there (the app shows the real agenda, links and photo), task "Onefold bijwerken" exists. In the real app through computer use: Start v6 with the next-up line and the search bar, Ctrl K from Agenda with results, Agenda week and month, N opens Nieuwe activiteit and the date picker opens under its field, Instellingen and back. The uninstaller keeps the data unless it gets `/DELETEAPPDATA` (read in the generated `installer.nsi`).
+- Not checked: how the animations look (a screenshot shows no motion, Zjef has to judge them by eye), memory and start time as in the baseline, the Mac build with these changes (the workflow runs on push, the result was not looked at). During one screenshot a small popup of the WebView covered part of the row "Wanneer" for a moment: it was hidden from the screenshot tool, so what it was is unknown. It was gone a second later.
+- Figma: a note in section "1. Start" says the app has Start v6 while the frames show v5.
+- Files: scripts/install-local.cmd (new), CLAUDE.md, docs/product/app-check.md, REPORT.md
+- Next: Zjef looks at the app himself. Then the Figma Start screens, the measurements of the release build, the Mac tester.
+
 ## 2026-12-08: two icon points from the app check, docs after the Fable jobs
 - What: V5: the button "Standaardkleur" in the popover uses the `undo` icon in place of `refresh` (that one means "bijwerken"). V12: the emoji lock in the calendar guide is now an own `lock` icon (icon 25 of the set). `docs/product/app-check.md` marks V3, V5, V10, V12 and V13 as done and got the frontend weight after jobs 3 to 5. `CLAUDE.md` describes jobs 3, 4 and 5, decision 0010 and the rules that came out of them (motion, `goTo`, visible window for animation checks, UTF-8 in edit scripts).
 - Why: the last open points of the app check that belonged to the icon job, and the state has to be right for the next session.

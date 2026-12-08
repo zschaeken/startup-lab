@@ -386,7 +386,7 @@ Een commit per groep. Nagekeken in de browser met demo-data (`?demo=...`), niet 
 | B2 | gedaan (Rust) | Alle commando's behalve de foto bewaren lopen op een werkthread |
 | B3 | deels (Rust) | De database kreeg bij elk openen een schrijfactie (`user_version`): die is weg. Een verbinding delen is niet gedaan: de winst is klein en ik kan het niet nakijken zonder de echte app. `settings.toml` wordt nog elke minuut gelezen (een bestandje van enkele regels) |
 | B4, B5 | gedaan (G) | Week-cache, timer pauzeert als het venster verborgen is |
-| B6 | gedaan, nog niet gezien | CSP staat in `tauri.conf.json` en zit in de release-build van 2026-12-08. Ze werkt alleen in een release-build. Een fout geeft een wit venster of een foto, logo of link die niet laadt: dat ziet Zjef pas in de geinstalleerde app |
+| B6 | gedaan en gezien | CSP staat in `tauri.conf.json`. Nagekeken in de geinstalleerde app (2026-12-08): geen wit venster, de foto, de logo's van links en de vensters laden |
 | B7 | gedaan (H) | |
 | B8 | niet gedaan | `+page.svelte` splitsen is geen fix. Ze is nu rond de 980 regels |
 | B9 | gedaan | Demo-data in `lib/dev/mock.ts` |
@@ -413,7 +413,10 @@ Een commit per groep. Nagekeken in de browser met demo-data (`?demo=...`), niet 
 | `hub-app.exe` met G9 en G10 | 8,93 MB | 5,83 MB (35 % kleiner) | tweede build, 22:27. G9 en G10 zijn samen gemeten: hoeveel elk apart oplevert weet ik niet |
 | NSIS-setup | 2,89 MB (Blok) | 2,85 MB, met G9 en G10 2,30 MB (19 % kleiner) | dezelfde twee builds |
 | Duur van een volledige release-build | niet gemeten | 434 s en 527 s | `CARGO_BUILD_JOBS=2`, laptop aan de stroom. De tweede is trager: of dat door `opt-level = "s"`, het tijdzonefilter of de laptop komt, weet ik niet |
-| geheugen, starttijd, duur van `--sync` | zie baseline | niet gemeten | vragen de geinstalleerde app |
+| `hub-app.exe`, eindbuild met job 3, 4 en 5 | 5,83 MB | 5,84 MB (5 838 848 bytes) | derde build, 23:22. De iconen, Start v6 en de animaties samen kosten 5,6 KB in de exe |
+| NSIS-setup, eindbuild | 2,30 MB | 2,31 MB | idem |
+| Duur van de eindbuild | | 317 s | alleen `hub-app` zelf moest opnieuw (de crates stonden er al), `CARGO_BUILD_JOBS=2`, aan de stroom |
+| geheugen, starttijd, duur van `--sync` | zie baseline | niet gemeten | Een losse blik: het hoofdproces van de geinstalleerde eindbuild stond kort na de start op 30 MB werkgeheugen (zonder de WebView2-processen). Dat is geen meting zoals de baseline |
 
 ### Wat Zjef nog moet nakijken in de echte app
 
