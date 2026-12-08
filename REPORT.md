@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Figma round 6, templates without their own tab
+- What: the Templates tab goes away and templates are now called "sjablonen". New Figma page "Round 6: sjablonen". "Nieuwe activiteit: bewaren als sjabloon" adds a checkbox "Bewaar als sjabloon" with a colour row, and the link "Beheren". "Sjabloon wijzigen" is a small dialog with Soort, Naam, Van, Tot, Locatie, Kleur and Verwijderen. "Instellingen, sjablonen" has a card "Sjablonen" under Agenda's, with a Wijzigen button per sjabloon and "+ Sjabloon toevoegen". The sidebar is now only Start and Agenda, plus Instellingen. On page "Round 5: links", Hub v5 lost its Templates item, and "Hub v5, bewerkmodus" is the calm edit mode: dashed card edges, a small minus per card, and the search replaced by one hint line with "+ Kaart toevoegen" and "Klaar".
+- Why: Zjef approved the calm v5 and did not want a separate Templates tab, because more features follow. New rule for the layout: the sidebar holds only places you look at. Things you set up once go in Instellingen, actions sit where you use them, and later the Ctrl K search can run commands.
+- Files: REPORT.md, CLAUDE.md (Figma only otherwise)
+- Next: build the start page (v5 plus edit mode) and the sjablonen changes in Svelte.
+
 ## 2026-12-08: Figma round 5c, live cards, edit mode and a calm Hub v5
 - What: Hub v4 got content in the big cards (Canvas card with the next tasks, Outlook card with today's lessons), a clock card and a photo card, and a subtle pencil button next to the search. New frames "Hub v4, bewerkmodus" (cards wobble-ready with drag handles and remove buttons, panel "Kaart toevoegen") and "Hub v5 (rustig)": the same layout stripped down. Only a greeting and date at the top, no number badges, small favourites show only their name and fill one row, the clock shows only the time and the week, the photo only one caption, folders without counts.
 - Why: Zjef asked what fills the big cards, wanted a clock and a photo card and a drag and drop edit mode. After that he found v4 too busy and sophisticated, so v5 is the calm version to compare with.
