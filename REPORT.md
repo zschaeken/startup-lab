@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: MVP step 5 started, iOS-style week view in Figma
+- What: Created the Figma file "Student Hub" in Zjef's own Education team. Built a clean, iOS-like week view (1200x800) with colour, spacing and radius variables (Light and Dark mode), 6 text styles and components for lesson, deadline, status chip, day header and button. A dark copy sits next to the light screen. Demo data is made up.
+- Why: Zjef asked for a clean, iOS-like front end. Variables and components make the design easy to change in Figma and easy to copy into Svelte.
+- Found: SF Pro is listed in Figma but missing when rendered, and its licence only allows Apple platforms. Switched the text styles to Inter. Editing works even though the connector says the seat is "View".
+- Files: docs/product/hub-foundation.md, CLAUDE.md, REPORT.md (the design itself lives in Figma)
+- Next: Zjef iterates the design in Figma, then Claude applies it in Svelte.
+
 ## 2026-12-08: MVP step 4, plain week view
 - What: The Tauri window now shows a week (Monday to Sunday) from the local database, with previous, this and next week buttons and a "Sync nu" button. Above the week a status line per feed ("bijgewerkt 5 min geleden", "verouderd", "sync mislukt ... Data van ..."). The app syncs on opening when the last attempt is older than 15 minutes, and checks this every minute while open. Week and status logic in `hub-core` (`week.rs`, `status.rs`), file locations per system in `paths.rs` (Windows and macOS). The database waits up to 5 s when the background sync writes at the same time. Template logos removed, window 1200x800.
 - Result: 54 tests pass (19 new), no clippy warnings, `npm run check` 0 errors. Real run: on opening, the app synced both feeds by itself (Canvas 26, Outlook 360), this week holds 3 deadlines and 9 lessons. The look was not checked by Claude (no screen access). Zjef opened it from his own terminal and confirmed it looks fine.

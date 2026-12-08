@@ -112,7 +112,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 2 | Local settings file for feed links | Done |
 | 3 | Sync Canvas and Outlook into SQLite | Done |
 | 4 | Week view, plain style, with real data and sync status. Also: file locations that work on Windows and macOS | Done |
-| 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design | After step 4 |
+| 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design | In progress: iOS-style start design is in Figma, Zjef iterates |
 | 6 | Outlook details: course, room and teacher as separate fields | |
 | 7 | Activity templates: logic and a plain form | |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | After step 7 |
@@ -137,6 +137,15 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - Times are shown in the time zone of the computer. Deadlines without an hour sit at the top of the day. A multi-day all-day event shows on every day (ICS end date not included).
 - Known limit: an event with an hour only shows on the day it starts. Events over midnight are rare in our feeds.
 - File locations come from `hub-core/src/paths.rs`: Windows `%APPDATA%` (settings) and `%LOCALAPPDATA%` (database), macOS `~/Library/Application Support` for both, Linux the XDG folders.
+
+## Figma round 1 (MVP step 5, started 2026-12-08)
+- File: "Student Hub" in Zjef's own Education team (https://www.figma.com/design/izLbwbkL4EJbkCFc31nvZR). Page "Week view".
+- Zjef asked for a clean, iOS-like look. Start design: light grey window background, white rounded day cards, today as a blue circle, lessons as light blue cards with a blue bar, Canvas deadlines as light orange cards with an orange dot, status per feed as white pills with a green, yellow, red or grey dot.
+- Built so it translates to code: colours, spacing and corner radius are variables (collection "Student Hub", modes Light and Dark), text uses 6 text styles, and lesson, deadline, status chip, day header and button are components. A light and a dark copy of the screen sit next to each other.
+- Demo data is made up (no real courses or rooms), because Figma is an online service.
+- Font: Inter in Figma. SF Pro shows up in Figma's font list but is missing when rendered, and Apple's licence only allows SF Pro on Apple platforms. In the app the CSS asks for the system font first, so a Mac shows SF Pro and Windows shows Segoe UI.
+- The connector reports Zjef's seat as "View", but creating and editing the file works.
+- Next: Zjef changes the design in Figma, then Claude reads the frames and applies them in Svelte.
 
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.
