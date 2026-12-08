@@ -14,7 +14,7 @@
     stepCard,
     type CardKind,
   } from "./start.ts";
-  import type { ColorName, DatedItem, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
+  import type { ColorName, DatedItem, FeedKind, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
   // Start (Figma "1. Start", Hub v5 rustig): een begroeting, zoeken en kaarten.
   // Achter het potloodje zit de bewerkmodus: slepen, weghalen en kaarten toevoegen.
@@ -26,6 +26,8 @@
     photoUrl,
     ready,
     modalOpen,
+    connected,
+    onconnect,
     onsave,
     onopen,
     onlink,
@@ -43,6 +45,10 @@
     ready: boolean;
     /** Er staat een venster of popover open: Escape is dan voor dat venster. */
     modalOpen: boolean;
+    /** Welke soorten agenda gekoppeld zijn. Null zolang we dat nog niet weten. */
+    connected: FeedKind[] | null;
+    /** Opent de gids om een agenda van die soort te koppelen. */
+    onconnect: (kind: FeedKind) => void;
     onsave: (cards: StartCardId[]) => void;
     onopen: (link: Link) => void;
     /** Venster om een link toe te voegen (null) of aan te passen. */
@@ -64,23 +70,33 @@
   });
 
   // ---- Kaarten met agenda ----
-  const deadlines = $derived<DatedItem[]>(
+  // Zoveel regels passen er in een kaart. Is er meer, dan maakt de laatste regel plaats
+  // voor "en nog 2", zodat er nooit een halve regel onderaan staat.
+  const MAX_DEADLINES = 3;
+  const MAX_LESSONS = 2;
+
+  const allDeadlines = $derived<DatedItem[]>(
     weeks
       .flatMap((week) => week.days)
       .filter((day) => day.date >= today)
-      .flatMap((day) => day.top.filter((item) => item.is_deadline).map((item) => ({ date: day.date, item })))
-      .slice(0, 4),
+      .flatMap((day) => day.top.filter((item) => item.is_deadline).map((item) => ({ date: day.date, item }))),
   );
+  const deadlines = $derived(allDeadlines.slice(0, MAX_DEADLINES));
+
+  // Zonder gekoppelde agenda zou "Niets in te leveren" een geruststelling zijn die niet klopt.
+  function missing(kind: FeedKind): boolean {
+    return connected !== null && !connected.includes(kind);
+  }
 
   const nowMinute = $derived(now.getHours() * 60 + now.getMinutes());
 
   // Alleen de lessen van vandaag die nog niet voorbij zijn, anders staat de kaart 's avonds vol oude lessen.
-  const lessons = $derived(
+  const allLessons = $derived(
     (weeks[0]?.days.find((day) => day.date === today)?.timed ?? [])
       .filter((item) => item.kind === "outlook" && !item.cancelled)
-      .filter((item) => (item.end_minute ?? 0) > nowMinute)
-      .slice(0, 3),
+      .filter((item) => (item.end_minute ?? 0) > nowMinute),
   );
+  const lessons = $derived(allLessons.length <= MAX_LESSONS ? allLessons : allLessons.slice(0, MAX_LESSONS - 1));
 
   const clock = $derived(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
 
@@ -374,6 +390,9 @@
 
         {#if kind === "canvas"}
           <h2><span class="mini" data-color={kindInfo("canvas").color}>C</span> Canvas</h2>
+          {#if missing("canvas")}
+            <button class="btn small connect" onclick={() => onconnect("canvas")}>Canvas koppelen</button>
+          {:else}
           <div class="list">
             {#each deadlines as { date, item }, index (index)}
               <button class="entry" data-color={item.color} onclick={(event) => onselect(item, date, event.currentTarget)}>
@@ -386,9 +405,16 @@
             {:else}
               <p class="quiet">Niets in te leveren</p>
             {/each}
+            {#if allDeadlines.length > deadlines.length}
+              <p class="quiet rest">en nog {allDeadlines.length - deadlines.length}</p>
+            {/if}
           </div>
+          {/if}
         {:else if kind === "outlook"}
           <h2><span class="mini" data-color={kindInfo("outlook").color}>O</span> Vandaag</h2>
+          {#if missing("outlook")}
+            <button class="btn small connect" onclick={() => onconnect("outlook")}>Outlook koppelen</button>
+          {:else}
           <div class="list">
             {#each lessons as item, index (index)}
               <button
@@ -402,7 +428,11 @@
             {:else}
               <p class="quiet">Geen lessen meer vandaag</p>
             {/each}
+            {#if allLessons.length > lessons.length}
+              <p class="quiet rest">en nog {allLessons.length - lessons.length}</p>
+            {/if}
           </div>
+          {/if}
         {:else if kind === "clock"}
           <div class="clock">
             <span class="time">{clock}</span>
@@ -429,7 +459,7 @@
         {:else if kind === "group"}
           <h2><Icon name="folder" size={13} /> {groupName(id)}</h2>
           <div class="apps">
-            {#each linksOf(id).slice(0, 6) as link (link.id)}
+            {#each linksOf(id) as link (link.id)}
               <button class="app" title={link.url} onclick={() => clickLink(link)}>
                 {@render tile(link, 28)}
                 <span class="app-name">{link.name}</span>
@@ -739,6 +769,24 @@
     text-align: left;
   }
 
+  /* Lager dan een deadline: zo passen er twee lessen in de kaart van een rij hoog. */
+  .lesson {
+    padding: 1px 6px;
+  }
+
+  /* Staat gelijk met de titels erboven. */
+  .rest {
+    padding-left: 11px;
+  }
+
+  .lesson + .rest {
+    padding-left: 46px;
+  }
+
+  .connect {
+    align-self: flex-start;
+  }
+
   .entry:hover,
   .lesson:hover {
     background: color-mix(in srgb, var(--bg-control) 60%, transparent);
@@ -854,10 +902,14 @@
     font-weight: 600;
   }
 
+  /* Meer dan twee rijen links: de map scrolt, zodat geen link (of "Toevoegen") buiten de kaart valt. */
   .apps {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 6px;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
   }
 
   .app {

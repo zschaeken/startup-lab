@@ -98,6 +98,8 @@
   // Agenda's koppelen. `guide` is het open gidsvenster: `kind` leeg = eerst de soort kiezen,
   // `feed` gezet = de link van die agenda vervangen.
   let feeds = $state<FeedRow[]>([]);
+  // Pas na het laden weten we welke agenda's er zijn. Daarvoor toont Start geen "koppelen".
+  let feedsLoaded = $state(false);
   let guide = $state<{ kind: FeedKind | null; feed: FeedRow | null } | null>(null);
   let editingFeed = $state<FeedRow | null>(null);
   // Welkomstscherm bij de eerste start. De wachtrij is wat de gebruiker aanvinkte en
@@ -249,7 +251,10 @@
   }
 
   async function loadFeeds() {
-    feeds = (await call<FeedRow[]>("load_feeds")) ?? feeds;
+    const loaded = await call<FeedRow[]>("load_feeds");
+    if (!loaded) return;
+    feeds = loaded;
+    feedsLoaded = true;
   }
 
   async function loadOnboarding() {
@@ -627,6 +632,8 @@
             {photoUrl}
             ready={startReady}
             {modalOpen}
+            connected={feedsLoaded ? feeds.map((feed) => feed.kind) : null}
+            onconnect={(kind) => (guide = { kind, feed: null })}
             onsave={saveStartLayout}
             onopen={openLink}
             onlink={(link, group = "") => (linkEdit = { link, group })}

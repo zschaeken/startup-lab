@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: app check group E (part), Start cards cut nothing off
+- What: the card Vandaag shows two lessons, or one lesson and "en nog N" when there are more (K2). The card Canvas shows three deadlines and "en nog N" (K3). A folder with more than six links scrolls inside its card, so no link and no "Toevoegen" falls outside (K5). Without a linked Canvas or Outlook agenda the card shows a button "Canvas koppelen" or "Outlook koppelen" that opens the guide, in place of "Niets in te leveren" (V1).
+- Not done: own activities in the card Vandaag (V3), the gaps in the grid (V10) and a nicer folder view. Those belong to the new Start page of job 4.
+- Check: svelte-check 0 errors. Browser with demo scenarios `many`, `empty` and `full` (with the clock set to 08:00): no cut line in the cards, the folder with 8 links scrolls, both connect buttons show.
+- Files: src/app/src/lib/StartPage.svelte, src/app/src/routes/+page.svelte, REPORT.md
+- Next: the Rust parts (one database connection, async commands, Dutch error texts), with one `cargo test`.
+
 ## 2026-12-08: app check group H, one set of words and one window style
 - What: the app says "bijwerken" everywhere in the window ("Nu bijwerken", "Bezig met bijwerken...", "Klik om nu bij te werken") and "aanpassen" in place of "wijzigen" ("Agenda aanpassen", "Sjabloon aanpassen", button "Aanpassen") (V4). The windows "Agenda aanpassen" and the guide, and the buttons of the welcome screen, now use the shared classes from `theme.css` (`.dialog`, `.dialog-head`, `.form-row`, `.input`, `.btn`, `.text-btn`), and the Week/Maand switch uses `.seg` (V6). About 250 lines of copied CSS are gone. In "Agenda aanpassen" the placeholder is short and the known part of the link stands in the hint. Unused icons `star`, `globe` and `repeat` and the function `hostname()` are removed (B7).
 - Not done here: the status texts from Rust ("sync mislukt", "Nog niet gesynct") change with the Rust part. The reset colour icon (V5) and the lock emoji (V12) wait for the icon set of job 3.
