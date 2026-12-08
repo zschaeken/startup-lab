@@ -119,7 +119,10 @@
     document.documentElement.dataset.photoStyle = appearance.photo_style;
   });
 
-  const favorites = $derived(links.filter((link) => link.favorite));
+  // Meer favorieten duwen Instellingen en de status uit de zijbalk (keuze van Zjef: hoogstens 5).
+  const MAX_FAVORITES = 5;
+  const favorites = $derived(links.filter((link) => link.favorite).slice(0, MAX_FAVORITES));
+  const favoritesFull = $derived(links.filter((link) => link.favorite).length >= MAX_FAVORITES);
 
   // Er staat een venster of popover open. Dan zijn sneltoetsen en Escape voor dat venster.
   const modalOpen = $derived(
@@ -698,6 +701,7 @@
     link={linkEdit.link}
     group={linkEdit.group}
     groups={groupNames(links)}
+    {favoritesFull}
     onclose={() => (linkEdit = null)}
     onsaved={linkSaved}
   />

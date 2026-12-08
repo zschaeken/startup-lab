@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: app check group C, at most 5 favourites in the sidebar
+- What: the sidebar shows at most 5 favourites (K4, V2, Zjef's choice). In the link window the box "Ook in de zijbalk tonen" is off with a short note when the sidebar is full. A link that is already there can still be taken out. The middle of the sidebar (deadlines and favourites) is one scroll area, so Instellingen and the status line always stay in view, and the deadlines keep room for about two items in a low window.
+- Why: with many favourites the sidebar was 887 px high in a 528 px window and Instellingen fell out of the window.
+- Check: svelte-check 0 errors. Browser with demo scenario `many` (8 favourites): 5 shown, status line at 548 of 560 px, deadlines 96 px at 560 high and 227 px at 720 high.
+- Files: src/app/src/lib/{Sidebar, LinkDialog}.svelte, src/app/src/routes/+page.svelte, REPORT.md
+- Next: group G (weight).
+
 ## 2026-12-08: app check group B, error messages stay
 - What: an error from the page no longer disappears when any other command succeeds (K1). The page remembers which command failed and clears the message only when that command works again or when you close it. A closed message does not come back every minute while it is the same error. The message is a small bar at the bottom of the window, outside `.app`, so it also shows in Instellingen and on the welcome screen. One `sentence()` in `format.ts` replaces the five copies in the dialogs, and the link window uses it too (part of V7). The Dutch wording of database and network errors comes with the Rust part.
 - Why: a failed sync showed nothing: the next successful call wiped the message within the same second.

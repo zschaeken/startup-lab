@@ -76,6 +76,9 @@
     </button>
   {/each}
 
+  <!-- Het midden scrolt als geheel als het venster te laag is. Zo blijven Instellingen en de
+       status onderaan altijd in beeld. -->
+  <div class="middle">
   <!-- Deadlines alleen bij de agenda: Start toont ze al in de kaart Canvas. -->
   {#if place === "agenda"}
   <div class="section-head">
@@ -125,6 +128,7 @@
       </button>
     {/each}
   {/if}
+  </div>
 
   <button
     class="item"
@@ -248,10 +252,24 @@
     flex: 1;
   }
 
-  /* De deadlines krijgen alle vrije hoogte en scrollen zelf als er veel zijn. */
-  .deadlines {
+  .middle {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
     flex: 1;
     min-height: 0;
+    overflow-y: auto;
+  }
+
+  .middle > * {
+    flex-shrink: 0;
+  }
+
+  /* De deadlines krijgen alle vrije hoogte en scrollen zelf als er veel zijn.
+     Ze houden plaats voor ongeveer twee deadlines, ook in een laag venster. */
+  .middle > .deadlines {
+    flex: 1 1 0;
+    min-height: 96px;
     overflow-y: auto;
   }
 

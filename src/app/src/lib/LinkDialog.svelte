@@ -10,6 +10,7 @@
     link,
     group: presetGroup = "",
     groups,
+    favoritesFull,
     onclose,
     onsaved,
   }: {
@@ -19,6 +20,8 @@
     group?: string;
     /** Groepen die al bestaan, als voorstel in het veld Map. */
     groups: string[];
+    /** De zijbalk zit vol: een link die er nog niet staat kan er niet meer bij. */
+    favoritesFull: boolean;
     onclose: () => void;
     /** Krijgt de nieuwe link mee (of null na verwijderen), zodat Start er een kaart van kan maken. */
     onsaved: (saved: Link | null) => Promise<void>;
@@ -34,6 +37,8 @@
   let url = $state(start.link?.url ?? "");
   let group = $state(start.link?.group ?? start.presetGroup);
   let favorite = $state(start.link?.favorite ?? false);
+  // Een link die al in de zijbalk staat mag je er altijd nog uit halen.
+  const sidebarFull = untrack(() => favoritesFull && !favorite);
   let saving = $state(false);
   let confirmDelete = $state(false);
   let formError = $state<string | null>(null);
@@ -110,8 +115,16 @@
     </label>
     <div class="form-row">
       <span class="form-label"></span>
-      <label class="check"><input type="checkbox" bind:checked={favorite} /> Ook in de zijbalk tonen</label>
+      <label class="check" class:off={sidebarFull}>
+        <input type="checkbox" bind:checked={favorite} disabled={sidebarFull} /> Ook in de zijbalk tonen
+      </label>
     </div>
+    {#if sidebarFull}
+      <div class="form-row">
+        <span class="form-label"></span>
+        <span class="note">De zijbalk is vol (5 links). Haal er eerst een uit.</span>
+      </div>
+    {/if}
   </div>
 
   {#if formError}<p class="problem">{formError}</p>{/if}
@@ -129,3 +142,14 @@
     </button>
   </footer>
 </form>
+
+<style>
+  .check.off {
+    color: var(--label-2);
+  }
+
+  .note {
+    font-size: 12px;
+    color: var(--label-2);
+  }
+</style>
