@@ -172,6 +172,16 @@ Ideas from a design review. Not decided yet, Zjef picks.
 12. School calendar context: "Lesweek 11", holidays and exam periods as a band over the days.
 13. App icon and a final name.
 
+Later ideas (2026-12-08, not for the MVP):
+14. Own background with a glass effect (Zjef): the user picks a picture, and the sidebar and cards show it blurred through them. Tauri 2 also offers the system effects (Mica and Acrylic on Windows 11, vibrancy on macOS) as a cheaper option. Watch out: text on a busy picture gets hard to read, so the cards need enough opacity, and large blur areas cost graphics power.
+15. Real logos for links (Zjef): when a link is added, fetch the site's own icon once (preferably the large apple-touch-icon, because a 16 px favicon looks blurry on a 44 px tile) and store it locally. The letter tile stays as the fallback, and the user can upload an own picture. Never use a third-party favicon service: that would send the whole link list to someone else.
+16. Collapsible sidebar (Zjef, extends idea 6): an icon-only rail of about 56 px with tooltips, a button and a shortcut to toggle, automatic below about 1100 px window width. The choice is remembered.
+17. Reminders: a Windows notification before a lesson or shift ("over 15 min: Security Basics in C110") and the evening before a deadline. hub-sync could send them, so the window does not need to stay open.
+18. Quick add in plain words: typing "Randstad za 9-17" creates a shift from the Randstad template. Fits the AI interest and saves clicks.
+19. Week load: hours of lessons, work and deadlines per week, with a warning for an overloaded day. Later also a counter for student work hours (the legal limit still has to be checked, see idea E).
+20. Study blocks: plan study time in free gaps before a deadline by dragging in the time grid. These stay local and are never sent to Outlook.
+21. Backup and export: all data is local, so a laptop crash loses templates, colours and links. One file to export and import.
+
 ## Figma round 2 (page "Round 2", 2026-12-08)
 Zjef's feedback on round 1: card text got cut off in narrow columns, he wants to pick colours himself, and links should look like a dashboard with icons. He also liked backlog ideas 1, 2, 4, 5 and 6, so they are in this round.
 - Week view v2: time grid from 08:00 to 18:00. A block is as tall as the lesson, so the end time does not need text. A block only shows the course name (may wrap) and "08:30 · B204". The full details are in the popover. Red "now" line with the time in the hour column.
@@ -184,7 +194,7 @@ Zjef's feedback on round 1: card text got cut off in narrow columns, he wants to
 
 Open points for the build:
 - Course colours are stored locally (SQLite), keyed by course. How a Canvas deadline is matched to its Outlook course is not known yet (depends on MVP step 6). Until then a deadline uses the colour of its source.
-- Letter tiles are the default. Real site icons (favicons) would need a request to every site, so that becomes an option later and stays off by default for privacy.
+- Letter tiles are the default for now. Real site icons come later (idea 15): fetched once from the site itself and stored locally, never through a third-party service.
 - The time grid needs a rule for lessons that overlap (side by side, half width) and for activities outside 08:00 to 18:00 (the grid grows).
 
 ## Sync and database (built in MVP step 3)

@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Later ideas in the design backlog
+- What: Added ideas 14 to 21 to the design backlog: own background with a glass effect, real logos for links, a collapsible sidebar (from Zjef), and reminders, quick add in plain words, week load, study blocks and backup (from Claude). Corrected the favicon note in round 2: fetching the icon from the site itself is fine, a third-party service is not.
+- Why: Zjef shared ideas that are not for now, and asked for more professional input. Writing them down keeps the MVP small.
+- Files: docs/product/hub-foundation.md, REPORT.md
+- Next: unchanged, Zjef reviews round 2, then the Svelte build.
+
 ## 2026-12-08: Figma round 2: time grid, own course colours, links dashboard
 - What: New Figma page "Round 2". Week view v2 with a time grid (block height = duration), a deadline strip, narrow weekend columns, a red now line, a compact toolbar and the sidebar. A popover with a "Kleur" row to pick one of 8 course colours. A links dashboard with grouped cards and coloured letter tiles. New components: Event/Block and Event/Deadline chip per colour, Nav control, Sync button, link icons, Sidebar/Link, Link/Card, Color picker, plus 24 colour variables (light and dark).
 - Why: Zjef found the cut-off card text unclear, wants to colour-code courses himself and wants links as a visual dashboard. He also liked backlog ideas 1, 2, 4, 5 and 6.
