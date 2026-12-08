@@ -217,6 +217,8 @@ fn parse_time(prop: &Property) -> Option<EventTime> {
 }
 
 /// Accepteert zowel Windows-namen ("Romance Standard Time") als IANA-namen ("Europe/Brussels").
+/// Alleen Europese zones en UTC zitten in de build (filter in `.cargo/config.toml`):
+/// een andere zone geeft `None` en dat event wordt overgeslagen.
 fn resolve_tz(name: &str) -> Option<Tz> {
     let iana = windows_tz_to_iana(name).unwrap_or(name);
     iana.parse::<Tz>().ok()
@@ -348,6 +350,16 @@ BEGIN:VEVENT\nUID:ok\nDTSTART:20261201T100000Z\nEND:VEVENT\n";
     fn iana_zone_name_also_works() {
         let raw = "BEGIN:VEVENT\nUID:x\nDTSTART;TZID=Europe/Brussels:20261208T083000\nEND:VEVENT\n";
         assert_eq!(parse_events(raw).events[0].start, utc("2026-12-08T07:30:00Z"));
+    }
+
+    // De exe bevat alleen de tijdzones uit `.cargo/config.toml`. Deze test faalt als dat
+    // filter een zone weglaat waar `windows_tz_to_iana` naar verwijst.
+    #[test]
+    fn every_mapped_windows_zone_is_in_the_build() {
+        let names = ["Romance Standard Time", "W. Europe Standard Time", "GMT Standard Time", "UTC"];
+        for name in names {
+            assert!(resolve_tz(name).is_some(), "tijdzone ontbreekt in de build: {name}");
+        }
     }
 
     #[test]

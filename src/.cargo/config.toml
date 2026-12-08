@@ -1,0 +1,9 @@
+# Instellingen voor elke cargo-opdracht in deze workspace (ook `npm run tauri build` en de Mac-build).
+
+[env]
+# Welke tijdzones chrono-tz meebakt in de exe (G10 in docs/product/app-check.md).
+# Europa en UTC volstaan: Canvas geeft UTC, Outlook geeft Windows-namen en daarvan kennen
+# we alleen Europese (zie `windows_tz_to_iana` in hub-core/src/feed.rs).
+# Een afspraak met een zone van buiten deze lijst wordt overgeslagen en geteld als "skipped".
+# Meer zones nodig? Breid het patroon uit, bv. "^(Europe/.*|America/.*|UTC|Etc/.*)$".
+CHRONO_TZ_TIMEZONE_FILTER = "^(Europe/.*|UTC|Etc/.*)$"

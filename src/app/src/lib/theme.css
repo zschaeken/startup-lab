@@ -15,9 +15,11 @@
   /* Laag contrast (ongeveer 2.2:1): alleen voor onbelangrijke tekst. */
   --label-3: #aeaeb2;
   --separator: #e5e5ea;
-  --accent: #007aff;
-  /* Blauw voor kleine tekst. Het gewone accent haalt op wit maar 4,0:1, dit 5,3:1 (norm: 4,5:1). */
-  --accent-text: #0068d9;
+  /* Oranje, zoals het logo (beslissing 0009). Dieper dan de tegel van het logo (#ff6a1a):
+     witte tekst op die felle tint haalt maar 2,9:1, op deze 4,0:1 (evenveel als het vroegere blauw). */
+  --accent: #dc5200;
+  /* Oranje voor kleine tekst: 5,5:1 op wit (norm: 4,5:1). */
+  --accent-text: #b84300;
   /* Voorbeeldtekst in een leeg veld: 4,5:1 op wit, nog duidelijk lichter dan gewone tekst. */
   --placeholder: #767679;
   --status-ok: #34c759;
@@ -59,8 +61,8 @@
   --label-2: #98989f;
   --label-3: #636366;
   --separator: #38383a;
-  --accent: #0a84ff;
-  --accent-text: #47a3ff;
+  --accent: #ff7a1a;
+  --accent-text: #ff9f52;
   --placeholder: #8e8e93;
   --status-ok: #30d158;
   --status-old: #ffd60a;
@@ -184,7 +186,7 @@ button {
 /* ---- Gedeelde bouwstenen, zelfde als in Figma ("★ Onefold, huidig ontwerp") ----
    Globaal, omdat vensters, popovers en Instellingen dezelfde knoppen en velden delen. */
 
-/* Grijze knop. Met .primary blauw, met .danger rode tekst. */
+/* Grijze knop. Met .primary in de accentkleur, met .danger rode tekst. */
 .btn {
   display: inline-flex;
   align-items: center;

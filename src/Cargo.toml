@@ -11,9 +11,12 @@ authors = ["Zjef Schaeken"]
 
 # Profielen werken alleen in de workspace-root, niet in de losse crates.
 # Instellingen uit de Tauri-template: kleinere en snellere release-build.
+# opt-level "s" kiest voor een kleine exe in plaats van de snelste code (G9 in app-check.md).
+# De app rekent weinig: het tekenen gebeurt in de WebView, en de database is klein
+# (enkele honderden afspraken). Samen met G10: exe van 8,93 MB naar 5,83 MB.
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = 3
+opt-level = "s"
 panic = "abort"
 strip = true

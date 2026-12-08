@@ -13,6 +13,20 @@ Format:
 
 ---
 
+## 2026-12-08: orange accent, trademark lookup, CSP and a smaller exe
+- What:
+  - Accent colour is orange like the logo (Zjef's choice): `--accent` `#dc5200`, `--accent-text` `#b84300`, dark theme `#ff7a1a` and `#ff9f52`. Deeper than the logo tile because white text on `#ff6a1a` only reaches 2.9:1. The Figma variable `accent` got the same values. The course colour "Blauw" stays blue.
+  - Trademark lookup in TMview: the EU word mark ONEFOLD exists (EUIPO no. 018574003, Skyl10 B.V., classes 25 and 35, valid until 2031), not for software. No Benelux result. The BOIP site answered 503 three times, so that register was not opened directly. Written down in decision 0009. This is a lookup, not legal advice.
+  - CSP (B6) in `tauri.conf.json`: only own files, `ipc:` for the commands, `data:` and `blob:` for images.
+  - G9: `opt-level = "s"`. G10: `chrono-tz` with `filter-by-regex`, only Europe and UTC (`src/.cargo/config.toml`). New test that every Windows zone name we map is in the build.
+  - Two release builds with Zjef's OK. Exe 8.93 MB to 5.83 MB (35 % smaller), setup 2.85 MB to 2.30 MB (19 % smaller). G9 and G10 were measured together.
+- Why: Zjef asked for the orange accent, the register lookup and the two weight improvements. CSP was left from job 1 for this build.
+- Cost of G10: four build-time crates (`chrono-tz-build`, `parse-zoneinfo`, `phf_codegen`, `phf_generator`) that do not end up in the app, and an event with a non-European IANA time zone is now skipped. Canvas and Outlook feeds are not affected.
+- Check: 161 tests pass, clippy gives no warnings, the generated zone table holds 64 European zones and none from America. Orange accent seen in the browser with demo data.
+- Not checked: the CSP, the photo background, the favicons and the replacement of the old Task Scheduler tasks. Those need the installed app. Memory and start time of the release build are not measured.
+- Files: src/app/src/lib/theme.css, src/app/src/lib/DateField.svelte, src/app/src-tauri/tauri.conf.json, src/Cargo.toml, src/Cargo.lock, src/.cargo/config.toml, src/crates/hub-core/Cargo.toml, src/crates/hub-core/src/feed.rs, docs/decisions/0009-name-onefold.md, docs/product/app-check.md, CLAUDE.md, REPORT.md
+- Next: Zjef installs the new setup and checks the real app, removes the old Blok install (without ticking "delete the application data"). Then job 3: own icon set.
+
 ## 2026-12-08: Rust check after the rename to Onefold
 - What: with Zjef's OK, `cargo test -j 2 --workspace` and `cargo clippy -j 2 --workspace --all-targets` ran on Windows. 160 tests pass (159 plus the new one that keeps the new task name out of the list of old names), clippy gives no warnings. So the Windows parts of `schedule.rs` and `login.rs` compile.
 - Not checked: the real replacement of the old Task Scheduler tasks. That only happens in an installed release build, and the tests do not touch the Task Scheduler.

@@ -8,7 +8,9 @@ authors.workspace = true
 [dependencies]
 # Datums en tijdzones: Outlook geeft lokale Brusselse tijden, Canvas UTC en hele dagen.
 chrono = "0.4.45"
-chrono-tz = "0.10.4"
+# "filter-by-regex": alleen de tijdzones uit `.cargo/config.toml` komen in de exe (G10).
+# Zonder filter zit de hele wereld erin, en dat is het grootste stuk data van de app.
+chrono-tz = { version = "0.10.4", features = ["filter-by-regex"] }
 # SQLite meegecompileerd ("bundled"), zodat gebruikers niets apart moeten installeren.
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 # Instellingen staan in een TOML-bestand: leesbaar en met commentaar, zodat

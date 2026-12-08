@@ -273,7 +273,7 @@
     color: var(--label-3);
   }
 
-  /* Vandaag in blauw, de gekozen dag als blauwe cirkel: zelfde taal als de dagkoppen in de agenda. */
+  /* Vandaag in de accentkleur, de gekozen dag als gevulde cirkel: zelfde taal als de dagkoppen in de agenda. */
   .day.today {
     color: var(--accent-text);
     font-weight: 600;

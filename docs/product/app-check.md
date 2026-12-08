@@ -386,14 +386,15 @@ Een commit per groep. Nagekeken in de browser met demo-data (`?demo=...`), niet 
 | B2 | gedaan (Rust) | Alle commando's behalve de foto bewaren lopen op een werkthread |
 | B3 | deels (Rust) | De database kreeg bij elk openen een schrijfactie (`user_version`): die is weg. Een verbinding delen is niet gedaan: de winst is klein en ik kan het niet nakijken zonder de echte app. `settings.toml` wordt nog elke minuut gelezen (een bestandje van enkele regels) |
 | B4, B5 | gedaan (G) | Week-cache, timer pauzeert als het venster verborgen is |
-| B6 | niet gedaan | CSP kan alleen getest worden in een release-build. Een fout geeft een wit venster. Komt bij de build van job 2 |
+| B6 | gedaan, nog niet gezien | CSP staat in `tauri.conf.json` en zit in de release-build van 2026-12-08. Ze werkt alleen in een release-build. Een fout geeft een wit venster of een foto, logo of link die niet laadt: dat ziet Zjef pas in de geinstalleerde app |
 | B7 | gedaan (H) | |
 | B8 | niet gedaan | `+page.svelte` splitsen is geen fix. Ze is nu rond de 980 regels |
 | B9 | gedaan | Demo-data in `lib/dev/mock.ts` |
 | B10 | niet gedaan | Oude namen in `package.json` en de workflow gaan mee met de nieuwe naam (job 2) |
 | G1, G3, G4, G7, G8 | gedaan (G) | |
 | G5, G6 | zie B3 en B2 | |
-| G2, G9, G10 | niet gedaan | G2 wijzigt beslissing 0004. G9 en G10 vragen een release-build om te meten |
+| G2 | niet gedaan | Wijzigt beslissing 0004 |
+| G9, G10 | gedaan (2026-12-08) | `opt-level = "s"` en alleen de tijdzones van Europa en UTC in de exe. Samen gemeten met twee release-builds: zie de tabel hieronder. G10 vraagt vier hulp-crates tijdens het bouwen (`chrono-tz-build`, `parse-zoneinfo`, `phf_codegen`, `phf_generator`): die komen niet in de app. Gevolg van G10: een afspraak met een tijdzone van buiten Europa (als IANA-naam in een feed) wordt overgeslagen. Canvas (UTC) en Outlook (Windows-namen, alleen Europese gekend) merken er niets van |
 
 ### Gewicht na de fixes
 
@@ -407,7 +408,11 @@ Een commit per groep. Nagekeken in de browser met demo-data (`?demo=...`), niet 
 | `load_week` bij een week verder | 4 | 1, of 0 voor een week die je al zag | geteld in de browser met demo-data |
 | Timer met verborgen venster | elke 60 s | staat stil | code. In de echte app nog na te kijken |
 | Achtergrondfoto op schijf | 5,78 MB | niet gemeten | wordt bij de eerste start van de nieuwe build een keer verkleind tot hoogstens 1920 px |
-| exe, setup, geheugen, starttijd | zie baseline | niet gemeten | vragen een release-build (job 2) |
+| `hub-app.exe` (release) | 8,80 MB (build van 18:20, nog Blok) | 8,93 MB | eerste Onefold-build, 22:12, nog met `opt-level = 3` en alle tijdzones. Bestandsgrootte in bytes gedeeld door 1 000 000 |
+| `hub-app.exe` met G9 en G10 | 8,93 MB | 5,83 MB (35 % kleiner) | tweede build, 22:27. G9 en G10 zijn samen gemeten: hoeveel elk apart oplevert weet ik niet |
+| NSIS-setup | 2,89 MB (Blok) | 2,85 MB, met G9 en G10 2,30 MB (19 % kleiner) | dezelfde twee builds |
+| Duur van een volledige release-build | niet gemeten | 434 s en 527 s | `CARGO_BUILD_JOBS=2`, laptop aan de stroom. De tweede is trager: of dat door `opt-level = "s"`, het tijdzonefilter of de laptop komt, weet ik niet |
+| geheugen, starttijd, duur van `--sync` | zie baseline | niet gemeten | vragen de geinstalleerde app |
 
 ### Wat Zjef nog moet nakijken in de echte app
 
