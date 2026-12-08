@@ -104,27 +104,30 @@ Ordered from most to least useful, my guess. To re-order after v1.
 - Empty links are skipped, so the new file is valid right away.
 - For now the user edits the file by hand. A settings screen in the app comes later.
 
-## MVP build order (updated 2026-12-07)
+## MVP build order (updated 2026-12-08)
 
 | Step | What | Status |
 |---|---|---|
 | 1 | First build and tests | Done |
 | 2 | Local settings file for feed links | Done |
 | 3 | Sync Canvas and Outlook into SQLite | Done |
-| 4 | Week view, plain style, with real data and sync status | Planned 2026-12-08 |
+| 4 | Week view, plain style, with real data and sync status. Also: file locations that work on Windows and macOS | Next |
 | 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design | After step 4 |
 | 6 | Outlook details: course, room and teacher as separate fields | |
 | 7 | Activity templates: logic and a plain form | |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | After step 7 |
-| 9 | Task Scheduler: hourly sync without the app open | |
+| 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | |
+| 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | After step 9 |
 
 Why Figma comes after a plain version and not before: with real data on screen (360 lessons, long course names, all-day deadlines), the design solves real problems instead of guessed ones.
+
+Why macOS (decision 0003): a second tester at the same school uses a Mac. Same school means the same Canvas and Outlook feeds, so her test covers the real use. She gets the app only after step 10, when the MVP is complete.
 
 ## UI workflow (decided 2026-12-07)
 - Zjef designs and iterates screens in Figma, because changing a design there is faster for him than in code. Claude turns the design into Svelte.
 - Order per screen: first a working, plain version (logic and data), then the look from Figma. So step 4 starts plain.
 - Connection: Figma's remote MCP server works on all plans, with a low monthly limit on the free Starter plan. A Figma Education plan (for students) gives a much higher limit. Fallback without connector: export the frame as PNG and share it.
-- Status 2026-12-08: connector works. Zjef's own team is now on the Education (student) plan, so the Student Hub file goes there. His seat in that team still shows "View": he needs a Full seat to edit.
+- Status 2026-12-08: connector works. Zjef's own team is now on the Education (student) plan, verified, with Zjef as admin. The Student Hub file goes there. The connector showed his seat as "View" earlier that day, while the admin page shows no seat at all (Education has no paid seats). Editing is checked when the file is made in step 5.
 - Figma file tips so the design translates well: one frame per screen at the app window size, Auto Layout everywhere, clear layer names, colors and spacing as variables, repeated parts as components.
 
 ## Sync and database (built in MVP step 3)

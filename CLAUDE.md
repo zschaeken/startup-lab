@@ -21,13 +21,13 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Stack accepted (decision 0002). Project skeleton is in `src/`: workspace, `hub-core` with ICS line unfolding and Windows time zone mapping (with tests), `hub-sync` stub, Tauri + Svelte app from the template. Not compiled yet.
 - The published Outlook link works when `calendar.html` is replaced by `calendar.ics` (tested: 360 events, about 2 seconds).
 - MVP step 1 done: tests pass, hub-sync runs, the Tauri window opens. First full build took about 3 minutes on battery. Later builds are seconds.
-- MVP plan (see table in `docs/product/hub-foundation.md`): 4 week view plain, 5 Figma round 1 (week view), 6 Outlook details, 7 activity templates, 8 Figma round 2 (template screens), 9 Task Scheduler.
-- Figma connector works. Zjef's own Figma team is on the Education plan since 2026-12-08; the Student Hub Figma file goes there (not in a course team). Seat was still "View" on 2026-12-08.
+- MVP plan (see table in `docs/product/hub-foundation.md`): 4 week view plain, 5 Figma round 1 (week view), 6 Outlook details, 7 activity templates, 8 Figma round 2 (template screens), 9 hourly sync (Task Scheduler on Windows, launchd on macOS), 10 Mac build via GitHub Actions and test by a Mac tester at the same school.
+- Figma connector works. Zjef's own Figma team is on the Education plan since 2026-12-08; the Student Hub Figma file goes there (not in a course team). Team verified, Zjef is admin. The connector showed seat "View" on 2026-12-08; editing is checked when the file is made in step 5.
 - MVP step 2 done: settings file at `%APPDATA%\be.zschaeken.studenthub\settings.toml`, created on first `hub-sync` run. Always print feed links through `settings::redact_url`.
 - Gotcha: the Claude desktop app is an MSIX package. Files that commands started from Claude create in `%APPDATA%` land in `%LOCALAPPDATA%\Packages\Claude_pzs8sxrjxfjjc\LocalCache\Roaming\` and are invisible to Notepad, Task Scheduler and Zjef's own terminal. Create the real settings file from a normal Windows Terminal outside Claude.
 - MVP step 3 done: `hub-sync` fetches Canvas and Outlook feeds and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db`. Zjef's real settings file is readable from Claude (writes are not: never write to it from Claude). The database written from Claude lands in the hidden MSIX folder, which is fine for testing.
 - UI workflow: Zjef designs in Figma, Claude implements in Svelte. Build a plain working screen first, apply the Figma design after.
-- Next step (planned 2026-12-08): MVP step 4, week view in the Tauri app that reads the database and shows the sync status per source. Estimated 45 to 90 min.
+- Next step (planned 2026-12-08): MVP step 4, week view in the Tauri app that reads the database and shows the sync status per source, plus file locations that work on Windows and macOS. Estimated 60 to 100 min.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
@@ -66,3 +66,4 @@ Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `s
 ## Decisions so far
 - 0001: Use a REPORT.md log and decision records to keep context for humans and AI.
 - 0002: Desktop stack: Rust core, hourly `hub-sync` via Task Scheduler, Tauri 2 + Svelte window, SQLite.
+- 0003: Also support macOS (Windows stays main). Cross-platform paths in step 4, launchd in step 9, Mac build via GitHub Actions in step 10, no notarization. The Mac tester gets the app only when the MVP is complete.

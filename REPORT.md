@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Mac support decided
+- What: Decision 0003: the hub also runs on macOS, Windows stays the main platform. Step 4 gets file locations that work on both systems, step 9 gets launchd next to Task Scheduler, and new step 10 builds the Mac app with GitHub Actions for a Mac tester. Checked Figma: the Education team is verified and Zjef is admin.
+- Why: A second tester at the same school (same Canvas and Outlook feeds) uses a Mac. Paths are cheapest to fix now, before more code depends on them.
+- Files: docs/decisions/0003-mac-support.md, docs/decisions/0002-desktop-stack.md, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: MVP step 4.
+
 ## 2026-12-08: Figma Education plan active
 - What: Zjef's own Figma team is upgraded to the Education plan (checked via the connector). The Student Hub Figma file will live there. His seat still shows "View" and must become "Full" to edit.
 - Why: Higher Figma MCP limits and full editing, without putting a personal project in a course team.
