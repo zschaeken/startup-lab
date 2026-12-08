@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: MVP step 8 started, template screens in Figma
+- What: new page "Round 3: templates" in the Figma file "Student Hub". It shows the screens as they are built now, as a starting point for Zjef's design: the Templates page (overview, a template being edited, empty), the "Nieuwe activiteit" window for a shift, a weekly training, an away match, a one-off activity and editing, two popovers of own activities (a match, and a repeating training with an overlap and the delete choice) and the shift window over the week view. New components: Form/Field, Form/Textarea, Form/Check, Segmented/Option, Template/Chip, Template/Card, Button/Action, Button/Small and 6 icons (Lucide, same paths as the app). Colours and text use the existing variables and text styles.
+- Why: step 8 of the MVP plan. Zjef designs in Figma, Claude applies the design after.
+- Checked: one screenshot per screen, compared with the Svelte code. Demo data is made up (no real employer, club or address).
+- Files: docs/product/hub-foundation.md, CLAUDE.md, REPORT.md (the screens themselves live in Figma)
+- Next: Zjef changes the design in Figma, then Claude builds it in Svelte.
+
 ## 2026-12-08: Course codes removed everywhere in lesson titles
 - What: `titles::clean_lesson_title` removes every course code from a lesson title, also in the middle ("Presentatie - Z11111 Vak, Z22222 Vak" becomes "Presentatie - Vak"). Parts that already appear in an earlier part are left out. The colour key does not change.
 - Why: Zjef saw titles like "Presentatie - Z12345 ..." keep their codes after step 6, because that rule only looked at the start of the title.

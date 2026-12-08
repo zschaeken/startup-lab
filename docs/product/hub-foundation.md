@@ -115,7 +115,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design. Added 2026-12-08: a month view with a Week/Maand switch | In progress: Figma rounds 1 and 2 done, round 2 built in Svelte, tests pass, not yet checked in the app with real data |
 | 6 | Outlook details: course, room and teacher as separate fields | Built 2026-12-08: a lesson (description with "Docent", "Ruimte(s)" or "Activiteitstype" lines) gets a title without course code and the rows Type, Locatie and Docent in the popover instead of the raw description. Other Outlook events stay as they are. Rules in `titles::lesson_details`, with tests |
 | 7 | Activity templates: logic and a plain form | Done 2026-12-08 (plus date picker, priority and cancelled lessons) |
-| 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | After step 7 |
+| 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | In progress: starting point on page "Round 3: templates", waiting for Zjef's design |
 | 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | |
 | 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | After step 9 |
 
@@ -165,7 +165,7 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - Date picker: an own Dutch picker (Monday first, "Vandaag", arrows and Page Up/Down) instead of `<input type="date">`. The built-in one follows the language of the WebView, which on Zjef's laptop is English with Sunday first, and a web page cannot change that.
 - Priority for overlaps (Zjef's request after the first try): the popover of an event that overlaps another one says "Overlapt met ..." with a "Voorrang geven" button. The chosen event stays normal with a small shadow; the events it overlaps turn striped and faded (also faded in the month view). Only events that really overlap count, not events that just touch (10:30 end, 10:30 start). Giving one event priority takes it away from the events it overlaps. The choice is stored locally (table `priorities`, schema version 4), keyed by the UID from the feed, so it survives a sync. When an activity is deleted, its priority goes too, because SQLite can reuse its number.
 - Cancelled lessons (Zjef's request): a cancelled lesson often stays in the Outlook feed. Every event that is not a deadline gets a "Gaat niet door" button in the popover. It then turns striped, faded and struck through, in the week and the month view, with a short note in the popover. "Gaat toch door" undoes it. A cancelled event no longer counts as an overlap, so there is nothing to choose. Stored locally (table `cancellations`, schema version 5) with the same keys as the priority, so it survives a sync.
-- Not yet: Figma round 2 for these screens (MVP step 8), and the Randstad import (future upgrade 6).
+- Not yet: the Randstad import (future upgrade 6). The Figma round for these screens is in progress (see "Figma round 3" below).
 
 ## Figma round 1 (MVP step 5, started 2026-12-08)
 - File: "Student Hub" in Zjef's own Education team (https://www.figma.com/design/izLbwbkL4EJbkCFc31nvZR). Page "Week view".
@@ -225,6 +225,15 @@ Open points for the build:
 - Course colours are stored locally (SQLite), keyed by course. A Canvas deadline and an Outlook lesson of the same course share a colour since the "Round 2 in the app" build (course name from the Canvas title, course code dropped from the Outlook title).
 - Letter tiles are the default for now. Real site icons come later (idea 15): fetched once from the site itself and stored locally, never through a third-party service.
 - The time grid needs a rule for lessons that overlap (side by side, half width) and for activities outside 08:00 to 18:00 (the grid grows).
+
+## Figma round 3: template screens (MVP step 8, page "Round 3: templates", 2026-12-08)
+Starting point for Zjef's design: the screens exactly as they are built now, with made-up demo data (Supermarkt, Voetbal, FC Demo, Evenementen, Fitness, Bijles geven).
+- Templates page: overview with cards in a grid (the first card shows the hover state with the delete button), a template being edited (form above the cards), and the empty state with three starter buttons. The window is 1200 x 720, like the app.
+- "Nieuwe activiteit" window: shift (date, hours and break from the template), weekly training (repeat until a date, "7 keer"), away match (opponent, Thuis/Uit, meet-up time, address of the other club), one-off activity ("Iets anders" with its own title) and "Activiteit aanpassen". One screen shows the shift window over the week view with the light backdrop.
+- Popover of own activities: a match, and a repeating training that overlaps a shift, in the delete state ("Alleen deze" and "Deze en volgende").
+- Components: Form/Field, Form/Textarea, Form/Check, Segmented/Option, Template/Chip, Template/Card, Button/Action (Primary, Secondary, Danger), Button/Small (Action, Danger) and icons plus, close, trash, repeat, pencil and calendar (Lucide paths, the same as `Icon.svelte`). Colours, text and corner radius follow the existing variables and text styles.
+- Known gaps in this starting point: the sidebar is the round 2 Figma version (with Vandaag, Bronnen and Instellingen), not the simpler built sidebar. The colour picker component has no variant per chosen colour, so the ring is moved by hand.
+- Next: Zjef changes the design, then Claude reads the frames and builds them in Svelte.
 
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.
