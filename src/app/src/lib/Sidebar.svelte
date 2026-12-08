@@ -142,10 +142,9 @@
     flex-shrink: 0;
     box-sizing: border-box;
     padding: 20px 12px 12px;
+    /* Bij een eigen foto doorzichtig: de zijbalk ligt dan op de acrylic van het venster. */
     background: var(--bg-sidebar);
-    /* Bij een eigen foto: glas. Anders "none", zie theme.css. */
-    backdrop-filter: var(--sidebar-blur);
-    border-right: 1px solid var(--separator);
+    border-right: var(--sidebar-border);
   }
 
   .app-name {

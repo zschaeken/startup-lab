@@ -12,7 +12,7 @@
   import Sidebar from "#lib/Sidebar.svelte";
   import TemplatesPage from "#lib/TemplatesPage.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
-  import { dateText, glassLevels, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
+  import { dateText, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
   import type {
     ActivityDraft,
     ActivityEditTarget,
@@ -53,7 +53,7 @@
   let syncing = $state(false);
   let error = $state<string | null>(null);
   let now = $state(new Date());
-  let appearance = $state<Appearance>({ background: "plain", readability: 60 });
+  let appearance = $state<Appearance>({ background: "plain" });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
 
@@ -61,12 +61,7 @@
   const glass = $derived(appearance.background === "photo" && photoUrl !== null);
 
   $effect(() => {
-    const root = document.documentElement;
-    root.dataset.background = glass ? "photo" : "plain";
-    const levels = glassLevels(appearance.readability);
-    root.style.setProperty("--glass-scrim", String(levels.scrim));
-    root.style.setProperty("--glass-panel", String(levels.panel));
-    root.style.setProperty("--glass-sidebar", String(levels.sidebar));
+    document.documentElement.dataset.background = glass ? "photo" : "plain";
   });
 
   const favorites = $derived(links.filter((link) => link.favorite));
@@ -410,12 +405,7 @@
         onplan={(template) => openNew(template.id)}
       />
     {:else if place === "settings"}
-      <SettingsPage
-        {appearance}
-        {photoUrl}
-        onchange={loadAppearance}
-        onpreview={(readability) => (appearance = { ...appearance, readability })}
-      />
+      <SettingsPage {appearance} {photoUrl} onchange={loadAppearance} />
     {:else}
       <LinksPage {links} onchange={loadLinks} onopen={openLink} />
     {/if}
@@ -449,13 +439,19 @@
 {/if}
 
 <style>
+  /* Bij een eigen foto de Acrylic-laag over het hele venster. Zonder foto "none", zie theme.css.
+     Let op: backdrop-filter sluit kinderen met position: fixed op, net als transform.
+     Daarom staan de popover en het activiteitvenster buiten .app. */
   .app {
     position: relative;
     display: flex;
     height: 100vh;
+    background: var(--bg-material);
+    backdrop-filter: var(--material-blur);
   }
 
-  /* Eigen foto achter alles, met een lichte laag erover (schuifregelaar Leesbaarheid). */
+  /* Eigen foto achter alles. De witte laag erover dempt donkere of felle foto's,
+     zodat de acrylic erboven altijd licht blijft en de tekst donker kan blijven. */
   .wallpaper {
     position: fixed;
     inset: 0;
@@ -467,7 +463,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: rgb(255 255 255 / var(--glass-scrim, 0.18));
+    background: rgb(255 255 255 / 0.2);
   }
 
   main {
@@ -478,6 +474,10 @@
     min-width: 0;
     padding: 20px;
     box-sizing: border-box;
+    /* Bij een eigen foto een lichtere laag voor de inhoud, met een ronde hoek naast de
+       zijbalk zoals in Windows 11. Zonder foto "none", zie theme.css. */
+    background: var(--bg-content);
+    border-top-left-radius: var(--content-radius);
   }
 
   .toolbar {
@@ -501,7 +501,7 @@
   .subtitle {
     margin: 2px 0 0;
     font-size: 12px;
-    color: var(--label-on-photo);
+    color: var(--label-2);
   }
 
   .actions {

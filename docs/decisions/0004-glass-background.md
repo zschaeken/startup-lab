@@ -9,7 +9,9 @@ Zjef wants to choose a glass background in the MVP. Tauri offers system effects 
 ## Decision
 The user picks an own photo in Instellingen. The window shows it behind everything, and the sidebar and the big cards are semi-transparent with a blur (`backdrop-filter`). A "Leesbaarheid" slider controls a light layer over the photo. "Effen" stays the default.
 
-Update 2026-12-08: Zjef wants the glass to look like Windows Acrylic, still over the own photo (not the real system effect). So every glass surface has three layers: the blur, a light grey-blue tint (`--acrylic-tint`) and a fine noise texture (`--acrylic-noise`, an SVG in the CSS with 7 % opacity). The noise is what makes it look like a matte material instead of plain frosted glass. The photo is copied into the app data folder and never leaves the computer.
+Update 2026-12-08: Zjef wants the glass to look like Windows Acrylic, still over the own photo (not the real system effect). So every glass surface has three layers: the blur, a light grey-blue tint (`--acrylic-tint`) and a fine noise texture (`--acrylic-noise`, an SVG in the CSS with 7 % opacity). The noise is what makes it look like a matte material instead of plain frosted glass.
+
+Update 2026-12-08, after Zjef tried his own photo: text that sat directly on a busy photo (page titles, the empty Links page) was not readable, and he does not want a slider. So the "Leesbaarheid" slider is gone and the layers are fixed, built like a Windows 11 app: the photo with a 20 % white layer, one Acrylic layer over the whole window (tint 68 %, blur 40 px, noise), the sidebar directly on it, the content on a lighter layer (white 50 %) with a rounded corner next to the sidebar, and cards at white 78 % on top. Grey text is a bit darker in photo mode. No text ever sits directly on the photo. One blur for the whole window instead of one per card is also lighter for the graphics card. The photo is copied into the app data folder and never leaves the computer.
 
 ## Alternatives
 - System effect only: no own photo, a different look per platform, and a transparent window plus a private Apple API on macOS. Can still come later as an extra choice.

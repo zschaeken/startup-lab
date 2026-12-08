@@ -7,15 +7,12 @@
     appearance,
     photoUrl,
     onchange,
-    onpreview,
   }: {
     appearance: Appearance;
     /** De bewaarde foto als blob-URL, of leeg als er geen is. */
     photoUrl: string | null;
     /** Na bewaren: de pagina laadt de keuze en de foto opnieuw. */
     onchange: () => Promise<void>;
-    /** Tijdens het schuiven: het glas meteen aanpassen, nog zonder te bewaren. */
-    onpreview: (readability: number) => void;
   } = $props();
 
   let fileInput = $state<HTMLInputElement | null>(null);
@@ -99,10 +96,6 @@
     }
   }
 
-  function saveReadability(event: Event) {
-    const readability = Number((event.currentTarget as HTMLInputElement).value);
-    run(() => invoke("save_appearance", { appearance: { ...appearance, readability } }));
-  }
 </script>
 
 <div class="page">
@@ -133,26 +126,9 @@
         </div>
       </div>
 
-      <div class="field">
-        <span class="label" id="readability-label">Leesbaarheid</span>
-        <div class="slider-row">
-          <span class="end">Meer foto</span>
-          <input
-            type="range"
-            min="0"
-            max="100"
-            step="5"
-            value={appearance.readability}
-            aria-labelledby="readability-label"
-            oninput={(event) => onpreview(Number(event.currentTarget.value))}
-            onchange={saveReadability}
-          />
-          <span class="end">Beter leesbaar</span>
-        </div>
-      </div>
       <p class="hint">
-        De zijbalk en de kaarten worden glas: je ziet de foto er wazig door. Bij een drukke of donkere foto schuif je
-        naar Beter leesbaar. De foto wordt naar de map van de app gekopieerd en gaat nergens anders heen.
+        De zijbalk en de inhoud worden acrylic: je ziet je foto er zacht en wazig door, zodat de tekst altijd leesbaar
+        blijft. De foto wordt naar de map van de app gekopieerd en gaat nergens anders heen.
       </p>
     {:else}
       <p class="hint">Kies Eigen foto om een foto achter de agenda te zetten. JPG, PNG of WebP, tot 15 MB.</p>
@@ -202,7 +178,7 @@
   .subtitle {
     margin: 2px 0 0;
     font-size: 12px;
-    color: var(--label-on-photo);
+    color: var(--label-2);
   }
 
   .card {
@@ -214,7 +190,6 @@
     padding: 16px;
     border-radius: 14px;
     background: var(--bg-panel);
-    backdrop-filter: var(--panel-blur);
   }
 
   h2 {
@@ -271,29 +246,6 @@
     border: none;
     border-radius: 8px;
     background: var(--bg-control);
-  }
-
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-  }
-
-  .label,
-  .end {
-    font-size: 12px;
-    color: var(--label-2);
-  }
-
-  .slider-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  input[type="range"] {
-    width: 240px;
-    accent-color: var(--accent);
   }
 
   .switch-row {

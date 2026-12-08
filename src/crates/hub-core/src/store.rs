@@ -10,7 +10,7 @@ use chrono::{Days, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::activities::{self, ActivityKind, PlannedActivity, Template, TemplateInput};
-use crate::appearance::{self, Appearance, BackgroundMode};
+use crate::appearance::{Appearance, BackgroundMode};
 use crate::colors;
 use crate::links::{self, Link};
 use crate::model::{Event, EventTime};
@@ -817,28 +817,15 @@ impl Store {
         result.map(|_| ()).map_err(db_error)
     }
 
-    /// De keuze voor de achtergrond. Ontbreekt er iets of is een waarde onbekend,
+    /// De keuze voor de achtergrond. Ontbreekt ze of is de waarde onbekend,
     /// dan geldt de standaard: een rare waarde mag het venster nooit breken.
     pub fn appearance(&self) -> Result<Appearance, String> {
-        let mut result = Appearance::default();
-        if let Some(mode) = self.preference("background")?.as_deref().and_then(BackgroundMode::parse) {
-            result.background = mode;
-        }
-        if let Some(value) = self.preference("readability")?.and_then(|text| text.parse::<u8>().ok())
-            && value <= 100
-        {
-            result.readability = value;
-        }
-        Ok(result)
+        let background = self.preference("background")?.as_deref().and_then(BackgroundMode::parse).unwrap_or_default();
+        Ok(Appearance { background })
     }
 
     pub fn set_appearance(&self, choice: &Appearance) -> Result<(), String> {
-        appearance::check_appearance(choice)?;
-        // Beide waarden samen, zodat er nooit een half bewaarde keuze staat.
-        let transaction = self.conn.unchecked_transaction().map_err(db_error)?;
-        set_preference(&transaction, "background", choice.background.as_str())?;
-        set_preference(&transaction, "readability", &choice.readability.to_string())?;
-        transaction.commit().map_err(db_error)
+        set_preference(&self.conn, "background", choice.background.as_str())
     }
 
     /// Pad en interval van de achtergrondtaak, zoals de app hem het laatst aanmeldde
@@ -1299,12 +1286,8 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         assert_eq!(store.appearance().unwrap(), Appearance::default());
 
-        let choice = Appearance { background: BackgroundMode::Photo, readability: 80 };
+        let choice = Appearance { background: BackgroundMode::Photo };
         store.set_appearance(&choice).unwrap();
-        assert_eq!(store.appearance().unwrap(), choice);
-
-        let wrong = Appearance { background: BackgroundMode::Plain, readability: 150 };
-        assert!(store.set_appearance(&wrong).is_err());
         assert_eq!(store.appearance().unwrap(), choice);
     }
 
@@ -1312,7 +1295,6 @@ mod tests {
     fn unknown_appearance_values_fall_back_to_default() {
         let store = Store::open_in_memory().unwrap();
         set_preference(&store.conn, "background", "glas").unwrap();
-        set_preference(&store.conn, "readability", "veel").unwrap();
         assert_eq!(store.appearance().unwrap(), Appearance::default());
     }
 

@@ -137,11 +137,3 @@ export function parseTime(text: string): number | null {
 export function pad(value: number): string {
   return String(value).padStart(2, "0");
 }
-
-/** Hoe doorzichtig het glas is bij een stand van "Leesbaarheid" (0 tot 100).
- *  Hoger = een lichtere laag over de foto en minder doorzichtige kaarten. */
-export function glassLevels(readability: number): { scrim: number; panel: number; sidebar: number } {
-  const share = Math.min(Math.max(readability, 0), 100) / 100;
-  const round = (value: number) => Math.round(value * 100) / 100;
-  return { scrim: round(0.3 * share), panel: round(0.6 + 0.3 * share), sidebar: round(0.35 + 0.35 * share) };
-}

@@ -11,9 +11,6 @@ use serde::{Deserialize, Serialize};
 /// Grote foto's maken het venster traag bij het openen. 15 MB is ruim genoeg voor een gsm-foto.
 pub const MAX_PHOTO_BYTES: usize = 15 * 1024 * 1024;
 
-/// Standaardstand van de schuifregelaar "Leesbaarheid" (0 = meer foto, 100 = beter leesbaar).
-pub const DEFAULT_READABILITY: u8 = 60;
-
 const PHOTO_STEM: &str = "background";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -41,25 +38,11 @@ impl BackgroundMode {
     }
 }
 
-/// Wat de gebruiker koos in Instellingen.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// Wat de gebruiker koos in Instellingen. Hoe sterk het glas is, ligt vast in de CSS:
+/// een schuifregelaar daarvoor maakte het alleen moeilijker (Zjef, 2026-12-08).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Appearance {
     pub background: BackgroundMode,
-    pub readability: u8,
-}
-
-impl Default for Appearance {
-    fn default() -> Self {
-        Appearance { background: BackgroundMode::Plain, readability: DEFAULT_READABILITY }
-    }
-}
-
-/// Controleert een keuze uit het venster voor we ze bewaren.
-pub fn check_appearance(appearance: &Appearance) -> Result<(), String> {
-    if appearance.readability > 100 {
-        return Err("leesbaarheid moet tussen 0 en 100 liggen".to_string());
-    }
-    Ok(())
 }
 
 /// De soorten foto die de WebView zeker kan tonen.
@@ -226,13 +209,6 @@ mod tests {
         assert!(save_photo(&dir, b"geen foto").is_err());
         assert_eq!(load_photo(&dir), Ok(Some((PNG.to_vec(), PhotoKind::Png))));
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn readability_must_be_a_percentage() {
-        assert!(check_appearance(&Appearance::default()).is_ok());
-        let wrong = Appearance { background: BackgroundMode::Photo, readability: 101 };
-        assert!(check_appearance(&wrong).is_err());
     }
 
     #[test]

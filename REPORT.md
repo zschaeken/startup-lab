@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Photo background readable with fixed acrylic layers, slider removed
+- What: Zjef tried his own photo and text on it was not readable (page titles, the empty Links page). The glass is now built like a Windows 11 app: the photo with a fixed 20 % white layer, one acrylic layer over the whole window (noise and tint 68 %, blur 40 px), the sidebar directly on it, the content on a lighter layer (white 50 %) with a rounded corner, cards at white 78 %. Grey text is darker in photo mode. The "Leesbaarheid" slider is gone everywhere: Svelte, `glassLevels`, and `readability` in `Appearance` and the store.
+- Why: no text may sit directly on a busy photo, and Zjef wants fixed values instead of a slider. One blur for the whole window instead of one per card also costs less graphics power.
+- Checked: `npm run check` (0 errors). The running `tauri dev` rebuilt the Rust part without errors. In the app with Zjef's own photo: Agenda, Links (empty state) and Instellingen are readable. Rust tests: run on macOS in the Mac build after this push, not locally.
+- Files: src/app/src/lib/theme.css, src/app/src/routes/+page.svelte, src/app/src/lib/{SettingsPage,Sidebar,LinksPage,TemplatesPage,MonthGrid,WeekGrid}.svelte, src/app/src/lib/{format,types}.ts, src/crates/hub-core/src/{appearance,store}.rs, src/app/src-tauri/src/lib.rs, docs/decisions/0004-glass-background.md, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+
 ## 2026-12-08: Glass gets the Windows Acrylic look
 - What: in photo mode, the sidebar and big panels now have three layers like Windows Acrylic: blur, a light grey-blue tint and a fine noise texture (SVG in `theme.css`, black and white specks at 7 % opacity). Saturation of the blur goes from 1.2 to 1.25.
 - Why: Zjef wants the glass to be acrylic. He chose the acrylic look over his own photo, not the real Windows effect (that one needs a transparent window, has no own photo, and according to the Tauri docs lags when you drag the window on Windows 11).
