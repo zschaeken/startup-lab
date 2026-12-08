@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: Glass background chosen and designed (step 8b)
+- What: Zjef chose an own photo with glass in CSS. Decision record 0004. New Figma page "Round 3b: instellingen en glas" with the Instellingen screen (Effen or Eigen foto, Leesbaarheid slider) and glass versions of the week view, the Templates page and Instellingen. Values for the code are in `hub-foundation.md`.
+- Why: Zjef wants the glass look in the MVP. This way works the same on Windows and macOS and needs no private Apple API.
+- Checked: one screenshot per screen. Not built in Svelte yet.
+- Files: docs/decisions/0004-glass-background.md, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: Zjef reviews round 3 and 3b in Figma, then Claude builds steps 8 and 8b.
+
 ## 2026-12-08: No break field, glass background planned, subscriptions idea
 - What: the template form and the "Nieuwe activiteit" window no longer ask for a break; the Figma screens follow. Added MVP step 8b (Instellingen with a background choice) with three researched options for the glass look, and backlog idea 22 (subscriptions).
 - Why: Zjef: a break is not needed for work days, he wants to pick the glass background in the MVP, and he had the subscriptions idea.

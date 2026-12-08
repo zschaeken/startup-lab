@@ -116,7 +116,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 6 | Outlook details: course, room and teacher as separate fields | Built 2026-12-08: a lesson (description with "Docent", "Ruimte(s)" or "Activiteitstype" lines) gets a title without course code and the rows Type, Locatie and Docent in the popover instead of the raw description. Other Outlook events stay as they are. Rules in `titles::lesson_details`, with tests |
 | 7 | Activity templates: logic and a plain form | Done 2026-12-08 (plus date picker, priority and cancelled lessons) |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | In progress: starting point on page "Round 3: templates", waiting for Zjef's design |
-| 8b | **Instellingen with a background choice** (Zjef wants the glass look in the MVP, 2026-12-08). Needs a settings screen first. Approach still to choose, see "Glass background options" below | Planned, after step 8 |
+| 8b | **Instellingen with a background choice** (Zjef wants the glass look in the MVP, 2026-12-08). Needs a settings screen first. Approach chosen: own photo with glass in CSS (decision 0004) | Designed in Figma (page "Round 3b: instellingen en glas"), to build after step 8 |
 | 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | |
 | 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | After step 9 |
 
@@ -239,12 +239,18 @@ Starting point for Zjef's design: the screens exactly as they are built now, wit
 - Next: Zjef changes the design, then Claude reads the frames and builds them in Svelte.
 
 ## Glass background options (for MVP step 8b, researched 2026-12-08)
-Not decided yet. Three ways, from least to most work:
+Chosen by Zjef: option 2 (decision 0004). Three ways, from least to most work:
 1. **System effect:** Mica on Windows 11, vibrancy or Liquid Glass on macOS, through Tauri's window effects (the `window-vibrancy` crate from the Tauri team). The window must be transparent, and on macOS it needs `macOSPrivateApi`. Liquid Glass itself only exists on macOS 26 and uses an Apple API that is not public, so Windows never gets that exact look. Mica follows the Windows wallpaper, the user cannot pick a picture.
 2. **Own picture with glass panels in CSS:** the user picks a photo, the window shows it, and the sidebar and cards are semi-transparent with `backdrop-filter: blur()`. Same code and same look on Windows and macOS, and testable on Zjef's laptop. Costs GPU power on large blurred areas, and cards need enough opacity (about 70 to 80 %) to keep text readable.
 3. Both, as a choice in Instellingen: Effen (default), Systeem, Eigen foto.
 Advice: start with option 2. It is the look Zjef described (idea 14), works the same for the Mac tester, and needs no private Apple API. Option 1 can be added later as an extra choice.
 Sources: [window-vibrancy](https://www.github.com/tauri-apps/window-vibrancy), [Tauri WindowEffect](https://docs.rs/tauri-utils/2.9.3/tauri_utils/enum.WindowEffect.html), [tauri-plugin-liquid-glass](https://docs.rs/crate/tauri-plugin-liquid-glass/latest).
+
+## Figma round 3b: Instellingen and glass (page "Round 3b: instellingen en glas", 2026-12-08)
+- Instellingen screen with one card, "Achtergrond": a choice Effen or Eigen foto. With a photo: a thumbnail, the file name, "Andere foto" and "Weghalen", and a "Leesbaarheid" slider from "Meer foto" to "Beter leesbaar". The hint says the photo stays on this computer.
+- Glass versions of the week view, the Templates page and Instellingen. The photo is a stand-in component (Background/Photo, soft blurred colours), so Zjef can drop real photos in to test.
+- Values for the code: sidebar white at 50 % with a 40 px blur, big cards (agenda, template cards, forms) white at 72 % with a 30 px blur, and a white layer of 15 % over the photo that the slider changes. Text that sits directly on the photo (subtitles under a title) uses the primary label colour at 75 % instead of the grey secondary colour, because grey was too weak on the photo.
+- Not in this round: dark mode with glass, and the system effect (Mica or Liquid Glass) as an extra choice.
 
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.

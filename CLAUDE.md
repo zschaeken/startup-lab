@@ -37,7 +37,7 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Sidebar simplified (2026-12-08): one status line at the bottom instead of a source list, deadlines grouped per day and following the agenda week, flags in the week view day headers.
 - MVP step 7 built (2026-12-08): templates (work, training, match, other) and own activities in `hub-core/src/activities.rs`, schema version 3 (`templates`, `activities`). Templates page, "Nieuwe activiteit" window (+, N, double-click in the grid), edit and delete in the popover. Own Dutch date picker (Monday first) and "Voorrang geven" for overlapping events (schema version 4, table `priorities`), "Gaat niet door" for cancelled lessons (schema version 5, table `cancellations`). Tests (112) and clippy pass, checked in the running app.
 - MVP step 6 built (2026-12-08): Outlook lessons get a clean title and Type, Locatie and Docent rows (`titles::lesson_details`), codes removed everywhere in lesson titles (`titles::clean_lesson_title`). Tests (115) and clippy pass, checked in the running app.
-- MVP step 8 started (2026-12-08): page "Round 3: templates" in the Figma file shows the built template screens, activity windows and activity popovers as a starting point. Waiting for Zjef's design, then Claude applies it in Svelte. No break field anymore (Zjef's choice). Planned next: step 8b, Instellingen with a glass background choice (options in `hub-foundation.md`).
+- MVP step 8 started (2026-12-08): page "Round 3: templates" in the Figma file shows the built template screens, activity windows and activity popovers as a starting point. Waiting for Zjef's design, then Claude applies it in Svelte. No break field anymore (Zjef's choice). Step 8b (Instellingen with an own photo as glass background, decision 0004) is designed on Figma page "Round 3b: instellingen en glas", not built yet.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
@@ -79,3 +79,4 @@ Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `s
 - 0001: Use a REPORT.md log and decision records to keep context for humans and AI.
 - 0002: Desktop stack: Rust core, hourly `hub-sync` via Task Scheduler, Tauri 2 + Svelte window, SQLite.
 - 0003: Also support macOS (Windows stays main). Cross-platform paths in step 4, launchd in step 9, Mac build via GitHub Actions in step 10, no notarization. The Mac tester gets the app only when the MVP is complete.
+- 0004: Glass background = own photo plus CSS `backdrop-filter`, not the system effect (Mica or Liquid Glass). Default stays Effen.
