@@ -29,7 +29,8 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - UI workflow: Zjef designs in Figma, Claude implements in Svelte. Build a plain working screen first, apply the Figma design after.
 - MVP step 4 done (2026-12-08): plain week view in the Tauri app (`load_week`, `load_overview`, `sync_now` commands), status line per feed, auto sync on open when the last attempt is older than 15 min. File locations come from `hub-core/src/paths.rs` (Windows and macOS). Logic for weeks and status texts lives in `hub-core` (`week.rs`, `status.rs`) with tests, the Svelte page only formats dates.
 - MVP step 5 in progress (2026-12-08): iOS-style week and month view (with a Week/Maand switch) in Figma file "Student Hub" (key `izLbwbkL4EJbkCFc31nvZR`, page "Week view"), with variables (Light/Dark), text styles and components. Editing works despite the "View" seat. Use Inter in Figma: SF Pro is listed but missing when rendered (and Apple-only by licence). Figma gets made-up demo data only.
-- Next step: Zjef iterates the design in Figma, then Claude applies it in Svelte (finish step 5).
+- Figma round 2 (2026-12-08, page "Round 2"): week view v2 with time grid, deadline strip and sidebar, popover with a course colour picker (8 colours, chosen by the user), links dashboard. Details and open points in `docs/product/hub-foundation.md`.
+- Next step: Zjef reviews round 2 in Figma, then Claude applies it in Svelte (finish step 5).
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.

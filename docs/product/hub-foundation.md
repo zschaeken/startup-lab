@@ -172,6 +172,21 @@ Ideas from a design review. Not decided yet, Zjef picks.
 12. School calendar context: "Lesweek 11", holidays and exam periods as a band over the days.
 13. App icon and a final name.
 
+## Figma round 2 (page "Round 2", 2026-12-08)
+Zjef's feedback on round 1: card text got cut off in narrow columns, he wants to pick colours himself, and links should look like a dashboard with icons. He also liked backlog ideas 1, 2, 4, 5 and 6, so they are in this round.
+- Week view v2: time grid from 08:00 to 18:00. A block is as tall as the lesson, so the end time does not need text. A block only shows the course name (may wrap) and "08:30 · B204". The full details are in the popover. Red "now" line with the time in the hour column.
+- Deadlines get their own strip above the time grid, marked with a flag. A deadline at 23:59 would otherwise land outside the grid.
+- Empty weekend columns are narrow (64 px), so weekdays get more room. A weekend with activities would get normal width.
+- Toolbar: month as title with "Week 50 · lesweek 11" under it, Week/Maand switch, one compact "chevron Vandaag chevron" control and a small round sync icon.
+- Sidebar: places (Agenda, Vandaag, Deadlines with a count, Links, Templates), sources with a status dot, favourite links with coloured tiles, settings at the bottom.
+- Colour per course, picked by the user: 8 colours (blue, green, indigo, purple, pink, orange, teal, brown), each with a solid, a light tint and a text colour for light and dark mode. The popover has a "Kleur" row with 8 dots. A choice counts for all lessons and deadlines of that course.
+- Links dashboard: cards in groups (School, Werk, Tools) with a coloured letter tile, name and domain, a search field and a "Link toevoegen" button and card. Clicking opens the default browser.
+
+Open points for the build:
+- Course colours are stored locally (SQLite), keyed by course. How a Canvas deadline is matched to its Outlook course is not known yet (depends on MVP step 6). Until then a deadline uses the colour of its source.
+- Letter tiles are the default. Real site icons (favicons) would need a request to every site, so that becomes an option later and stays off by default for privacy.
+- The time grid needs a rule for lessons that overlap (side by side, half width) and for activities outside 08:00 to 18:00 (the grid grows).
+
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.
 - Per feed all events are replaced in one transaction. A feed that fails keeps its old events and only gets an error status. One failing feed does not stop the others.

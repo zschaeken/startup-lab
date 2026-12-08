@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: Figma round 2: time grid, own course colours, links dashboard
+- What: New Figma page "Round 2". Week view v2 with a time grid (block height = duration), a deadline strip, narrow weekend columns, a red now line, a compact toolbar and the sidebar. A popover with a "Kleur" row to pick one of 8 course colours. A links dashboard with grouped cards and coloured letter tiles. New components: Event/Block and Event/Deadline chip per colour, Nav control, Sync button, link icons, Sidebar/Link, Link/Card, Color picker, plus 24 colour variables (light and dark).
+- Why: Zjef found the cut-off card text unclear, wants to colour-code courses himself and wants links as a visual dashboard. He also liked backlog ideas 1, 2, 4, 5 and 6.
+- Choices: in a time grid the end time is visible from the block height, so the card only needs the name, start time and room. Letter tiles instead of real site icons, because fetching favicons sends a request to every site.
+- Files: docs/product/hub-foundation.md, REPORT.md, CLAUDE.md (the design itself lives in Figma)
+- Next: Zjef reviews round 2 in Figma, then Claude builds it in Svelte (time grid, popover, colours stored locally, links page).
+
 ## 2026-12-08: Arrows, long titles, sidebar concept and design backlog
 - What: Added chevron arrows to Vorige and Volgende on every screen (optional icons on the Button component). Cards now clamp titles to 2 lines, the popover shows the full title; an example screen shows a very long deadline title. Designed a sidebar navigation concept (places, sources with sync status, quick links, settings) with swappable icon components. Wrote a design backlog of 13 ideas in the foundation doc.
 - Why: Zjef asked for clearer navigation buttons, wanted to know what happens with long titles, wants a navbar later and asked for professional design input.
