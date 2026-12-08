@@ -10,7 +10,7 @@ use chrono::{Days, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::activities::{self, ActivityKind, PlannedActivity, Template, TemplateInput};
-use crate::appearance::{Appearance, BackgroundMode};
+use crate::appearance::{Appearance, BackgroundMode, PhotoStyle};
 use crate::colors;
 use crate::links::{self, Link};
 use crate::model::{Event, EventTime};
@@ -821,11 +821,16 @@ impl Store {
     /// dan geldt de standaard: een rare waarde mag het venster nooit breken.
     pub fn appearance(&self) -> Result<Appearance, String> {
         let background = self.preference("background")?.as_deref().and_then(BackgroundMode::parse).unwrap_or_default();
-        Ok(Appearance { background })
+        let photo_style = self.preference("photo_style")?.as_deref().and_then(PhotoStyle::parse).unwrap_or_default();
+        Ok(Appearance { background, photo_style })
     }
 
     pub fn set_appearance(&self, choice: &Appearance) -> Result<(), String> {
-        set_preference(&self.conn, "background", choice.background.as_str())
+        // Beide waarden samen, zodat er nooit een half bewaarde keuze staat.
+        let transaction = self.conn.unchecked_transaction().map_err(db_error)?;
+        set_preference(&transaction, "background", choice.background.as_str())?;
+        set_preference(&transaction, "photo_style", choice.photo_style.as_str())?;
+        transaction.commit().map_err(db_error)
     }
 
     /// Pad en interval van de achtergrondtaak, zoals de app hem het laatst aanmeldde
@@ -1286,7 +1291,7 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         assert_eq!(store.appearance().unwrap(), Appearance::default());
 
-        let choice = Appearance { background: BackgroundMode::Photo };
+        let choice = Appearance { background: BackgroundMode::Photo, photo_style: PhotoStyle::Clear };
         store.set_appearance(&choice).unwrap();
         assert_eq!(store.appearance().unwrap(), choice);
     }
@@ -1295,6 +1300,7 @@ mod tests {
     fn unknown_appearance_values_fall_back_to_default() {
         let store = Store::open_in_memory().unwrap();
         set_preference(&store.conn, "background", "glas").unwrap();
+        set_preference(&store.conn, "photo_style", "helder").unwrap();
         assert_eq!(store.appearance().unwrap(), Appearance::default());
     }
 

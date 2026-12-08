@@ -89,6 +89,8 @@ export type Place = "agenda" | "templates" | "links" | "settings";
 /** Keuze in Instellingen, zie hub-core/src/appearance.rs. */
 export interface Appearance {
   background: "plain" | "photo";
+  /** Zacht (sterke blur) of duidelijk (je herkent de foto). */
+  photo_style: "soft" | "clear";
 }
 
 /** Een deadline met de dag erbij, voor de lijst in de zijbalk. */

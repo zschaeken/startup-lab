@@ -38,11 +38,40 @@ impl BackgroundMode {
     }
 }
 
-/// Wat de gebruiker koos in Instellingen. Hoe sterk het glas is, ligt vast in de CSS:
-/// een schuifregelaar daarvoor maakte het alleen moeilijker (Zjef, 2026-12-08).
+/// Hoeveel je van de foto ziet. Twee vaste standen in plaats van een schuifregelaar:
+/// elke stand is apart nagekeken op leesbaarheid (Zjef, 2026-12-08).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PhotoStyle {
+    /// Sterke blur en een lichte laag: rustig, ook bij een drukke foto.
+    #[default]
+    Soft,
+    /// Minder blur en minder wit: je herkent wat er op de foto staat.
+    Clear,
+}
+
+impl PhotoStyle {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            PhotoStyle::Soft => "soft",
+            PhotoStyle::Clear => "clear",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "soft" => Some(PhotoStyle::Soft),
+            "clear" => Some(PhotoStyle::Clear),
+            _ => None,
+        }
+    }
+}
+
+/// Wat de gebruiker koos in Instellingen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Appearance {
     pub background: BackgroundMode,
+    pub photo_style: PhotoStyle,
 }
 
 /// De soorten foto die de WebView zeker kan tonen.
@@ -217,5 +246,9 @@ mod tests {
             assert_eq!(BackgroundMode::parse(mode.as_str()), Some(mode));
         }
         assert_eq!(BackgroundMode::parse("glas"), None);
+        for style in [PhotoStyle::Soft, PhotoStyle::Clear] {
+            assert_eq!(PhotoStyle::parse(style.as_str()), Some(style));
+        }
+        assert_eq!(PhotoStyle::parse("helder"), None);
     }
 }

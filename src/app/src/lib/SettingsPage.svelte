@@ -62,6 +62,10 @@
     await run(() => invoke("set_background_photo", bytes));
   }
 
+  function chooseStyle(photo_style: Appearance["photo_style"]) {
+    run(() => invoke("save_appearance", { appearance: { ...appearance, photo_style } }));
+  }
+
   function removePhoto() {
     run(() => invoke("remove_background_photo"));
   }
@@ -126,9 +130,28 @@
         </div>
       </div>
 
+      <div class="segmented" role="group" aria-label="Foto">
+        <button
+          class:selected={appearance.photo_style === "soft"}
+          aria-pressed={appearance.photo_style === "soft"}
+          onclick={() => chooseStyle("soft")}
+          disabled={busy}
+        >
+          Zacht
+        </button>
+        <button
+          class:selected={appearance.photo_style === "clear"}
+          aria-pressed={appearance.photo_style === "clear"}
+          onclick={() => chooseStyle("clear")}
+          disabled={busy}
+        >
+          Duidelijk
+        </button>
+      </div>
       <p class="hint">
-        De zijbalk en de inhoud worden acrylic: je ziet je foto er zacht en wazig door, zodat de tekst altijd leesbaar
-        blijft. De foto wordt naar de map van de app gekopieerd en gaat nergens anders heen.
+        De zijbalk en de inhoud worden acrylic. Zacht maakt je foto wazig en rustig. Bij Duidelijk herken je wat er
+        op je foto staat. Kies Zacht als de tekst moeilijk leesbaar is. De foto wordt naar de map van de app gekopieerd
+        en gaat nergens anders heen.
       </p>
     {:else}
       <p class="hint">Kies Eigen foto om een foto achter de agenda te zetten. JPG, PNG of WebP, tot 15 MB.</p>

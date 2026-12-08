@@ -159,7 +159,9 @@ fn set_background_photo(request: tauri::ipc::Request<'_>) -> Result<(), String> 
         return Err("geen foto ontvangen".to_string());
     };
     appearance::save_photo(&data_dir()?, bytes)?;
-    open_store()?.set_appearance(&Appearance { background: BackgroundMode::Photo })
+    let store = open_store()?;
+    let current = store.appearance()?;
+    store.set_appearance(&Appearance { background: BackgroundMode::Photo, ..current })
 }
 
 /// De foto als ruwe bytes. Leeg als er geen foto is.
@@ -173,7 +175,9 @@ fn load_background_photo() -> Result<tauri::ipc::Response, String> {
 #[tauri::command]
 fn remove_background_photo() -> Result<(), String> {
     appearance::remove_photo(&data_dir()?)?;
-    open_store()?.set_appearance(&Appearance { background: BackgroundMode::Plain })
+    let store = open_store()?;
+    let current = store.appearance()?;
+    store.set_appearance(&Appearance { background: BackgroundMode::Plain, ..current })
 }
 
 /// Staat "elk uur bijwerken" aan? Het systeem zelf (Taakplanner of launchd) weet het,

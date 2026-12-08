@@ -28,6 +28,7 @@
   --material-blur: none;
   --bg-content: none;
   --content-radius: 0;
+  --photo-scrim: 0.2;
   --sidebar-border: 1px solid var(--separator);
   --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
@@ -78,6 +79,21 @@
   /* Grijze tekst iets donkerder, want onder acrylic zit altijd wat kleur van de foto. */
   --label-2: #48484d;
   --label-3: #7a7a7f;
+}
+
+/* Stand "Duidelijk": je herkent de foto. Minder blur (14 in plaats van 40 px), minder wit en
+   geen aparte inhoudslaag. Kaarten worden juist iets witter, en grijze tekst donkerder,
+   omdat er meer foto achter zit. Nagekeken met een drukke foto (2026-12-08). */
+:root[data-background="photo"][data-photo-style="clear"] {
+  --photo-scrim: 0.1;
+  --bg-material: var(--acrylic-noise), rgb(249 249 251 / 0.42);
+  --material-blur: blur(14px) saturate(1.2);
+  --bg-content: none;
+  --content-radius: 0;
+  --bg-panel: rgb(255 255 255 / 0.82);
+  --bg-sidebar-selected: rgb(255 255 255 / 0.55);
+  --label-2: #333338;
+  --label-3: #5e5e63;
 }
 
 :root[data-background="photo"],

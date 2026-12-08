@@ -53,7 +53,7 @@
   let syncing = $state(false);
   let error = $state<string | null>(null);
   let now = $state(new Date());
-  let appearance = $state<Appearance>({ background: "plain" });
+  let appearance = $state<Appearance>({ background: "plain", photo_style: "soft" });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
 
@@ -62,6 +62,7 @@
 
   $effect(() => {
     document.documentElement.dataset.background = glass ? "photo" : "plain";
+    document.documentElement.dataset.photoStyle = appearance.photo_style;
   });
 
   const favorites = $derived(links.filter((link) => link.favorite));
@@ -463,7 +464,7 @@
     content: "";
     position: absolute;
     inset: 0;
-    background: rgb(255 255 255 / 0.2);
+    background: rgb(255 255 255 / var(--photo-scrim));
   }
 
   main {
