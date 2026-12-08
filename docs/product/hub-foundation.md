@@ -113,7 +113,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 3 | Sync Canvas and Outlook into SQLite | Done |
 | 4 | Week view, plain style, with real data and sync status. Also: file locations that work on Windows and macOS | Done |
 | 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design. Added 2026-12-08: a month view with a Week/Maand switch | In progress: Figma rounds 1 and 2 done, round 2 built in Svelte, tests pass, not yet checked in the app with real data |
-| 6 | Outlook details: course, room and teacher as separate fields | |
+| 6 | Outlook details: course, room and teacher as separate fields | Built 2026-12-08: a lesson (description with "Docent", "Ruimte(s)" or "Activiteitstype" lines) gets a title without course code and the rows Type, Locatie and Docent in the popover instead of the raw description. Other Outlook events stay as they are. Rules in `titles::lesson_details`, with tests |
 | 7 | Activity templates: logic and a plain form | Done 2026-12-08 (plus date picker, priority and cancelled lessons) |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | After step 7 |
 | 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | |

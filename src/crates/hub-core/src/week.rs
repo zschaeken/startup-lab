@@ -61,6 +61,9 @@ pub struct WeekItem {
     pub description: Option<String>,
     pub location: Option<String>,
     pub url: Option<String>,
+    /// Outlook-les: docent en soort les uit de beschrijving.
+    pub teacher: Option<String>,
+    pub activity: Option<String>,
     /// True voor een Canvas-opdracht of een event zonder duur: de UI toont dan een vlagje.
     pub is_deadline: bool,
     /// "08:30" in lokale tijd, leeg bij een hele dag.
@@ -241,6 +244,17 @@ fn item(event: &StoredEvent, chosen: &HashMap<String, String>) -> WeekItem {
         None => colors::course_key(&titles::outlook_course(&title)),
     };
     let color = colors::color_for(&course, chosen);
+
+    // Een Outlook-les met vaste regels: titel zonder vakcode, en de regels als aparte velden
+    // in plaats van de ruwe beschrijving. Een gewone afspraak blijft zoals hij is.
+    let details = match (&event.description, event.kind.as_str()) {
+        (Some(text), "outlook") => titles::lesson_details(text),
+        _ => titles::LessonDetails::default(),
+    };
+    let is_lesson = !details.is_empty();
+    let title = if is_lesson { titles::outlook_course(&title) } else { title };
+    let description = if is_lesson { None } else { event.description.clone() };
+    let location = event.location.clone().or(details.room);
     WeekItem {
         source: event.source.clone(),
         kind: event.kind.clone(),
@@ -248,9 +262,11 @@ fn item(event: &StoredEvent, chosen: &HashMap<String, String>) -> WeekItem {
         course_name,
         color,
         title,
-        description: event.description.clone(),
-        location: event.location.clone(),
+        description,
+        location,
         url: event.url.clone(),
+        teacher: details.teacher,
+        activity: details.activity,
         is_deadline: false,
         start_time: None,
         end_time: None,
@@ -616,6 +632,22 @@ mod tests {
         assert_eq!(item.activity_id, Some(7));
         assert!(!item.is_deadline);
         assert_eq!(item.start_time.as_deref(), Some("09:00"));
+    }
+
+    #[test]
+    fn outlook_lesson_gets_a_clean_title_and_separate_fields() {
+        let mut lesson = event("Z12345 Voorbeeldvak (V)", "2026-12-08T07:30:00Z", "2026-12-08T09:30:00Z");
+        lesson.description = Some("OLA Z12345 Voorbeeldvak
+Docent Test Persoon
+Activiteitstype Les / Class".into());
+        lesson.location = Some("A 101".to_string());
+        let view = week("2026-12-07", &[lesson]);
+        let item = &view.days[1].timed[0];
+        assert_eq!(item.title, "Voorbeeldvak");
+        assert_eq!(item.teacher.as_deref(), Some("Test Persoon"));
+        assert_eq!(item.activity.as_deref(), Some("Les"));
+        assert_eq!(item.description, None);
+        assert_eq!(item.course, "Voorbeeldvak", "zelfde kleursleutel als voorheen");
     }
 
     #[test]

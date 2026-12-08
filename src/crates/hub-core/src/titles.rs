@@ -62,6 +62,44 @@ pub fn outlook_course(raw: &str) -> String {
     name.to_string()
 }
 
+/// Vaste regels uit de beschrijving van een Outlook-les (MVP stap 6).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LessonDetails {
+    pub teacher: Option<String>,
+    pub room: Option<String>,
+    /// Soort les, bv. "Hoorcollege". Alleen het deel voor " / " (de Engelse vertaling laten we weg).
+    pub activity: Option<String>,
+}
+
+impl LessonDetails {
+    pub fn is_empty(&self) -> bool {
+        self.teacher.is_none() && self.room.is_none() && self.activity.is_none()
+    }
+}
+
+/// Leest regels als "Docent Naam", "Ruimte(s) Lokaal" en "Activiteitstype Hoorcollege / Lecture".
+/// Een beschrijving zonder die regels geeft een lege `LessonDetails`: dan is het geen les.
+pub fn lesson_details(description: &str) -> LessonDetails {
+    let mut details = LessonDetails::default();
+    for line in description.lines().map(str::trim) {
+        if let Some(teacher) = field(line, "Docent") {
+            details.teacher = Some(teacher.to_string());
+        } else if let Some(room) = field(line, "Ruimte(s)") {
+            details.room = Some(room.to_string());
+        } else if let Some(activity) = field(line, "Activiteitstype") {
+            let dutch = activity.split(" / ").next().unwrap_or(activity).trim();
+            details.activity = Some(dutch.to_string());
+        }
+    }
+    details
+}
+
+/// De tekst na "Label " op een regel, of `None` als de regel niet zo begint of leeg is.
+fn field<'a>(line: &'a str, label: &str) -> Option<&'a str> {
+    let rest = line.strip_prefix(label)?.strip_prefix(' ')?.trim();
+    (!rest.is_empty()).then_some(rest)
+}
+
 /// "1ABC - Voorbeeldvak (Z11111, Z22222 | 2026)" wordt "Voorbeeldvak".
 fn clean_course(inside: &str) -> String {
     let mut name = inside.trim();
@@ -137,6 +175,22 @@ mod tests {
         assert_eq!(split("Gewone deadline"), ("Gewone deadline".to_string(), None));
         assert_eq!(split("[Assignment]"), ("[Assignment]".to_string(), None));
         assert_eq!(split("[Testvak]"), ("[Testvak]".to_string(), None));
+    }
+
+    #[test]
+    fn lesson_details_are_read_from_fixed_lines() {
+        let description = "OLA Z12345 Voorbeeldvak
+Docent Test Persoon
+            Ruimte(s) A 101 - Testlokaal
+Activiteitstype Hoorcollege / Lecture
+
+Gesynchroniseerd op : 2026/09/18";
+        let details = lesson_details(description);
+        assert_eq!(details.teacher.as_deref(), Some("Test Persoon"));
+        assert_eq!(details.room.as_deref(), Some("A 101 - Testlokaal"));
+        assert_eq!(details.activity.as_deref(), Some("Hoorcollege"));
+        assert!(lesson_details("Gewone afspraak
+Docenten vergadering").is_empty());
     }
 
     #[test]

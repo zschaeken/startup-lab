@@ -15,6 +15,9 @@ export type WeekItem = {
   description: string | null;
   location: string | null;
   url: string | null;
+  /** Outlook-les: docent en soort les. */
+  teacher: string | null;
+  activity: string | null;
   is_deadline: boolean;
   start_time: string | null;
   end_time: string | null;

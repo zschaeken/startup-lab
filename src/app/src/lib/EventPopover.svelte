@@ -116,8 +116,14 @@
     </div>
   {/if}
 
+  {#if item.activity}
+    <div class="row"><span class="label">Type</span><span class="value">{item.activity}</span></div>
+  {/if}
   {#if item.location}
     <div class="row"><span class="label">Locatie</span><span class="value">{item.location}</span></div>
+  {/if}
+  {#if item.teacher}
+    <div class="row"><span class="label">Docent</span><span class="value">{item.teacher}</span></div>
   {/if}
   {#if description}
     <div class="description">{description}</div>

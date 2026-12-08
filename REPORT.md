@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: MVP step 6, Outlook lesson details
+- What: `titles::lesson_details` reads the fixed lines of an Outlook lesson (teacher, room, activity type; only the Dutch part before " / "). A lesson then shows its title without course code ("Voorbeeldvak" instead of "Z12345 Voorbeeldvak (V)"), and the popover shows Type, Locatie and Docent rows instead of the raw description. Outlook events without those lines stay unchanged. The colour key does not change, so chosen colours stay.
+- Why: Zjef picked step 6. The course codes made every lesson title long and the raw description was hard to read.
+- Checked: `npm run check` (0 errors, 0 warnings), `cargo test -p hub-core` (114 passed) and `cargo clippy --workspace --all-targets` (no warnings). Not yet looked at in the running app (the dev app was closed).
+- Files: src/crates/hub-core/src/{titles,week}.rs, src/app/src/lib/EventPopover.svelte, src/app/src/lib/types.ts, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+
 ## 2026-12-08: Mark a lesson as cancelled
 - What: "Gaat niet door" in the popover of every event that is not a deadline. The event turns striped, faded and struck through in the week and month view. Stored in a new table `cancellations` (schema version 5), new Tauri command `set_cancelled`. A cancelled event is left out of the overlap check. Deleting an activity also removes its marks.
 - Why: Zjef: a lesson can be cancelled while Outlook still shows it.
