@@ -31,7 +31,11 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - MVP step 5 in progress (2026-12-08): iOS-style week and month view (with a Week/Maand switch) in Figma file "Student Hub" (key `izLbwbkL4EJbkCFc31nvZR`, page "Week view"), with variables (Light/Dark), text styles and components. Editing works despite the "View" seat. Use Inter in Figma: SF Pro is listed but missing when rendered (and Apple-only by licence). Figma gets made-up demo data only.
 - Figma round 2 (2026-12-08, page "Round 2"): week view v2 with time grid, deadline strip and sidebar, popover with a course colour picker (8 colours, chosen by the user), links dashboard. Details and open points in `docs/product/hub-foundation.md`.
 - Round 2 built in Svelte (2026-12-08): sidebar, week time grid, month view, popover with colour picker, links dashboard. Colours and links are stored in the local database (schema version 2). Tests (76) and clippy pass; the app itself is not checked with real data yet.
-- Next step: Zjef opens the app and checks it with his real calendar. Then MVP step 6 (Outlook details).
+- First app check by Zjef done (2026-12-08): deadlines moved to the sidebar, weekend only when planned, popover with course label, Canvas titles split by `hub-core/src/titles.rs`, window 720 px high so it fits above the taskbar.
+- Computer use can see the running dev app when you request access to "hub-app.exe" (the name "Student Hub" is not found).
+- The app is light by default, also when Windows is dark (Zjef's choice). Dark mode only comes back as a setting.
+- Sidebar simplified (2026-12-08): one status line at the bottom instead of a source list, deadlines grouped per day and following the agenda week, flags in the week view day headers.
+- Next step: Zjef reviews the new version, then MVP step 6 (Outlook details) or step 7 (own activities via templates), Zjef picks. Then MVP step 6 (Outlook details).
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.

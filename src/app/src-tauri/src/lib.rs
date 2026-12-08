@@ -7,7 +7,7 @@ use serde::Serialize;
 
 use hub_core::links::Link;
 use hub_core::settings;
-use hub_core::status::{self, StatusView};
+use hub_core::status::{self, StatusSummary, StatusView};
 use hub_core::store::Store;
 use hub_core::sync;
 use hub_core::week::{self, MonthView, WeekView};
@@ -20,6 +20,8 @@ struct Overview {
     /// Uitleg als er nog niets te syncen valt of het bestand een fout heeft.
     problem: Option<String>,
     feeds: Vec<StatusView>,
+    /// Een regel voor alle feeds samen, voor onderaan de zijbalk.
+    summary: Option<StatusSummary>,
     /// True als de app bij het openen meteen moet syncen.
     needs_sync: bool,
 }
@@ -89,7 +91,13 @@ fn load_overview() -> Result<Overview, String> {
         Ok(settings) => settings,
         // Een fout in het bestand tonen we in de app in plaats van te crashen.
         Err(err) => {
-            return Ok(Overview { settings_path, problem: Some(err.to_string()), feeds: Vec::new(), needs_sync: false });
+            return Ok(Overview {
+                settings_path,
+                problem: Some(err.to_string()),
+                feeds: Vec::new(),
+                summary: None,
+                needs_sync: false,
+            });
         }
     };
 
@@ -107,7 +115,8 @@ fn load_overview() -> Result<Overview, String> {
         .is_empty()
         .then(|| "Nog geen feed-links ingevuld. Open het instellingenbestand en plak je links.".to_string());
     let needs_sync = status::needs_sync(statuses.iter().map(Option::as_ref), now);
-    Ok(Overview { settings_path, problem, feeds, needs_sync })
+    let summary = status::summarize(&feeds);
+    Ok(Overview { settings_path, problem, feeds, summary, needs_sync })
 }
 
 /// Haalt alle feeds nu op. Duurt een paar seconden, dus niet op de hoofdthread:

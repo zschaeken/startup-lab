@@ -1,26 +1,61 @@
 <script lang="ts">
   import Icon, { type IconName } from "./Icon.svelte";
-  import type { Link, Place, StatusView } from "./types.ts";
+  import { dayLabel } from "./format.ts";
+  import type { DatedItem, Link, Place, StatusSummary, StatusView, WeekItem } from "./types.ts";
 
   let {
     place,
     feeds,
+    summary,
+    syncing,
     favorites,
+    deadlines,
+    deadlineLabel,
+    today,
     onplace,
     onopen,
+    onsync,
+    ondeadlineweek,
+    onselect,
   }: {
     place: Place;
     feeds: StatusView[];
+    summary: StatusSummary | null;
+    syncing: boolean;
     favorites: Link[];
+    deadlines: DatedItem[];
+    /** "Deze week", "Volgende week" of "Week 52". */
+    deadlineLabel: string;
+    /** Vandaag als "2026-12-08": deadlines van eerdere dagen worden grijs. */
+    today: string;
     onplace: (place: Place) => void;
     onopen: (link: Link) => void;
+    onsync: () => void;
+    ondeadlineweek: (step: number) => void;
+    onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
   } = $props();
 
-  // Alleen schermen die al bestaan. Vandaag, Deadlines en Templates komen later.
+  // Alleen schermen die al bestaan. Vandaag, Templates en Instellingen komen later.
   const places: { id: Place; label: string; icon: IconName }[] = [
     { id: "agenda", label: "Agenda", icon: "calendar" },
     { id: "links", label: "Links", icon: "globe" },
   ];
+
+  // Deadlines per dag, in de volgorde van de week.
+  const groups = $derived.by(() => {
+    const result: { date: string; items: WeekItem[] }[] = [];
+    for (const { date, item } of deadlines) {
+      const last = result.at(-1);
+      if (last?.date === date) last.items.push(item);
+      else result.push({ date, items: [item] });
+    }
+    return result;
+  });
+
+  // De details per bron staan in de tooltip: de zijbalk zelf blijft rustig.
+  const statusTitle = $derived(
+    feeds.map((feed) => `${feed.name}: ${feed.label}`).join("\n") + "\n\nKlik om nu te syncen",
+  );
 </script>
 
 <nav class="sidebar" aria-label="Navigatie">
@@ -38,17 +73,36 @@
     </button>
   {/each}
 
-  {#if feeds.length > 0}
-    <h2>Bronnen</h2>
-    {#each feeds as feed (feed.name)}
-      <!-- De volledige uitleg staat in de tooltip, de zijbalk is te smal. -->
-      <div class="source" title="{feed.name}: {feed.label}">
-        <span class="dot {feed.state}"></span>
-        <span class="label">{feed.name}</span>
-        <span class="short" class:failed={feed.state === "failed"}>{feed.short}</span>
+  <div class="section-head">
+    <h2>Deadlines</h2>
+    <div class="week-nav">
+      <button aria-label="Vorige week" onclick={() => ondeadlineweek(-1)}><Icon name="chevronLeft" size={12} /></button>
+      <span>{deadlineLabel}</span>
+      <button aria-label="Volgende week" onclick={() => ondeadlineweek(1)}><Icon name="chevronRight" size={12} /></button>
+    </div>
+  </div>
+
+  <div class="deadlines">
+    {#each groups as group (group.date)}
+      <div class="day" class:past={group.date < today}>
+        <h3 class:today={group.date === today}>{dayLabel(group.date, today)}</h3>
+        {#each group.items as item, index (index)}
+          <button class="deadline" data-color={item.color} onclick={(event) => onselect(item, group.date, event.currentTarget)}>
+            <span class="bar"></span>
+            <span class="text">
+              <span class="title">{item.title}</span>
+              <span class="meta">
+                <span class="course">{item.course_name ?? item.source}</span>
+                {#if item.start_time}<span class="time">· {item.start_time}</span>{/if}
+              </span>
+            </span>
+          </button>
+        {/each}
       </div>
+    {:else}
+      <p class="none">Geen deadlines</p>
     {/each}
-  {/if}
+  </div>
 
   {#if favorites.length > 0}
     <h2>Favorieten</h2>
@@ -59,6 +113,13 @@
       </button>
     {/each}
   {/if}
+
+  {#if summary}
+    <button class="status {summary.state}" title={statusTitle} onclick={onsync} disabled={syncing}>
+      <span class="dot"></span>
+      <span class="status-text">{syncing ? "Bezig met syncen..." : summary.text}</span>
+    </button>
+  {/if}
 </nav>
 
 <style>
@@ -66,11 +127,10 @@
     display: flex;
     flex-direction: column;
     gap: 2px;
-    width: 224px;
+    width: 240px;
     flex-shrink: 0;
     box-sizing: border-box;
-    padding: 20px 12px 16px;
-    overflow-y: auto;
+    padding: 20px 12px 12px;
     background: var(--bg-sidebar);
     border-right: 1px solid var(--separator);
   }
@@ -83,7 +143,7 @@
 
   h2 {
     margin: 0;
-    padding: 14px 10px 4px;
+    padding: 16px 10px 6px;
     font-size: 11px;
     font-weight: 600;
     text-transform: uppercase;
@@ -91,23 +151,21 @@
     color: var(--label-2);
   }
 
-  .item,
-  .source {
+  .item {
     display: flex;
     align-items: center;
     gap: 10px;
     min-height: 32px;
     padding: 0 10px;
-    border-radius: 8px;
-  }
-
-  .item {
     border: none;
+    border-radius: 8px;
     background: none;
     text-align: left;
   }
 
-  .item:hover {
+  .item:hover,
+  .deadline:hover,
+  .status:hover:not(:disabled) {
     background: color-mix(in srgb, var(--bg-sidebar-selected) 60%, transparent);
   }
 
@@ -129,33 +187,126 @@
     white-space: nowrap;
   }
 
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
-    background: var(--status-never);
+  .section-head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    padding-right: 4px;
   }
 
-  .dot.ok {
-    background: var(--status-ok);
-  }
-
-  .dot.old {
-    background: var(--status-old);
-  }
-
-  .dot.failed {
-    background: var(--status-failed);
-  }
-
-  .short {
-    font-size: 12px;
+  .week-nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding-bottom: 3px;
+    font-size: 11px;
+    white-space: nowrap;
     color: var(--label-2);
   }
 
-  .short.failed {
+  .week-nav button {
+    display: flex;
+    padding: 3px;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--accent);
+  }
+
+  .week-nav button:hover {
+    background: var(--bg-sidebar-selected);
+  }
+
+  /* De deadlines krijgen alle vrije hoogte en scrollen zelf als er veel zijn. */
+  .deadlines {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .day {
+    padding-bottom: 6px;
+  }
+
+  /* Dagen die al voorbij zijn: nog zichtbaar, maar rustiger. */
+  .day.past {
+    opacity: 0.5;
+  }
+
+  h3 {
+    margin: 0;
+    padding: 6px 10px 2px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--label-2);
+  }
+
+  h3.today {
     color: var(--status-failed);
+  }
+
+  .deadline {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    padding: 5px 10px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    text-align: left;
+  }
+
+  /* Gekleurde streep zoals in het rooster: zelfde kleur = zelfde vak. */
+  .bar {
+    width: 3px;
+    flex-shrink: 0;
+    border-radius: 2px;
+    background: var(--solid);
+  }
+
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  /* Twee regels titel is genoeg om een opdracht te herkennen; de rest staat in de popover. */
+  .title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    line-height: 1.3;
+  }
+
+  .meta {
+    display: flex;
+    gap: 4px;
+    min-width: 0;
+    font-size: 11px;
+  }
+
+  .course {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .time {
+    flex-shrink: 0;
+    color: var(--label-2);
+  }
+
+  .none {
+    margin: 0;
+    padding: 4px 10px;
+    font-size: 12px;
+    color: var(--label-2);
   }
 
   .tile {
@@ -169,5 +320,55 @@
     color: #fff;
     font-size: 11px;
     font-weight: 600;
+  }
+
+  /* Statusregel onderaan: grijs als alles goed is, in kleur als er iets mis is. */
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding: 8px 10px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    font-size: 12px;
+    text-align: left;
+    color: var(--label-2);
+  }
+
+  .status:disabled {
+    cursor: default;
+  }
+
+  .status-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--status-ok);
+  }
+
+  .status.never .dot {
+    background: var(--status-never);
+  }
+
+  .status.old .dot {
+    background: var(--status-old);
+  }
+
+  .status.failed {
+    color: var(--status-failed);
+    font-weight: 600;
+  }
+
+  .status.failed .dot {
+    background: var(--status-failed);
   }
 </style>

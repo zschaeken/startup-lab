@@ -34,6 +34,46 @@ pub struct StatusView {
     pub short: String,
 }
 
+/// Een regel voor alle bronnen samen, onderaan de zijbalk.
+///
+/// Alles in orde: rustig "Bijgewerkt 5 min geleden". Gaat er iets mis, dan noemt hij
+/// de bron met het ergste probleem. Zo is de status alleen opvallend als het nodig is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StatusSummary {
+    pub state: SyncState,
+    pub text: String,
+}
+
+pub fn summarize(views: &[StatusView]) -> Option<StatusSummary> {
+    // Bij gelijke ernst houdt max_by_key de laatste; de volgorde maakt dan niet uit.
+    let worst = views.iter().max_by_key(|view| severity(view.state))?;
+    let text = match worst.state {
+        SyncState::Ok => capitalize(&worst.label),
+        SyncState::Old => format!("{}: verouderd", worst.name),
+        SyncState::Failed => format!("{}: sync mislukt", worst.name),
+        SyncState::Never => "Nog niet gesynct".to_string(),
+    };
+    Some(StatusSummary { state: worst.state, text })
+}
+
+/// Hoe erg een toestand is: een mislukte sync weegt het zwaarst.
+fn severity(state: SyncState) -> u8 {
+    match state {
+        SyncState::Ok => 0,
+        SyncState::Never => 1,
+        SyncState::Old => 2,
+        SyncState::Failed => 3,
+    }
+}
+
+fn capitalize(text: &str) -> String {
+    let mut chars = text.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}
+
 /// Zet de status uit de database om naar een tekst zoals "bijgewerkt 5 min geleden".
 pub fn describe(name: &str, status: Option<&SourceStatus>, now: DateTime<Utc>) -> StatusView {
     let last_success = status.and_then(|status| parse_utc(status.last_success.as_deref()?));
@@ -142,6 +182,31 @@ mod tests {
         assert_eq!(relative_age(now() - Duration::minutes(60), now()), "1 uur geleden");
         assert_eq!(relative_age(now() - Duration::hours(25), now()), "1 dag geleden");
         assert_eq!(relative_age(now() - Duration::days(3), now()), "3 dagen geleden");
+    }
+
+    fn view(name: &str, state: SyncState, label: &str) -> StatusView {
+        StatusView { name: name.to_string(), state, label: label.to_string(), short: String::new() }
+    }
+
+    #[test]
+    fn summary_is_calm_when_everything_is_fine() {
+        let views = [view("Canvas", SyncState::Ok, "bijgewerkt 5 min geleden"), view("Outlook", SyncState::Ok, "bijgewerkt 5 min geleden")];
+        let summary = summarize(&views).unwrap();
+        assert_eq!(summary.state, SyncState::Ok);
+        assert_eq!(summary.text, "Bijgewerkt 5 min geleden");
+    }
+
+    #[test]
+    fn summary_names_the_worst_source() {
+        let views = [
+            view("Canvas", SyncState::Old, "verouderd"),
+            view("Outlook", SyncState::Failed, "sync mislukt: geen internet"),
+            view("Werk", SyncState::Ok, "bijgewerkt net nu"),
+        ];
+        let summary = summarize(&views).unwrap();
+        assert_eq!(summary.state, SyncState::Failed);
+        assert_eq!(summary.text, "Outlook: sync mislukt");
+        assert!(summarize(&[]).is_none(), "zonder feeds geen statusregel");
     }
 
     #[test]

@@ -6,7 +6,10 @@ export type ColorName = "blue" | "green" | "indigo" | "purple" | "pink" | "orang
 export type WeekItem = {
   source: string;
   kind: string;
+  /** Sleutel voor de kleur: het vak als hub-core het herkent, anders de titel. */
   course: string;
+  /** Naam van het vak om te tonen (Canvas). */
+  course_name: string | null;
   color: ColorName;
   title: string;
   description: string | null;
@@ -25,8 +28,16 @@ export type DayView = { date: string; is_today: boolean; top: WeekItem[]; timed:
 export type WeekView = { start: string; week_number: number; first_hour: number; last_hour: number; days: DayView[] };
 export type MonthView = { month: string; weeks: WeekView[] };
 
-export type StatusView = { name: string; state: "ok" | "old" | "failed" | "never"; label: string; short: string };
-export type Overview = { settings_path: string; problem: string | null; feeds: StatusView[]; needs_sync: boolean };
+export type SyncState = "ok" | "old" | "failed" | "never";
+export type StatusView = { name: string; state: SyncState; label: string; short: string };
+export type StatusSummary = { state: SyncState; text: string };
+export type Overview = {
+  settings_path: string;
+  problem: string | null;
+  feeds: StatusView[];
+  summary: StatusSummary | null;
+  needs_sync: boolean;
+};
 
 export type Link = {
   id: number;
@@ -39,6 +50,9 @@ export type Link = {
 };
 
 export type Place = "agenda" | "links";
+
+/** Een deadline met de dag erbij, voor de lijst in de zijbalk. */
+export type DatedItem = { date: string; item: WeekItem };
 export type CalendarView = "week" | "month";
 
 /** Wat de popover nodig heeft: het item, de dag en waar het blok op het scherm staat. */

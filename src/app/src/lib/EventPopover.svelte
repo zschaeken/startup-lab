@@ -14,7 +14,7 @@
     oncolor: (course: string, color: ColorName | null) => void;
   } = $props();
 
-  const WIDTH = 300;
+  const WIDTH = 320;
   const MARGIN = 12;
 
   let height = $state(0);
@@ -36,8 +36,11 @@
       return `${item.start_time} - ${item.end_time} · ${durationText(item.start_minute, item.end_minute)}`;
     }
     if (item.start_time) return `om ${item.start_time}`;
-    return "hele dag";
+    return item.is_deadline ? "einde van de dag" : "hele dag";
   });
+
+  // Canvas begint de beschrijving met de kop "Assignment content": die zegt niets extra.
+  const description = $derived(item.description?.replace(/^\s*Assignment content\s*/i, "").trim() || null);
 
   function onkeydown(event: KeyboardEvent) {
     if (event.key === "Escape") onclose();
@@ -60,25 +63,25 @@
   <div class="head">
     <span class="bar"></span>
     <div class="titles">
+      {#if item.course_name}<p class="course">{item.course_name}</p>{/if}
       <h2>{item.title}</h2>
-      <p class="subtitle">
-        {#if item.is_deadline}<Icon name="flag" size={11} /> Deadline ·{/if}
-        {item.source}
-      </p>
     </div>
     <button class="close" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
   </div>
 
   <div class="when">
+    <span class="when-label">
+      {#if item.is_deadline}<Icon name="flag" size={11} /> Inleveren{:else}Wanneer{/if}
+    </span>
     <strong>{longDay(parseDate(selection.date))}</strong>
-    <span>{when}</span>
+    <span class="when-time">{when}</span>
   </div>
 
   {#if item.location}
     <div class="row"><span class="label">Locatie</span><span class="value">{item.location}</span></div>
   {/if}
-  {#if item.description}
-    <div class="description">{item.description}</div>
+  {#if description}
+    <div class="description">{description}</div>
   {/if}
   {#if item.url}
     <button class="open" onclick={() => openUrl(item.url!)}>
@@ -103,10 +106,12 @@
       {/each}
     </div>
     <p class="hint">
-      Geldt voor alles met de titel "{item.course}".
+      Voor alle lessen en deadlines van {item.course}.
       <button class="link" onclick={() => oncolor(item.course, null)}>Standaardkleur</button>
     </p>
   </div>
+
+  <p class="source">Bron: {item.source}</p>
 </div>
 
 <style>
@@ -156,13 +161,12 @@
     overflow-wrap: anywhere;
   }
 
-  .subtitle {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin: 2px 0 0;
+  /* Het vak in de kleur van het vak: zo zie je meteen waar de opdracht bij hoort. */
+  .course {
+    margin: 0 0 2px;
     font-size: 12px;
-    color: var(--label-2);
+    font-weight: 600;
+    color: var(--text);
   }
 
   .close {
@@ -185,8 +189,19 @@
     gap: 2px;
   }
 
-  .when span {
-    color: var(--accent);
+  .when-label {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--label-2);
+  }
+
+  .when-time {
+    color: var(--label-2);
     font-size: 12px;
   }
 
@@ -208,16 +223,17 @@
     overflow-wrap: anywhere;
   }
 
-  /* Outlook-beschrijvingen kunnen lang zijn: maximaal een stuk tonen en dan scrollen. */
+  /* Lange beschrijvingen: een flink stuk tonen en dan scrollen. */
   .description {
-    max-height: 120px;
+    max-height: 200px;
     overflow-y: auto;
     padding-top: 10px;
     border-top: 1px solid var(--separator);
     white-space: pre-line;
     overflow-wrap: anywhere;
-    font-size: 12px;
-    color: var(--label-2);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--label);
   }
 
   .open {
@@ -268,6 +284,12 @@
     font-size: 12px;
     color: var(--label-2);
     overflow-wrap: anywhere;
+  }
+
+  .source {
+    margin: 0;
+    font-size: 11px;
+    color: var(--label-2);
   }
 
   .link {

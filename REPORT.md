@@ -13,6 +13,26 @@ Format:
 
 ---
 
+## 2026-12-08: Calmer sidebar, deadlines follow the agenda
+- What: The source list in the sidebar became one status line at the bottom (summary rule `status::summarize`, with tests). Deadlines in the sidebar are grouped per day with the course in colour, and follow the week the agenda shows. Small deadline flags in the day headers of the week view. Week and month view stay on the same point in time when switching. The time grid fills the window height.
+- Why: Zjef asked if the sources had to be that visible, since the deadlines need the room. A Canvas deadline on Sunday 27/12 showed nowhere: the weekend was hidden and the sidebar was still on this week while the agenda showed week 52.
+- Answered: adding your own activity is not possible yet. That is MVP step 7 (activity templates).
+- Checked: `npm run check` (0 errors) and the running app (week 52 shows the Sunday deadline in the sidebar, month view opens on the same month, status line). `cargo test -p hub-core` (84 passed) and `cargo clippy --workspace --all-targets` (no warnings).
+- Files: src/crates/hub-core/src/status.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/{Sidebar,WeekGrid}.svelte, src/app/src/lib/{format,types}.ts, src/app/src/routes/+page.svelte, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+
+## 2026-12-08: Light theme by default
+- What: The app is always light now, also when Windows is in dark mode. The window title bar is light too (`"theme": "Light"` in tauri.conf.json). The dark colours stay in `theme.css` behind `<html data-theme="dark">`, ready for a light/dark setting later (backlog idea 8).
+- Why: Zjef wants a white app. It followed the Windows setting, which is dark on his laptop.
+- Checked: `npm run check` (0 errors) and the running app after the automatic restart.
+- Files: src/app/src/lib/theme.css, src/app/src-tauri/tauri.conf.json, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+
+## 2026-12-08: Feedback on the first app check
+- What: Deadlines moved from above the grid to the sidebar (per week, with arrows). The weekend only shows when something is planned in it. The popover shows the course as a coloured label above a clean title. Canvas titles are split into title and course in `hub-core/src/titles.rs`; the course is now also the colour key, also for Outlook lessons (course code dropped). Window height 720 instead of 800, centred.
+- Why: Zjef checked the app with his real calendar: the bottom of the window fell behind the taskbar, deadlines above the agenda and the narrow weekend columns looked messy, and long Canvas titles made the popover hard to read.
+- Checked: `npm run check` (0 errors). The running `npm run tauri dev` rebuilt the app with the new Rust code, and Claude checked the sidebar deadlines, the week arrows and the popover in the real window. Title tests pass (see the next entry for the full run).
+- Files: src/crates/hub-core/src/{titles,week,lib}.rs, src/app/src/lib/{Sidebar,WeekGrid,EventPopover}.svelte, src/app/src/lib/types.ts, src/app/src/routes/+page.svelte, src/app/src-tauri/tauri.conf.json, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: Zjef looks at the new version; then MVP step 6 (Outlook details, such as cleaner lesson titles).
+
 ## 2026-12-08: Round 2 built in Svelte
 - What: Built the Figma round 2 design in the app. Sidebar, week view with a time grid and deadline strip, month view, popover with a colour picker, links dashboard. hub-core got colours (`colors.rs`), links (`links.rs`), lanes for overlapping events and a month view (`week.rs`), a short status text (`status.rs`) and database schema version 2 with tables for colours and links. New Tauri commands: `load_month`, `set_course_color`, `load_links`, `add_link`, `delete_link`, `set_link_favorite`.
 - Why: Zjef approved round 2 and asked to start the Svelte build.

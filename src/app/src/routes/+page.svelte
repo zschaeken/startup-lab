@@ -9,10 +9,11 @@
   import MonthGrid from "#lib/MonthGrid.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
-  import { monthYear, parseDate, rangeTitle, weeksBetween } from "#lib/format.ts";
+  import { monthYear, monthsBetween, parseDate, rangeTitle, weeksBetween } from "#lib/format.ts";
   import type {
     CalendarView,
     ColorName,
+    DatedItem,
     Link,
     MonthView,
     Overview,
@@ -33,12 +34,33 @@
   let month = $state<MonthView | null>(null);
   let overview = $state<Overview | null>(null);
   let links = $state<Link[]>([]);
+  // De deadlines in de zijbalk volgen de week van de agenda. Met hun eigen pijltjes
+  // kan je vooruit kijken zonder de agenda te verzetten.
+  let deadlineOffset = $state(0);
+  let deadlineWeek = $state<WeekView | null>(null);
   let selection = $state<Selection | null>(null);
   let syncing = $state(false);
   let error = $state<string | null>(null);
   let now = $state(new Date());
 
   const favorites = $derived(links.filter((link) => link.favorite));
+
+  const deadlines = $derived<DatedItem[]>(
+    deadlineWeek?.days.flatMap((day) =>
+      day.top.filter((item) => item.is_deadline).map((item) => ({ date: day.date, item })),
+    ) ?? [],
+  );
+
+  const deadlineLabel = $derived.by(() => {
+    if (deadlineOffset === 0) return "Deze week";
+    if (deadlineOffset === 1) return "Volgende week";
+    if (deadlineOffset === -1) return "Vorige week";
+    return deadlineWeek ? `Week ${deadlineWeek.week_number}` : "";
+  });
+
+  const todayText = $derived(
+    `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`,
+  );
 
   const title = $derived.by(() => {
     if (view === "month") return month ? monthYear(parseDate(month.month)) : "";
@@ -73,6 +95,15 @@
     }
   }
 
+  async function loadDeadlines() {
+    deadlineWeek = (await call<WeekView>("load_week", { offsetWeeks: deadlineOffset })) ?? deadlineWeek;
+  }
+
+  function moveDeadlines(step: number) {
+    deadlineOffset += step;
+    loadDeadlines();
+  }
+
   async function loadOverview() {
     overview = (await call<Overview>("load_overview")) ?? overview;
   }
@@ -87,7 +118,7 @@
     syncing = true;
     await call("sync_now");
     syncing = false;
-    await Promise.all([loadOverview(), loadCalendar()]);
+    await Promise.all([loadOverview(), loadCalendar(), loadDeadlines()]);
   }
 
   // Bij openen en elke minuut: status vernieuwen en syncen als de data te oud is.
@@ -97,32 +128,52 @@
     if (overview?.needs_sync) await syncNow();
   }
 
+  // Zet de agenda op een week en laat de deadlines in de zijbalk meegaan.
+  function showWeek(offset: number) {
+    weekOffset = offset;
+    deadlineOffset = offset;
+    loadCalendar();
+    loadDeadlines();
+  }
+
   function move(step: number) {
     selection = null;
-    if (view === "week") weekOffset += step;
-    else monthOffset += step;
-    loadCalendar();
+    if (view === "week") {
+      showWeek(weekOffset + step);
+    } else {
+      monthOffset += step;
+      loadCalendar();
+    }
   }
 
   function goToToday() {
     selection = null;
-    weekOffset = 0;
     monthOffset = 0;
-    loadCalendar();
+    showWeek(0);
   }
 
+  // Wisselen tussen week en maand blijft op dezelfde plek in de tijd:
+  // de maand van de week die open stond, of de eerste week van de maand.
   function setView(next: CalendarView) {
     if (view === next) return;
     selection = null;
+    if (next === "month" && week) {
+      const thursday = parseDate(week.start);
+      thursday.setDate(thursday.getDate() + 3);
+      monthOffset = monthsBetween(new Date(), thursday);
+    }
     view = next;
-    loadCalendar();
+    if (next === "week" && month) {
+      showWeek(monthOffset === 0 ? 0 : weeksBetween(new Date(), parseDate(month.month)));
+    } else {
+      loadCalendar();
+    }
   }
 
   // Klik op een dag in de maand: toon de week van die dag.
   function openDay(date: string) {
-    weekOffset = weeksBetween(new Date(), parseDate(date));
     view = "week";
-    loadCalendar();
+    showWeek(weeksBetween(new Date(), parseDate(date)));
   }
 
   function select(item: WeekItem, date: string, element: HTMLElement) {
@@ -131,12 +182,11 @@
 
   async function setColor(course: string, color: ColorName | null) {
     await call("set_course_color", { course, color });
-    await loadCalendar();
+    await Promise.all([loadCalendar(), loadDeadlines()]);
     // De popover blijft open en toont meteen de nieuwe kleur.
-    if (selection && week) {
-      const updated = week.days.flatMap((day) => [...day.top, ...day.timed]).find((item) => item.course === course);
-      if (updated) selection = { ...selection, item: { ...selection.item, color: updated.color } };
-    }
+    const loaded = [week, deadlineWeek].flatMap((view) => view?.days ?? []);
+    const updated = loaded.flatMap((day) => [...day.top, ...day.timed]).find((item) => item.course === course);
+    if (selection && updated) selection = { ...selection, item: { ...selection.item, color: updated.color } };
   }
 
   function openLink(link: Link) {
@@ -157,6 +207,7 @@
 
   onMount(() => {
     loadCalendar();
+    loadDeadlines();
     loadLinks();
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);
@@ -170,12 +221,20 @@
   <Sidebar
     {place}
     feeds={overview?.feeds ?? []}
+    summary={overview?.summary ?? null}
+    {syncing}
     {favorites}
+    {deadlines}
+    {deadlineLabel}
+    today={todayText}
     onplace={(next) => {
       selection = null;
       place = next;
     }}
     onopen={openLink}
+    onsync={syncNow}
+    ondeadlineweek={moveDeadlines}
+    onselect={select}
   />
 
   <main>

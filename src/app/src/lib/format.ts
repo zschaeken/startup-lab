@@ -18,6 +18,7 @@ export const COLOR_NAMES: Record<ColorName, string> = {
 };
 
 const monthFormat = new Intl.DateTimeFormat("nl-BE", { month: "long" });
+const shortMonthFormat = new Intl.DateTimeFormat("nl-BE", { month: "short" });
 const longDayFormat = new Intl.DateTimeFormat("nl-BE", { weekday: "long", day: "numeric", month: "long" });
 
 // "2026-12-07" met new Date() lezen geeft UTC-middernacht, wat in sommige
@@ -41,6 +42,23 @@ export function mondayOf(date: Date): Date {
 /** Aantal weken tussen twee maandagen. Afronden, want bij zomertijd is een week geen exact aantal ms. */
 export function weeksBetween(from: Date, to: Date): number {
   return Math.round((mondayOf(to).getTime() - mondayOf(from).getTime()) / (7 * 24 * 60 * 60 * 1000));
+}
+
+/** Aantal maanden tussen twee datums, bv. van december naar februari = 2. */
+export function monthsBetween(from: Date, to: Date): number {
+  return (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth());
+}
+
+/** "Vandaag", "Morgen", "Gisteren" of "Vr 11 dec". `today` als "2026-12-08". */
+export function dayLabel(date: string, today: string): string {
+  const day = parseDate(date);
+  const difference = Math.round((day.getTime() - parseDate(today).getTime()) / (24 * 60 * 60 * 1000));
+  if (difference === 0) return "Vandaag";
+  if (difference === 1) return "Morgen";
+  if (difference === -1) return "Gisteren";
+  const weekday = WEEKDAYS[weekdayIndex(day)];
+  const month = shortMonthFormat.format(day).replace(".", "");
+  return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)} ${day.getDate()} ${month}`;
 }
 
 export function monthYear(date: Date): string {

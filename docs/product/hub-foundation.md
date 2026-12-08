@@ -139,10 +139,16 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - File locations come from `hub-core/src/paths.rs`: Windows `%APPDATA%` (settings) and `%LOCALAPPDATA%` (database), macOS `~/Library/Application Support` for both, Linux the XDG folders.
 
 ## Round 2 in the app (MVP step 5, 2026-12-08)
-- Layout: sidebar (Agenda, Links, sources with status, favourite links) and a main part. Vandaag, Deadlines, Templates and Instellingen are left out until those screens exist.
-- Week: time grid that grows past 08:00 to 18:00 when needed, a strip for deadlines and all-day events, narrow empty weekend columns and a red now line. Overlapping events sit side by side (rule in `week.rs`, with tests). An event over midnight stops at the bottom of its first day.
+- Layout: sidebar (Agenda, Links, deadlines, favourite links, one status line at the bottom) and a main part. Vandaag, Deadlines, Templates and Instellingen are left out until those screens exist.
+- Week: time grid that grows past 08:00 to 18:00 when needed and a red now line. Above the grid only all-day events (such as a holiday). The weekend only shows when something is planned in it, otherwise the week has 5 equal columns. (Changed after Zjef's first check: deadlines above the grid and narrow weekend columns looked messy.)
+- Deadlines: in the sidebar, grouped per day ("Vandaag", "Morgen", "Vr 11 dec"), each with a coloured bar and the course name in its colour. The list follows the week the agenda shows; its own small arrows look ahead without moving the agenda. Days that are over are greyed out. In the week view, a small flag per deadline sits in the day header (click opens the popover).
+- Sources: no list in the sidebar anymore. One line at the bottom says "Bijgewerkt 5 min geleden" in grey, or names the source with the worst problem in red ("Canvas: sync mislukt"). The tooltip shows every source, a click syncs. The summary rule lives in `status.rs` with tests.
+- Switching between week and month stays at the same point in time. The time grid fills the window height (minimum 40 px per hour).
+- Titles: Canvas titles like "[Assignment] Title [group - Course (codes | year)]" are split into the title and the course (`titles.rs`). Outlook lessons keep their full title, but the course code is dropped for the colour key. So a lesson and a deadline of the same course get the same colour. These are rules of thumb based on our feeds; other titles stay as they are. Overlapping events sit side by side (rule in `week.rs`, with tests). An event over midnight stops at the bottom of its first day.
 - Month: full weeks Monday to Sunday, up to 3 lines per day plus "+N meer". Clicking a day opens that week.
-- Popover: full title, day and time with duration, location, description (scrolls when long), a button to open the link, and the colour row.
+- Popover: course name in its colour, clean title, "Inleveren" or "Wanneer" with day and time, location, description (the Canvas heading "Assignment content" is dropped), a button to open the link, the colour row and the source.
+- Theme: always light (Zjef's choice), also when Windows is dark. Dark colours are ready for a later setting.
+- Window: starts at 1200 x 720 in the middle of the screen. At 800 px high the bottom fell behind the taskbar on a laptop screen with 125% scaling.
 - Colours: stored in the local database (table `course_colors`), keyed by the event title for now. Without a choice, a course gets a fixed default colour from a small hash of its name, so colours never jump between starts.
 - Links: table `links` in the same database. Only http and https links are accepted, because a `file://` link could start a program. Letter tiles, groups, search, favourites in the sidebar, delete in two clicks.
 - Keys: left and right for weeks or months, T for today, W and M for the view, Escape closes the popover.

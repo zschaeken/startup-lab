@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::colors;
 use crate::model::EventTime;
 use crate::store::StoredEvent;
+use crate::titles;
 
 /// Standaard zichtbare uren van het tijdrooster. Vroegere of latere events maken het rooster groter.
 const GRID_FIRST_HOUR: u32 = 8;
@@ -49,10 +50,13 @@ pub struct DayView {
 pub struct WeekItem {
     pub source: String,
     pub kind: String,
-    /// Sleutel voor de kleur, zie `colors::course_key`.
+    /// Sleutel voor de kleur: het vak als we het herkennen, anders de titel.
     pub course: String,
+    /// Naam van het vak om te tonen, als de titel die bevatte (Canvas).
+    pub course_name: Option<String>,
     /// Een van `colors::COURSE_COLORS`.
     pub color: String,
+    /// Opgekuiste titel: voor Canvas zonder "[Assignment]" en zonder het vak tussen haken.
     pub title: String,
     pub description: Option<String>,
     pub location: Option<String>,
@@ -198,14 +202,26 @@ fn timed_item<Tz: TimeZone>(
 }
 
 fn item(event: &StoredEvent, chosen: &HashMap<String, String>) -> WeekItem {
-    let course = colors::course_key(&event.title);
+    let (title, course_name) = if event.kind == "canvas" {
+        let split = titles::split_canvas_title(&event.title);
+        (split.title, split.course)
+    } else {
+        (event.title.clone(), None)
+    };
+    // Canvas noemt het vak zelf. Voor Outlook halen we de vakcode van de titel,
+    // zodat de les dezelfde kleur krijgt als de deadline van dat vak.
+    let course = match &course_name {
+        Some(name) => colors::course_key(name),
+        None => colors::course_key(&titles::outlook_course(&title)),
+    };
     let color = colors::color_for(&course, chosen);
     WeekItem {
         source: event.source.clone(),
         kind: event.kind.clone(),
         course,
+        course_name,
         color,
-        title: event.title.clone(),
+        title,
         description: event.description.clone(),
         location: event.location.clone(),
         url: event.url.clone(),
@@ -449,6 +465,25 @@ mod tests {
         let week = build_week(date("2026-12-07"), date("2026-12-07"), &events, &Brussels, &chosen);
         assert_eq!(week.days[0].timed[0].color, "teal");
         assert_eq!(week.days[3].timed[0].color, "teal");
+    }
+
+    #[test]
+    fn canvas_deadline_and_lesson_of_the_same_course_share_a_color() {
+        let mut deadline = event("[Assignment] Verslag [1ABC - Voorbeeldvak (Z11111 | 2026)]", "2026-12-10", "2026-12-10");
+        deadline.kind = "canvas".to_string();
+        let lesson = event("Z12345 Voorbeeldvak (V)", "2026-12-08T07:30:00Z", "2026-12-08T09:30:00Z");
+        let mut chosen = HashMap::new();
+        chosen.insert("Voorbeeldvak".to_string(), "pink".to_string());
+        let week = build_week(date("2026-12-07"), date("2026-12-07"), &[deadline, lesson], &Brussels, &chosen);
+
+        let deadline = &week.days[3].top[0];
+        assert_eq!(deadline.title, "Verslag");
+        assert_eq!(deadline.course_name.as_deref(), Some("Voorbeeldvak"));
+        assert_eq!(deadline.color, "pink");
+        let lesson = &week.days[1].timed[0];
+        assert_eq!(lesson.title, "Z12345 Voorbeeldvak (V)", "Outlook-titels blijven voorlopig volledig");
+        assert_eq!(lesson.course, "Voorbeeldvak");
+        assert_eq!(lesson.color, "pink");
     }
 
     #[test]

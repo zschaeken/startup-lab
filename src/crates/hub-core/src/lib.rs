@@ -13,4 +13,5 @@ pub mod settings;
 pub mod status;
 pub mod store;
 pub mod sync;
+pub mod titles;
 pub mod week;

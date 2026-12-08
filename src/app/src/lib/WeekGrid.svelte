@@ -13,26 +13,39 @@
     onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
   } = $props();
 
-  // Hoogte van een uur in pixels. 8 tot 18 uur past zo zonder scrollen in een venster van 800 px.
-  const HOUR_PX = 52;
-  // Een leeg weekend krijgt een smalle kolom, zodat de weekdagen meer plaats hebben.
-  const EMPTY_WEEKEND_PX = 64;
+  // Een uur is minstens zo hoog: kleiner wordt een les van een uur onleesbaar.
+  const MIN_HOUR_PX = 40;
+  // Meer dan 3 vlagjes past niet naast de datum; de rest wordt "+2".
+  const MAX_FLAGS = 3;
+
+  // Hoogte van het zichtbare rooster. Het rooster vult het venster, ook als het gemaximaliseerd is.
+  let scrollHeight = $state(0);
+  const hourPx = $derived(Math.max(MIN_HOUR_PX, Math.floor((scrollHeight - 16) / (week.last_hour - week.first_hour))));
 
   const hours = $derived(Array.from({ length: week.last_hour - week.first_hour }, (_, i) => week.first_hour + i));
-  const gridHeight = $derived(hours.length * HOUR_PX);
-  const hasTop = $derived(week.days.some((day) => day.top.length > 0));
-  const columns = $derived(
-    "52px " + week.days.map((day, index) => (index >= 5 && isEmpty(day) ? `${EMPTY_WEEKEND_PX}px` : "minmax(0, 1fr)")).join(" "),
+  const gridHeight = $derived(hours.length * hourPx);
+  // Het weekend verschijnt alleen als er iets gepland is (een shift, een match).
+  // Anders een werkweek van 5 even brede kolommen: meer plaats voor de titels.
+  const showWeekend = $derived(week.days.slice(5).some((day) => day.timed.length > 0 || allDay(day).length > 0));
+  const days = $derived(
+    week.days.map((day, index) => ({ day, weekday: WEEKDAYS[index] })).filter((_, index) => index < 5 || showWeekend),
   );
+  const hasTop = $derived(days.some(({ day }) => allDay(day).length > 0));
+  const columns = $derived(`52px repeat(${days.length}, minmax(0, 1fr))`);
   const nowMinute = $derived(now.getHours() * 60 + now.getMinutes());
   const showNow = $derived(nowMinute >= week.first_hour * 60 && nowMinute <= week.last_hour * 60);
 
-  function isEmpty(day: DayView): boolean {
-    return day.top.length === 0 && day.timed.length === 0;
+  // Deadlines staan in de zijbalk. Boven het rooster blijven alleen hele-dag-events, zoals een vakantie.
+  function allDay(day: DayView): WeekItem[] {
+    return day.top.filter((item) => !item.is_deadline);
   }
 
   function y(minute: number): number {
-    return ((minute - week.first_hour * 60) / 60) * HOUR_PX;
+    return ((minute - week.first_hour * 60) / 60) * hourPx;
+  }
+
+  function deadlinesOf(day: DayView): WeekItem[] {
+    return day.top.filter((item) => item.is_deadline);
   }
 
   // Een korter blok heeft minder regels voor de titel. Zo wordt de titel netjes
@@ -61,31 +74,44 @@
 <div class="calendar">
   <div class="row head" style="grid-template-columns: {columns}">
     <div></div>
-    {#each week.days as day, index (day.date)}
+    {#each days as { day, weekday } (day.date)}
       <div class="day-head" class:today={day.is_today}>
         <span class="number">{parseDate(day.date).getDate()}</span>
-        <span class="weekday">{WEEKDAYS[index]}</span>
+        <span class="weekday">{weekday}</span>
+        <!-- Een vlagje per deadline: je ziet welke dag iets inleveren is, de details staan in de zijbalk. -->
+        <span class="flags">
+          {#each deadlinesOf(day).slice(0, MAX_FLAGS) as item, index (index)}
+            <button
+              class="flag"
+              data-color={item.color}
+              title="{item.title}{item.course_name ? ` (${item.course_name})` : ''}"
+              aria-label="Deadline: {item.title}"
+              onclick={(event) => onselect(item, day.date, event.currentTarget)}
+            >
+              <Icon name="flag" size={12} filled />
+            </button>
+          {/each}
+          {#if deadlinesOf(day).length > MAX_FLAGS}
+            <span class="more">+{deadlinesOf(day).length - MAX_FLAGS}</span>
+          {/if}
+        </span>
       </div>
     {/each}
   </div>
 
   {#if hasTop}
     <div class="row top" style="grid-template-columns: {columns}">
-      <div class="gutter-icon" title="Deadlines en hele dagen"><Icon name="flag" size={14} /></div>
-      {#each week.days as day (day.date)}
+      <div class="gutter-label">hele dag</div>
+      {#each days as { day } (day.date)}
         <div class="top-cell">
-          {#each day.top as item, index (index)}
+          {#each allDay(day) as item, index (index)}
             <button
               class="chip"
               data-color={item.color}
               title={item.title}
               onclick={(event) => onselect(item, day.date, event.currentTarget)}
             >
-              <span class="chip-title">
-                {#if item.is_deadline}<Icon name="flag" size={11} />{/if}
-                {item.title}
-              </span>
-              {#if item.start_time}<span class="chip-meta">{item.start_time}</span>{/if}
+              <span class="chip-title">{item.title}</span>
             </button>
           {/each}
         </div>
@@ -93,7 +119,7 @@
     </div>
   {/if}
 
-  <div class="scroll">
+  <div class="scroll" bind:clientHeight={scrollHeight}>
     <div class="row body" style="grid-template-columns: {columns}; height: {gridHeight}px">
       <div class="hours">
         {#each hours.slice(1) as hour (hour)}
@@ -101,8 +127,8 @@
         {/each}
       </div>
 
-      {#each week.days as day, index (day.date)}
-        <div class="column" class:weekend={index >= 5}>
+      {#each days as { day } (day.date)}
+        <div class="column">
           {#each hours.slice(1) as hour (hour)}
             <div class="line" style="top: {y(hour * 60)}px"></div>
           {/each}
@@ -154,6 +180,32 @@
     white-space: nowrap;
   }
 
+  .flags {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+    margin-left: auto;
+    align-self: center;
+  }
+
+  .flag {
+    display: flex;
+    padding: 3px;
+    border: none;
+    border-radius: 5px;
+    background: none;
+    color: var(--solid);
+  }
+
+  .flag:hover {
+    background: var(--tint);
+  }
+
+  .more {
+    font-size: 11px;
+    color: var(--label-2);
+  }
+
   .number {
     font-size: 20px;
     font-weight: 600;
@@ -186,11 +238,11 @@
     border-bottom: 1px solid var(--separator);
   }
 
-  .gutter-icon {
-    display: flex;
-    justify-content: flex-end;
-    padding: 9px 10px 0 0;
-    color: var(--label-3);
+  .gutter-label {
+    padding: 9px 8px 0 0;
+    text-align: right;
+    font-size: 10px;
+    color: var(--label-2);
   }
 
   .top-cell {
@@ -226,11 +278,6 @@
     overflow-wrap: anywhere;
   }
 
-  .chip-meta {
-    font-size: 11px;
-    opacity: 0.85;
-  }
-
   .scroll {
     flex: 1;
     min-height: 0;
@@ -258,10 +305,6 @@
   .column {
     position: relative;
     border-left: 1px solid var(--separator);
-  }
-
-  .column.weekend {
-    background: color-mix(in srgb, var(--bg-window) 60%, transparent);
   }
 
   .line {
