@@ -18,6 +18,7 @@ Format:
 - Code: `hub-core/src/login.rs` (task XML and plist, with tests), the Task Scheduler and launchd helpers moved from `schedule.rs` to `hub-core/src/tasks.rs` so both switches share them. Commands `load_open_at_login` and `set_open_at_login`.
 - Why: Zjef asked if Blok opens on start-up. It did not, only the hourly sync runs without a window. He wants it as an option.
 - Alternatives: the registry Run key or the Startup folder is the usual way, but writes from a program started by Claude end up in the hidden MSIX copy, so it could not be tested from here. The Task Scheduler is already used for the sync and supports a delay after logon.
+- Checked: Windows release build and installer (`Blok_0.1.0_x64-setup.exe`, 2.76 MB) compile without errors, Mac build passed (run 48117096972, 156 tests, clippy, universal .dmg as artifact `student-hub-mac`). The switch itself is not tried yet on Windows or macOS. The installer was started through `explorer.exe`, Zjef finishes it.
 - Files: src/crates/hub-core/src/{login.rs,tasks.rs,schedule.rs,lib.rs}, src/app/src-tauri/src/lib.rs, src/app/src/lib/SettingsPage.svelte, CLAUDE.md, REPORT.md
 
 ## 2026-12-08: Agenda's koppelen checked in the dev app, status in the card refreshes
