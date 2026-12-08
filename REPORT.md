@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Glass gets the Windows Acrylic look
+- What: in photo mode, the sidebar and big panels now have three layers like Windows Acrylic: blur, a light grey-blue tint and a fine noise texture (SVG in `theme.css`, black and white specks at 7 % opacity). Saturation of the blur goes from 1.2 to 1.25.
+- Why: Zjef wants the glass to be acrylic. He chose the acrylic look over his own photo, not the real Windows effect (that one needs a transparent window, has no own photo, and according to the Tauri docs lags when you drag the window on Windows 11).
+- Checked: `npm run check` (0 errors). Old and new glass side by side in a test page over the made-up test photo: with 5 % noise and normal contrast you saw no grain, only grey, so the noise got 3 times more contrast. Not yet checked in the app itself, because `tauri dev` was closed.
+- Files: src/app/src/lib/theme.css, docs/decisions/0004-glass-background.md, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+
 ## 2026-12-08: Background task follows the settings interval, guide for the Mac tester
 - What: the task now uses `sync_interval_minutes` from settings.toml instead of a fixed hour (Windows `PT30M`-style interval, macOS `StartInterval` in seconds). The app stores path and interval together (`sync_registration`) and registers again on start when either changed. Switch renamed to "Op de achtergrond bijwerken", because the interval is not always an hour. New Dutch guide `docs/product/mac-tester-guide.md`: install, allow the unsigned app, paste feed links, test list, what to send back.
 - Why: the settings file already promised a choice between 15 and 1440 minutes, but the task ignored it. The Mac tester needs clear steps, because the app is not notarized and links are still pasted in a text file.

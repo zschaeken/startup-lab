@@ -7,7 +7,9 @@
 Zjef wants to choose a glass background in the MVP. Tauri offers system effects (Mica on Windows 11, vibrancy and Liquid Glass on macOS), but real Liquid Glass only exists on macOS 26 and uses an Apple API that is not public. Windows is the main platform, and a Mac tester gets the same app later.
 
 ## Decision
-The user picks an own photo in Instellingen. The window shows it behind everything, and the sidebar and the big cards are semi-transparent with a blur (`backdrop-filter`). A "Leesbaarheid" slider controls a light layer over the photo. "Effen" stays the default. The photo is copied into the app data folder and never leaves the computer.
+The user picks an own photo in Instellingen. The window shows it behind everything, and the sidebar and the big cards are semi-transparent with a blur (`backdrop-filter`). A "Leesbaarheid" slider controls a light layer over the photo. "Effen" stays the default.
+
+Update 2026-12-08: Zjef wants the glass to look like Windows Acrylic, still over the own photo (not the real system effect). So every glass surface has three layers: the blur, a light grey-blue tint (`--acrylic-tint`) and a fine noise texture (`--acrylic-noise`, an SVG in the CSS with 7 % opacity). The noise is what makes it look like a matte material instead of plain frosted glass. The photo is copied into the app data folder and never leaves the computer.
 
 ## Alternatives
 - System effect only: no own photo, a different look per platform, and a transparent window plus a private Apple API on macOS. Can still come later as an extra choice.
