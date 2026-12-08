@@ -5,8 +5,12 @@
 use chrono::{Datelike, Days, Local, Months, NaiveDate, Utc};
 use serde::Serialize;
 
+use std::path::PathBuf;
+
 use hub_core::activities::{self, ActivityEdit, ActivityInput, Template, TemplateInput};
+use hub_core::appearance::{self, Appearance, BackgroundMode};
 use hub_core::links::Link;
+use hub_core::paths;
 use hub_core::settings;
 use hub_core::status::{self, StatusSummary, StatusView};
 use hub_core::store::Store;
@@ -132,6 +136,49 @@ fn set_cancelled(item: String, cancelled: bool) -> Result<(), String> {
     open_store()?.set_cancelled(&item, cancelled)
 }
 
+#[tauri::command]
+fn load_appearance() -> Result<Appearance, String> {
+    open_store()?.appearance()
+}
+
+/// Bewaart de keuze uit Instellingen. "Eigen foto" kan pas als er een foto is.
+#[tauri::command]
+fn save_appearance(appearance: Appearance) -> Result<(), String> {
+    if appearance.background == BackgroundMode::Photo && !appearance::has_photo(&data_dir()?)? {
+        return Err("kies eerst een foto".to_string());
+    }
+    open_store()?.set_appearance(&appearance)
+}
+
+/// Krijgt de foto als ruwe bytes (geen JSON): een foto van enkele MB als
+/// lijst getallen doorsturen zou traag zijn. Daarna staat de achtergrond op "Eigen foto".
+#[tauri::command]
+fn set_background_photo(request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("geen foto ontvangen".to_string());
+    };
+    appearance::save_photo(&data_dir()?, bytes)?;
+    let store = open_store()?;
+    let current = store.appearance()?;
+    store.set_appearance(&Appearance { background: BackgroundMode::Photo, ..current })
+}
+
+/// De foto als ruwe bytes. Leeg als er geen foto is.
+#[tauri::command]
+fn load_background_photo() -> Result<tauri::ipc::Response, String> {
+    let bytes = appearance::load_photo(&data_dir()?)?.map(|(bytes, _)| bytes).unwrap_or_default();
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Haalt de foto weg en zet de achtergrond terug op effen.
+#[tauri::command]
+fn remove_background_photo() -> Result<(), String> {
+    appearance::remove_photo(&data_dir()?)?;
+    let store = open_store()?;
+    let current = store.appearance()?;
+    store.set_appearance(&Appearance { background: BackgroundMode::Plain, ..current })
+}
+
 /// Status per feed uit de instellingen, met teksten als "bijgewerkt 5 min geleden".
 #[tauri::command]
 fn load_overview() -> Result<Overview, String> {
@@ -188,6 +235,11 @@ fn run_sync() -> Result<(), String> {
     sync::run(&settings, &db_path).map(|_| ())
 }
 
+/// Dezelfde map als de database: de foto hoort bij deze computer en hoeft niet te "roamen".
+fn data_dir() -> Result<PathBuf, String> {
+    Ok(paths::app_dirs().ok_or("geen map voor app-gegevens gevonden")?.data)
+}
+
 fn open_store() -> Result<Store, String> {
     let db_path = settings::default_db_path().map_err(|err| err.to_string())?;
     Store::open(&db_path)
@@ -224,7 +276,12 @@ pub fn run() {
             update_activity,
             delete_activity,
             set_priority,
-            set_cancelled
+            set_cancelled,
+            load_appearance,
+            save_appearance,
+            set_background_photo,
+            load_background_photo,
+            remove_background_photo
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

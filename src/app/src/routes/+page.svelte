@@ -8,13 +8,15 @@
   import Icon from "#lib/Icon.svelte";
   import LinksPage from "#lib/LinksPage.svelte";
   import MonthGrid from "#lib/MonthGrid.svelte";
+  import SettingsPage from "#lib/SettingsPage.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
   import TemplatesPage from "#lib/TemplatesPage.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
-  import { dateText, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
+  import { dateText, glassLevels, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
   import type {
     ActivityDraft,
     ActivityEditTarget,
+    Appearance,
     CalendarView,
     ColorName,
     DatedItem,
@@ -51,6 +53,21 @@
   let syncing = $state(false);
   let error = $state<string | null>(null);
   let now = $state(new Date());
+  let appearance = $state<Appearance>({ background: "plain", readability: 60 });
+  // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
+  let photoUrl = $state<string | null>(null);
+
+  // Glas alleen als er echt een foto is, anders zou de app doorzichtig zijn zonder iets erachter.
+  const glass = $derived(appearance.background === "photo" && photoUrl !== null);
+
+  $effect(() => {
+    const root = document.documentElement;
+    root.dataset.background = glass ? "photo" : "plain";
+    const levels = glassLevels(appearance.readability);
+    root.style.setProperty("--glass-scrim", String(levels.scrim));
+    root.style.setProperty("--glass-panel", String(levels.panel));
+    root.style.setProperty("--glass-sidebar", String(levels.sidebar));
+  });
 
   const favorites = $derived(links.filter((link) => link.favorite));
 
@@ -287,7 +304,20 @@
     else if (event.key === "n") openNew();
   }
 
+  async function loadAppearance() {
+    try {
+      appearance = await invoke<Appearance>("load_appearance");
+      const bytes = await invoke<ArrayBuffer>("load_background_photo");
+      // De oude URL vrijgeven, anders blijft de vorige foto in het geheugen.
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      photoUrl = bytes.byteLength > 0 ? URL.createObjectURL(new Blob([bytes])) : null;
+    } catch (err) {
+      error = String(err);
+    }
+  }
+
   onMount(() => {
+    loadAppearance();
     loadCalendar();
     loadDeadlines();
     loadLinks();
@@ -299,6 +329,10 @@
 </script>
 
 <svelte:window {onkeydown} />
+
+{#if glass}
+  <div class="wallpaper" style="background-image: url({photoUrl})" aria-hidden="true"></div>
+{/if}
 
 <div class="app">
   <Sidebar
@@ -375,6 +409,13 @@
         }}
         onplan={(template) => openNew(template.id)}
       />
+    {:else if place === "settings"}
+      <SettingsPage
+        {appearance}
+        {photoUrl}
+        onchange={loadAppearance}
+        onpreview={(readability) => (appearance = { ...appearance, readability })}
+      />
     {:else}
       <LinksPage {links} onchange={loadLinks} onopen={openLink} />
     {/if}
@@ -409,8 +450,24 @@
 
 <style>
   .app {
+    position: relative;
     display: flex;
     height: 100vh;
+  }
+
+  /* Eigen foto achter alles, met een lichte laag erover (schuifregelaar Leesbaarheid). */
+  .wallpaper {
+    position: fixed;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+  }
+
+  .wallpaper::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgb(255 255 255 / var(--glass-scrim, 0.18));
   }
 
   main {
@@ -444,7 +501,7 @@
   .subtitle {
     margin: 2px 0 0;
     font-size: 12px;
-    color: var(--label-2);
+    color: var(--label-on-photo);
   }
 
   .actions {

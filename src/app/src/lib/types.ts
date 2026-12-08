@@ -84,7 +84,14 @@ export type ActivityDraft = { date: string; start_time: string; end_time: string
 /** Een bestaande activiteit om aan te passen: het item uit de week en zijn dag. */
 export type ActivityEditTarget = { item: WeekItem; date: string };
 
-export type Place = "agenda" | "templates" | "links";
+export type Place = "agenda" | "templates" | "links" | "settings";
+
+/** Keuze in Instellingen, zie hub-core/src/appearance.rs. */
+export interface Appearance {
+  background: "plain" | "photo";
+  /** 0 = meer foto, 100 = beter leesbaar. */
+  readability: number;
+}
 
 /** Een deadline met de dag erbij, voor de lijst in de zijbalk. */
 export type DatedItem = { date: string; item: WeekItem };

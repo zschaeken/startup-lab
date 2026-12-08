@@ -4,6 +4,7 @@
 //! zodat de regels voor feeds, instellingen en opslag maar op een plek staan.
 
 pub mod activities;
+pub mod appearance;
 pub mod colors;
 pub mod feed;
 pub mod fetch;

@@ -213,7 +213,7 @@
   .subtitle {
     margin: 2px 0 0;
     font-size: 12px;
-    color: var(--label-2);
+    color: var(--label-on-photo);
   }
 
   .actions {
@@ -272,7 +272,8 @@
     gap: 10px 14px;
     padding: 16px;
     border-radius: 14px;
-    background: var(--bg-card);
+    background: var(--bg-panel);
+    backdrop-filter: var(--panel-blur);
   }
 
   .form label {
@@ -346,7 +347,8 @@
     position: relative;
     min-height: 120px;
     border-radius: 14px;
-    background: var(--bg-card);
+    background: var(--bg-panel);
+    backdrop-filter: var(--panel-blur);
   }
 
   .open {

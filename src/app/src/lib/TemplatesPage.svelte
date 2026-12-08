@@ -257,7 +257,7 @@
   .subtitle {
     margin: 2px 0 0;
     font-size: 12px;
-    color: var(--label-2);
+    color: var(--label-on-photo);
   }
 
   .form {
@@ -267,7 +267,8 @@
     max-width: 620px;
     padding: 16px;
     border-radius: 14px;
-    background: var(--bg-card);
+    background: var(--bg-panel);
+    backdrop-filter: var(--panel-blur);
   }
 
   .row {
@@ -416,7 +417,8 @@
     display: flex;
     flex-direction: column;
     border-radius: 14px;
-    background: var(--bg-card);
+    background: var(--bg-panel);
+    backdrop-filter: var(--panel-blur);
   }
 
   .open {

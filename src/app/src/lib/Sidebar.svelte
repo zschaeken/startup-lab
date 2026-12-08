@@ -115,6 +115,16 @@
     {/each}
   {/if}
 
+  <button
+    class="item"
+    class:selected={place === "settings"}
+    aria-current={place === "settings" ? "page" : undefined}
+    onclick={() => onplace("settings")}
+  >
+    <span class="icon"><Icon name="settings" /></span>
+    <span class="label">Instellingen</span>
+  </button>
+
   {#if summary}
     <button class="status {summary.state}" title={statusTitle} onclick={onsync} disabled={syncing}>
       <span class="dot"></span>
@@ -133,6 +143,8 @@
     box-sizing: border-box;
     padding: 20px 12px 12px;
     background: var(--bg-sidebar);
+    /* Bij een eigen foto: glas. Anders "none", zie theme.css. */
+    backdrop-filter: var(--sidebar-blur);
     border-right: 1px solid var(--separator);
   }
 

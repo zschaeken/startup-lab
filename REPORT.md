@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: MVP step 8b built, Instellingen with an own photo as glass background
+- What: new Instellingen page (sidebar, above the status line) with Effen or Eigen foto, Andere foto, Weghalen and a Leesbaarheid slider. With a photo, the window shows it behind everything and the sidebar, agenda, month view, template and link cards become glass (`backdrop-filter`). Popovers, windows and input fields stay white. `hub-core/src/appearance.rs` checks the photo by its first bytes (JPG, PNG or WebP, at most 15 MB), copies it to the data folder as `background.*` and removes an older one. The choice is stored in a new table `preferences` (schema version 6). The photo goes to Rust and back as raw bytes, so no extra Tauri plugin and no file access for the WebView.
+- Why: Zjef chose an own photo with glass in CSS (decision 0004) and wants it in the MVP.
+- Checked: `npm run check` (0 errors, 0 warnings), `cargo test -p hub-core` (125 passed), `cargo clippy --workspace --all-targets` (no warnings). In the running app: photo picked through the file window, glass on the sidebar and agenda, slider shown, Weghalen goes back to Effen.
+- Files: src/crates/hub-core/src/{appearance,store,lib}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/{SettingsPage,Sidebar,Icon,WeekGrid,MonthGrid,TemplatesPage,LinksPage}.svelte, src/app/src/lib/{theme.css,format.ts,types.ts}, src/app/src/routes/+page.svelte, docs, CLAUDE.md, REPORT.md
+
 ## 2026-12-08: Glass background chosen and designed (step 8b)
 - What: Zjef chose an own photo with glass in CSS. Decision record 0004. New Figma page "Round 3b: instellingen en glas" with the Instellingen screen (Effen or Eigen foto, Leesbaarheid slider) and glass versions of the week view, the Templates page and Instellingen. Values for the code are in `hub-foundation.md`.
 - Why: Zjef wants the glass look in the MVP. This way works the same on Windows and macOS and needs no private Apple API.

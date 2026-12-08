@@ -62,7 +62,8 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    background: var(--bg-card);
+    background: var(--bg-panel);
+    backdrop-filter: var(--panel-blur);
     border-radius: 14px;
     overflow: hidden;
   }

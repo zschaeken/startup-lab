@@ -10,13 +10,14 @@ use chrono::{Days, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::activities::{self, ActivityKind, PlannedActivity, Template, TemplateInput};
+use crate::appearance::{self, Appearance, BackgroundMode};
 use crate::colors;
 use crate::links::{self, Link};
 use crate::model::{Event, EventTime};
 use crate::settings::FeedKind;
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-const SCHEMA_VERSION: i32 = 5;
+const SCHEMA_VERSION: i32 = 6;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -105,6 +106,15 @@ const SCHEMA_V5: &str = "
 CREATE TABLE cancellations (
     item       TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
+);
+";
+
+/// Versie 6: keuzes van de gebruiker in Instellingen (achtergrond, leesbaarheid).
+/// Sleutel en waarde als tekst, zodat een nieuwe instelling geen nieuwe tabel nodig heeft.
+const SCHEMA_V6: &str = "
+CREATE TABLE preferences (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
 );
 ";
 
@@ -206,6 +216,9 @@ impl Store {
         }
         if version < 5 {
             self.conn.execute_batch(SCHEMA_V5).map_err(db_error)?;
+        }
+        if version < 6 {
+            self.conn.execute_batch(SCHEMA_V6).map_err(db_error)?;
         }
         self.conn.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(db_error)?;
         Ok(())
@@ -804,6 +817,37 @@ impl Store {
         result.map(|_| ()).map_err(db_error)
     }
 
+    /// De keuze voor de achtergrond. Ontbreekt er iets of is een waarde onbekend,
+    /// dan geldt de standaard: een rare waarde mag het venster nooit breken.
+    pub fn appearance(&self) -> Result<Appearance, String> {
+        let mut result = Appearance::default();
+        if let Some(mode) = self.preference("background")?.as_deref().and_then(BackgroundMode::parse) {
+            result.background = mode;
+        }
+        if let Some(value) = self.preference("readability")?.and_then(|text| text.parse::<u8>().ok())
+            && value <= 100
+        {
+            result.readability = value;
+        }
+        Ok(result)
+    }
+
+    pub fn set_appearance(&self, choice: &Appearance) -> Result<(), String> {
+        appearance::check_appearance(choice)?;
+        // Beide waarden samen, zodat er nooit een half bewaarde keuze staat.
+        let transaction = self.conn.unchecked_transaction().map_err(db_error)?;
+        set_preference(&transaction, "background", choice.background.as_str())?;
+        set_preference(&transaction, "readability", &choice.readability.to_string())?;
+        transaction.commit().map_err(db_error)
+    }
+
+    fn preference(&self, key: &str) -> Result<Option<String>, String> {
+        self.conn
+            .query_row("SELECT value FROM preferences WHERE key = ?1", params![key], |row| row.get(0))
+            .optional()
+            .map_err(db_error)
+    }
+
     fn source_names(&self) -> Result<Vec<String>, String> {
         let mut statement = self.conn.prepare("SELECT name FROM sources").map_err(db_error)?;
         let names = statement
@@ -832,6 +876,16 @@ fn with_margin(from: NaiveDate, to: NaiveDate) -> (String, String) {
     let from_text = (from - Days::new(1)).format("%Y-%m-%d").to_string();
     let to_text = (to + Days::new(1)).format("%Y-%m-%d").to_string();
     (from_text, to_text)
+}
+
+fn set_preference(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO preferences (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = ?2",
+        params![key, value],
+    )
+    .map(|_| ())
+    .map_err(db_error)
 }
 
 fn now_text() -> String {
@@ -1228,6 +1282,28 @@ mod tests {
         store.insert_activities(None, ActivityKind::Work, &[shift]).unwrap();
         assert!(!december(&store)[0].priority);
         assert!(!december(&store)[0].cancelled);
+    }
+
+    #[test]
+    fn appearance_starts_plain_and_is_remembered() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.appearance().unwrap(), Appearance::default());
+
+        let choice = Appearance { background: BackgroundMode::Photo, readability: 80 };
+        store.set_appearance(&choice).unwrap();
+        assert_eq!(store.appearance().unwrap(), choice);
+
+        let wrong = Appearance { background: BackgroundMode::Plain, readability: 150 };
+        assert!(store.set_appearance(&wrong).is_err());
+        assert_eq!(store.appearance().unwrap(), choice);
+    }
+
+    #[test]
+    fn unknown_appearance_values_fall_back_to_default() {
+        let store = Store::open_in_memory().unwrap();
+        set_preference(&store.conn, "background", "glas").unwrap();
+        set_preference(&store.conn, "readability", "veel").unwrap();
+        assert_eq!(store.appearance().unwrap(), Appearance::default());
     }
 
     #[test]

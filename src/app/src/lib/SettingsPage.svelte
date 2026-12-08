@@ -1,0 +1,261 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import type { Appearance } from "./types.ts";
+
+  let {
+    appearance,
+    photoUrl,
+    onchange,
+    onpreview,
+  }: {
+    appearance: Appearance;
+    /** De bewaarde foto als blob-URL, of leeg als er geen is. */
+    photoUrl: string | null;
+    /** Na bewaren: de pagina laadt de keuze en de foto opnieuw. */
+    onchange: () => Promise<void>;
+    /** Tijdens het schuiven: het glas meteen aanpassen, nog zonder te bewaren. */
+    onpreview: (readability: number) => void;
+  } = $props();
+
+  let fileInput = $state<HTMLInputElement | null>(null);
+  let busy = $state(false);
+  let problem = $state<string | null>(null);
+
+  // Rust geeft fouten in kleine letters ("kies eerst een foto"): als zin tonen.
+  function sentence(text: string): string {
+    return text.charAt(0).toUpperCase() + text.slice(1) + ".";
+  }
+
+  async function run(action: () => Promise<unknown>) {
+    if (busy) return;
+    busy = true;
+    try {
+      await action();
+      problem = null;
+      await onchange();
+    } catch (err) {
+      problem = sentence(String(err));
+    } finally {
+      busy = false;
+    }
+  }
+
+  function choosePlain() {
+    run(() => invoke("save_appearance", { appearance: { ...appearance, background: "plain" } }));
+  }
+
+  // Zonder foto opent "Eigen foto" meteen de bestandskeuze.
+  function choosePhoto() {
+    if (!photoUrl) {
+      fileInput?.click();
+      return;
+    }
+    run(() => invoke("save_appearance", { appearance: { ...appearance, background: "photo" } }));
+  }
+
+  // Het gewone bestandsvenster van de WebView: geen extra plugin nodig.
+  // De bytes gaan ruw naar Rust, dat de soort controleert en de foto kopieert.
+  async function photoPicked(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    await run(() => invoke("set_background_photo", bytes));
+  }
+
+  function removePhoto() {
+    run(() => invoke("remove_background_photo"));
+  }
+
+  function saveReadability(event: Event) {
+    const readability = Number((event.currentTarget as HTMLInputElement).value);
+    run(() => invoke("save_appearance", { appearance: { ...appearance, readability } }));
+  }
+</script>
+
+<div class="page">
+  <header>
+    <h1>Instellingen</h1>
+    <p class="subtitle">Alles blijft op deze computer</p>
+  </header>
+
+  <section class="card">
+    <h2>Achtergrond</h2>
+    <div class="segmented" role="group" aria-label="Achtergrond">
+      <button class:selected={appearance.background === "plain"} aria-pressed={appearance.background === "plain"} onclick={choosePlain} disabled={busy}>
+        Effen
+      </button>
+      <button class:selected={appearance.background === "photo"} aria-pressed={appearance.background === "photo"} onclick={choosePhoto} disabled={busy}>
+        Eigen foto
+      </button>
+    </div>
+
+    <input bind:this={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={photoPicked} />
+
+    {#if appearance.background === "photo" && photoUrl}
+      <div class="photo">
+        <div class="thumb" style="background-image: url({photoUrl})" role="img" aria-label="Gekozen foto"></div>
+        <div class="buttons">
+          <button class="plain" onclick={() => fileInput?.click()} disabled={busy}>Andere foto</button>
+          <button class="plain" onclick={removePhoto} disabled={busy}>Weghalen</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="label" id="readability-label">Leesbaarheid</span>
+        <div class="slider-row">
+          <span class="end">Meer foto</span>
+          <input
+            type="range"
+            min="0"
+            max="100"
+            step="5"
+            value={appearance.readability}
+            aria-labelledby="readability-label"
+            oninput={(event) => onpreview(Number(event.currentTarget.value))}
+            onchange={saveReadability}
+          />
+          <span class="end">Beter leesbaar</span>
+        </div>
+      </div>
+      <p class="hint">
+        De zijbalk en de kaarten worden glas: je ziet de foto er wazig door. Bij een drukke of donkere foto schuif je
+        naar Beter leesbaar. De foto wordt naar de map van de app gekopieerd en gaat nergens anders heen.
+      </p>
+    {:else}
+      <p class="hint">Kies Eigen foto om een foto achter de agenda te zetten. JPG, PNG of WebP, tot 15 MB.</p>
+    {/if}
+
+    {#if busy}<p class="hint">Bezig...</p>{/if}
+    {#if problem}<p class="problem">{problem}</p>{/if}
+  </section>
+</div>
+
+<style>
+  .page {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 28px;
+    font-weight: 700;
+  }
+
+  .subtitle {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--label-on-photo);
+  }
+
+  .card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 14px;
+    max-width: 620px;
+    padding: 16px;
+    border-radius: 14px;
+    background: var(--bg-panel);
+    backdrop-filter: var(--panel-blur);
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .segmented {
+    display: flex;
+    padding: 2px;
+    border-radius: 8px;
+    background: var(--bg-control);
+  }
+
+  .segmented button {
+    min-width: 96px;
+    height: 26px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--label-2);
+  }
+
+  .segmented button.selected {
+    background: var(--bg-card);
+    color: var(--label);
+    font-weight: 600;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  }
+
+  .photo {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .thumb {
+    width: 144px;
+    height: 96px;
+    border-radius: 10px;
+    background-size: cover;
+    background-position: center;
+  }
+
+  .buttons {
+    display: flex;
+    gap: 8px;
+  }
+
+  .plain {
+    height: 30px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 8px;
+    background: var(--bg-control);
+  }
+
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .label,
+  .end {
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  input[type="range"] {
+    width: 240px;
+    accent-color: var(--accent);
+  }
+
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
+  .problem {
+    margin: 0;
+    padding: 6px 10px;
+    border-left: 3px solid var(--status-failed);
+    border-radius: 4px;
+    background: var(--bg-window);
+  }
+</style>

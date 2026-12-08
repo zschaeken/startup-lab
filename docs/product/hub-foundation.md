@@ -116,7 +116,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 6 | Outlook details: course, room and teacher as separate fields | Built 2026-12-08: a lesson (description with "Docent", "Ruimte(s)" or "Activiteitstype" lines) gets a title without course code and the rows Type, Locatie and Docent in the popover instead of the raw description. Other Outlook events stay as they are. Rules in `titles::lesson_details`, with tests |
 | 7 | Activity templates: logic and a plain form | Done 2026-12-08 (plus date picker, priority and cancelled lessons) |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | In progress: starting point on page "Round 3: templates", waiting for Zjef's design |
-| 8b | **Instellingen with a background choice** (Zjef wants the glass look in the MVP, 2026-12-08). Needs a settings screen first. Approach chosen: own photo with glass in CSS (decision 0004) | Designed in Figma (page "Round 3b: instellingen en glas"), to build after step 8 |
+| 8b | **Instellingen with a background choice** (Zjef wants the glass look in the MVP, 2026-12-08). Needs a settings screen first. Approach chosen: own photo with glass in CSS (decision 0004) | Built 2026-12-08: Instellingen page, photo stored as `background.*` in the data folder, choice in table `preferences` (schema version 6) |
 | 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | |
 | 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | After step 9 |
 
