@@ -13,6 +13,11 @@ Format:
 
 ---
 
+## 2026-12-08: Clippy fix in favicon.rs
+- What: the icon ranking uses `sort_by_key` with `Reverse` instead of `sort_by`. Same order, still stable.
+- Why: the Mac build after the Blok commit failed on clippy (`unnecessary_sort_by`, warnings are errors there). The 139 tests in that build passed.
+- Files: src/crates/hub-core/src/favicon.rs, REPORT.md
+
 ## 2026-12-08: Name Blok, new logo, acrylic title bar and website logos for links
 - What: the app is called **Blok** (decision 0006) with a new logo: four week blocks on an indigo to blue square, one amber block for a deadline. App icons are made from `icons/logo.svg`. On Windows the app draws its own title bar, so the acrylic runs up to the top edge (Windows 11 buttons, drag, double-click to maximize). Links get the logo of their website automatically: the app asks only the site root for its `<link rel="icon">` tags (sharpest first), falls back to `/favicon.ico`, checks the first bytes that it is really an image, and stores it in the database (schema version 7). No logo found: the letter tile stays and the app tries again after 7 days. The Task Scheduler task is now "Blok bijwerken", the old task is replaced on the next start.
 - Why: Zjef asked for an acrylic top bar, automatic link logos, and a professional name and logo for the audience (students in Flanders). "Blok" means time blocks and "blokken" (studying for exams). Only the site root is requested because a link can contain a token.

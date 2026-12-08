@@ -113,7 +113,7 @@ pub fn icon_candidates(html: &str) -> Vec<String> {
         }
     }
     // Stabiel sorteren: bij gelijke score blijft de volgorde van de pagina.
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
     found.into_iter().map(|(_, href)| href).collect()
 }
 
