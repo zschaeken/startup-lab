@@ -5,6 +5,7 @@
 use chrono::{Datelike, Days, Local, Months, NaiveDate, Utc};
 use serde::Serialize;
 
+use hub_core::activities::{self, ActivityEdit, ActivityInput, Template, TemplateInput};
 use hub_core::links::Link;
 use hub_core::settings;
 use hub_core::status::{self, StatusSummary, StatusView};
@@ -35,7 +36,7 @@ fn load_week(offset_weeks: i64) -> Result<WeekView, String> {
     let end = start.checked_add_days(Days::new(7)).ok_or("die week ligt te ver weg")?;
 
     let store = open_store()?;
-    let events = store.events_between(start, end)?;
+    let events = store.calendar_between(start, end)?;
     let colors = store.course_colors()?;
     // Local = de tijdzone van deze computer, zodat ook de Mac-gebruiker juiste uren ziet.
     Ok(week::build_week(start, today, &events, &Local, &colors))
@@ -50,7 +51,7 @@ fn load_month(offset_months: i64) -> Result<MonthView, String> {
     let (start, end) = week::month_range(month).ok_or("die maand ligt te ver weg")?;
 
     let store = open_store()?;
-    let events = store.events_between(start, end)?;
+    let events = store.calendar_between(start, end)?;
     let colors = store.course_colors()?;
     week::build_month(month, today, &events, &Local, &colors).ok_or_else(|| "die maand ligt te ver weg".to_string())
 }
@@ -79,6 +80,56 @@ fn delete_link(id: i64) -> Result<(), String> {
 #[tauri::command]
 fn set_link_favorite(id: i64, favorite: bool) -> Result<(), String> {
     open_store()?.set_link_favorite(id, favorite)
+}
+
+#[tauri::command]
+fn load_templates() -> Result<Vec<Template>, String> {
+    open_store()?.templates()
+}
+
+/// Nieuw template (`id` leeg) of een bestaand aanpassen.
+#[tauri::command]
+fn save_template(id: Option<i64>, input: TemplateInput) -> Result<Template, String> {
+    open_store()?.save_template(id, &input)
+}
+
+#[tauri::command]
+fn delete_template(id: i64) -> Result<(), String> {
+    open_store()?.delete_template(id)
+}
+
+/// Voegt een activiteit toe, of een per week bij herhalen. Geeft het aantal terug.
+#[tauri::command]
+fn add_activities(input: ActivityInput) -> Result<usize, String> {
+    let mut store = open_store()?;
+    let template = input.template_id.map(|id| store.template(id)).transpose()?;
+    // Local: de gebruiker typt uren in de tijdzone van deze computer.
+    let (kind, planned) = activities::plan_activities(&input, template.as_ref(), &Local)?;
+    store.insert_activities(input.template_id, kind, &planned)
+}
+
+#[tauri::command]
+fn update_activity(id: i64, edit: ActivityEdit) -> Result<(), String> {
+    let planned = activities::plan_edit(&edit, &Local)?;
+    open_store()?.update_activity(id, &planned)
+}
+
+/// `following`: ook de latere activiteiten van dezelfde wekelijkse reeks.
+#[tauri::command]
+fn delete_activity(id: i64, following: bool) -> Result<usize, String> {
+    open_store()?.delete_activity(id, following)
+}
+
+/// Voorrang geven aan een event (of weghalen). `others` overlappen ermee en verliezen hun voorrang.
+#[tauri::command]
+fn set_priority(item: String, others: Vec<String>, priority: bool) -> Result<(), String> {
+    open_store()?.set_priority(&item, &others, priority)
+}
+
+/// Duidt aan dat een event niet doorgaat, terwijl de feed het nog toont.
+#[tauri::command]
+fn set_cancelled(item: String, cancelled: bool) -> Result<(), String> {
+    open_store()?.set_cancelled(&item, cancelled)
 }
 
 /// Status per feed uit de instellingen, met teksten als "bijgewerkt 5 min geleden".
@@ -165,7 +216,15 @@ pub fn run() {
             load_links,
             add_link,
             delete_link,
-            set_link_favorite
+            set_link_favorite,
+            load_templates,
+            save_template,
+            delete_template,
+            add_activities,
+            update_activity,
+            delete_activity,
+            set_priority,
+            set_cancelled
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

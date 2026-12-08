@@ -3,14 +3,18 @@
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import { onMount } from "svelte";
+  import ActivityDialog from "#lib/ActivityDialog.svelte";
   import EventPopover from "#lib/EventPopover.svelte";
   import Icon from "#lib/Icon.svelte";
   import LinksPage from "#lib/LinksPage.svelte";
   import MonthGrid from "#lib/MonthGrid.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
+  import TemplatesPage from "#lib/TemplatesPage.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
-  import { monthYear, monthsBetween, parseDate, rangeTitle, weeksBetween } from "#lib/format.ts";
+  import { dateText, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
   import type {
+    ActivityDraft,
+    ActivityEditTarget,
     CalendarView,
     ColorName,
     DatedItem,
@@ -19,6 +23,7 @@
     Overview,
     Place,
     Selection,
+    Template,
     WeekItem,
     WeekView,
   } from "#lib/types.ts";
@@ -34,6 +39,10 @@
   let month = $state<MonthView | null>(null);
   let overview = $state<Overview | null>(null);
   let links = $state<Link[]>([]);
+  let templates = $state<Template[]>([]);
+  // Open venster voor een nieuwe activiteit (draft) of om er een aan te passen (editing).
+  let draft = $state<ActivityDraft | null>(null);
+  let editing = $state<ActivityEditTarget | null>(null);
   // De deadlines in de zijbalk volgen de week van de agenda. Met hun eigen pijltjes
   // kan je vooruit kijken zonder de agenda te verzetten.
   let deadlineOffset = $state(0);
@@ -112,6 +121,56 @@
     links = (await call<Link[]>("load_links")) ?? links;
   }
 
+  async function loadTemplates() {
+    templates = (await call<Template[]>("load_templates")) ?? templates;
+  }
+
+  function reloadAgenda() {
+    return Promise.all([loadCalendar(), loadDeadlines()]);
+  }
+
+  // Nieuwe activiteit: vandaag als je deze week of maand bekijkt, anders de eerste dag die je ziet.
+  function openNew(templateId: number | null = null) {
+    selection = null;
+    let date = dateText(new Date());
+    if (view === "week" && weekOffset !== 0 && week) date = week.start;
+    if (view === "month" && monthOffset !== 0 && month) date = month.month;
+    draft = { date, start_time: "", end_time: "", template_id: templateId };
+  }
+
+  // Dubbelklik in het rooster: die dag, dat uur, een uur lang.
+  function addAt(date: string, minute: number) {
+    selection = null;
+    draft = { date, start_time: timeText(minute), end_time: timeText(minute + 60), template_id: null };
+  }
+
+  function editActivity(item: WeekItem, date: string) {
+    selection = null;
+    editing = { item, date };
+  }
+
+  async function deleteActivity(item: WeekItem, following: boolean) {
+    selection = null;
+    await call("delete_activity", { id: item.activity_id, following });
+    await reloadAgenda();
+  }
+
+  function closeDialog() {
+    draft = null;
+    editing = null;
+  }
+
+  // Na bewaren: toon de agenda op de dag van de activiteit, ook als je vanuit Templates kwam.
+  async function afterSave(date: string) {
+    place = "agenda";
+    if (view === "week") {
+      await showWeek(weeksBetween(new Date(), parseDate(date)));
+    } else {
+      monthOffset = monthsBetween(new Date(), parseDate(date));
+      await reloadAgenda();
+    }
+  }
+
   async function syncNow() {
     // Een tweede klik tijdens een sync zou dezelfde feeds dubbel ophalen.
     if (syncing) return;
@@ -132,8 +191,7 @@
   function showWeek(offset: number) {
     weekOffset = offset;
     deadlineOffset = offset;
-    loadCalendar();
-    loadDeadlines();
+    return reloadAgenda();
   }
 
   function move(step: number) {
@@ -180,9 +238,32 @@
     selection = { item, date, anchor: element.getBoundingClientRect() };
   }
 
+  // Na een wijziging blijft de popover open met de vernieuwde gegevens van hetzelfde event.
+  function refreshSelection() {
+    if (!selection) return;
+    const key = selection.item.item_key;
+    const loaded = [week, deadlineWeek].flatMap((shown) => shown?.days ?? []);
+    const updated = loaded.flatMap((day) => [...day.top, ...day.timed]).find((item) => item.item_key === key);
+    if (updated) selection = { ...selection, item: updated };
+  }
+
+  async function setPriority(item: WeekItem, priority: boolean) {
+    const others = item.overlaps.map((other) => other.key);
+    await call("set_priority", { item: item.item_key, others, priority });
+    await reloadAgenda();
+    refreshSelection();
+  }
+
+  async function setCancelled(item: WeekItem, cancelled: boolean) {
+    await call("set_cancelled", { item: item.item_key, cancelled });
+    await reloadAgenda();
+    refreshSelection();
+  }
+
   async function setColor(course: string, color: ColorName | null) {
     await call("set_course_color", { course, color });
-    await Promise.all([loadCalendar(), loadDeadlines()]);
+    // Een template deelt zijn kleur met zijn activiteiten: ook die lijst vernieuwen.
+    await Promise.all([reloadAgenda(), loadTemplates()]);
     // De popover blijft open en toont meteen de nieuwe kleur.
     const loaded = [week, deadlineWeek].flatMap((view) => view?.days ?? []);
     const updated = loaded.flatMap((day) => [...day.top, ...day.timed]).find((item) => item.course === course);
@@ -196,19 +277,21 @@
   // Sneltoetsen zoals in Apple Agenda. Niet tijdens het typen in een invoerveld.
   function onkeydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
-    if (place !== "agenda" || selection || target.closest("input, textarea")) return;
+    if (place !== "agenda" || selection || draft || editing || target.closest("input, textarea")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "ArrowLeft") move(-1);
     else if (event.key === "ArrowRight") move(1);
     else if (event.key === "t") goToToday();
     else if (event.key === "w") setView("week");
     else if (event.key === "m") setView("month");
+    else if (event.key === "n") openNew();
   }
 
   onMount(() => {
     loadCalendar();
     loadDeadlines();
     loadLinks();
+    loadTemplates();
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);
     return () => clearInterval(timer);
@@ -252,6 +335,9 @@
           {#if view === "week" && week}<p class="subtitle">Week {week.week_number}</p>{/if}
         </div>
         <div class="actions">
+          <button class="round" title="Activiteit toevoegen (N)" aria-label="Activiteit toevoegen" onclick={() => openNew()}>
+            <Icon name="plus" />
+          </button>
           <div class="segmented" role="group" aria-label="Weergave">
             <button class:selected={view === "week"} aria-pressed={view === "week"} onclick={() => setView("week")}>
               Week
@@ -276,10 +362,19 @@
       </header>
 
       {#if view === "week" && week}
-        <WeekGrid {week} {now} onselect={select} />
+        <WeekGrid {week} {now} onselect={select} onadd={addAt} />
       {:else if view === "month" && month}
         <MonthGrid {month} onday={openDay} />
       {/if}
+    {:else if place === "templates"}
+      <TemplatesPage
+        {templates}
+        onchange={async () => {
+          await loadTemplates();
+          await reloadAgenda();
+        }}
+        onplan={(template) => openNew(template.id)}
+      />
     {:else}
       <LinksPage {links} onchange={loadLinks} onopen={openLink} />
     {/if}
@@ -287,7 +382,29 @@
 </div>
 
 {#if selection}
-  <EventPopover {selection} onclose={() => (selection = null)} oncolor={setColor} />
+  <EventPopover
+    {selection}
+    onclose={() => (selection = null)}
+    oncolor={setColor}
+    onedit={editActivity}
+    ondelete={deleteActivity}
+    onpriority={setPriority}
+    oncancel={setCancelled}
+  />
+{/if}
+
+{#if draft || editing}
+  <ActivityDialog
+    {templates}
+    {draft}
+    {editing}
+    onclose={closeDialog}
+    onsaved={afterSave}
+    onmanage={() => {
+      closeDialog();
+      place = "templates";
+    }}
+  />
 {/if}
 
 <style>
@@ -383,11 +500,13 @@
   }
 
   .nav button:hover,
-  .sync:hover {
+  .sync:hover,
+  .round:hover {
     background: var(--bg-control);
   }
 
-  .sync {
+  .sync,
+  .round {
     display: grid;
     place-items: center;
     width: 30px;

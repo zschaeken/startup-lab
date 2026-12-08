@@ -114,7 +114,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 4 | Week view, plain style, with real data and sync status. Also: file locations that work on Windows and macOS | Done |
 | 5 | **Figma round 1:** Claude puts the plain week view in Figma as a starting point, Zjef designs it, Claude applies the design. Added 2026-12-08: a month view with a Week/Maand switch | In progress: Figma rounds 1 and 2 done, round 2 built in Svelte, tests pass, not yet checked in the app with real data |
 | 6 | Outlook details: course, room and teacher as separate fields | |
-| 7 | Activity templates: logic and a plain form | |
+| 7 | Activity templates: logic and a plain form | Done 2026-12-08 (plus date picker, priority and cancelled lessons) |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | After step 7 |
 | 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | |
 | 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | After step 9 |
@@ -153,6 +153,19 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - Links: table `links` in the same database. Only http and https links are accepted, because a `file://` link could start a program. Letter tiles, groups, search, favourites in the sidebar, delete in two clicks.
 - Keys: left and right for weeks or months, T for today, W and M for the view, Escape closes the popover.
 - The database is now schema version 2. Colours and links sit in their own tables, so a sync never deletes them.
+
+## Activity templates in the app (MVP step 7, 2026-12-08)
+- Templates: a "Templates" page in the sidebar. Four kinds: Werk, Training, Match, Anders. A template has a name, a location, usual hours (required for work), a break (work only) and a colour. Names are unique, because the colour hangs on the name (same system as the course colours).
+- Adding: a "+" button in the agenda toolbar (key N), a double-click on an empty spot in the week grid (rounded to the half hour, one hour long), or "Inplannen" on a template card. Pick a template and a date; the rest is filled in. "Iets anders" adds a one-off activity with its own title.
+- Per kind: a shift asks the date (hours and break from the template, can be changed). A training can repeat every week until a chosen date. A match asks the opponent, home or away and a meet-up time. The title becomes "Thuismatch tegen X" or "Uitmatch bij X"; an away match does not get the home address. Break and meet-up time end up as lines in the note, so they can be changed later like any text.
+- Stored as real rows (table `activities`, schema version 3), with their own title, location and times. So one training can be moved or removed without touching the others. Removing one of a weekly series asks "Alleen deze" or "Deze en volgende".
+- Editing a template: future activities that still have the old name or location follow. Past activities and activities changed by hand stay. Times never follow, because a shift that was moved by hand must stay moved. Deleting a template keeps its planned activities.
+- Times: typed in the time zone of the computer and stored in UTC, like the feeds. An end time before the start time means the next day (night shift 22:00 to 06:00). An hour that does not exist because of summer time (02:30 on the last Sunday of March) gives a clear error instead of a silent shift. A weekly repeat keeps the same local hour across the summer time change. Repeating stops after 53 weeks, so a typo in the year cannot create thousands of rows.
+- Different from the plan above: a training template does not store a usual weekday. The date you pick sets the weekday of the repeat. The 650 hours counter for work stays for later (idea E).
+- Date picker: an own Dutch picker (Monday first, "Vandaag", arrows and Page Up/Down) instead of `<input type="date">`. The built-in one follows the language of the WebView, which on Zjef's laptop is English with Sunday first, and a web page cannot change that.
+- Priority for overlaps (Zjef's request after the first try): the popover of an event that overlaps another one says "Overlapt met ..." with a "Voorrang geven" button. The chosen event stays normal with a small shadow; the events it overlaps turn striped and faded (also faded in the month view). Only events that really overlap count, not events that just touch (10:30 end, 10:30 start). Giving one event priority takes it away from the events it overlaps. The choice is stored locally (table `priorities`, schema version 4), keyed by the UID from the feed, so it survives a sync. When an activity is deleted, its priority goes too, because SQLite can reuse its number.
+- Cancelled lessons (Zjef's request): a cancelled lesson often stays in the Outlook feed. Every event that is not a deadline gets a "Gaat niet door" button in the popover. It then turns striped, faded and struck through, in the week and the month view, with a short note in the popover. "Gaat toch door" undoes it. A cancelled event no longer counts as an overlap, so there is nothing to choose. Stored locally (table `cancellations`, schema version 5) with the same keys as the priority, so it survives a sync.
+- Not yet: Figma round 2 for these screens (MVP step 8), and the Randstad import (future upgrade 6).
 
 ## Figma round 1 (MVP step 5, started 2026-12-08)
 - File: "Student Hub" in Zjef's own Education team (https://www.figma.com/design/izLbwbkL4EJbkCFc31nvZR). Page "Week view".
@@ -209,7 +222,7 @@ Zjef's feedback on round 1: card text got cut off in narrow columns, he wants to
 - Links dashboard: cards in groups (School, Werk, Tools) with a coloured letter tile, name and domain, a search field and a "Link toevoegen" button and card. Clicking opens the default browser.
 
 Open points for the build:
-- Course colours are stored locally (SQLite), keyed by course. How a Canvas deadline is matched to its Outlook course is not known yet (depends on MVP step 6). Until then a deadline uses the colour of its source.
+- Course colours are stored locally (SQLite), keyed by course. A Canvas deadline and an Outlook lesson of the same course share a colour since the "Round 2 in the app" build (course name from the Canvas title, course code dropped from the Outlook title).
 - Letter tiles are the default for now. Real site icons come later (idea 15): fetched once from the site itself and stored locally, never through a third-party service.
 - The time grid needs a rule for lessons that overlap (side by side, half width) and for activities outside 08:00 to 18:00 (the grid grows).
 

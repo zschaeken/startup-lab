@@ -1,6 +1,6 @@
 // Datums en teksten voor de UI. Alleen opmaak: de regels zelf staan in hub-core.
 
-import type { ColorName } from "./types.ts";
+import type { ActivityKind, ColorName } from "./types.ts";
 
 export const WEEKDAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
 
@@ -15,6 +15,13 @@ export const COLOR_NAMES: Record<ColorName, string> = {
   orange: "Oranje",
   teal: "Blauwgroen",
   brown: "Bruin",
+};
+
+export const KIND_LABELS: Record<ActivityKind, string> = {
+  work: "Werk",
+  training: "Training",
+  match: "Match",
+  free: "Anders",
 };
 
 const monthFormat = new Intl.DateTimeFormat("nl-BE", { month: "long" });
@@ -78,6 +85,18 @@ export function longDay(date: Date): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+const shortDateFormat = new Intl.DateTimeFormat("nl-BE", {
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+/** "di 8 dec. 2026" zonder punten: "di 8 dec 2026". */
+export function shortDate(date: Date): string {
+  return shortDateFormat.format(date).replaceAll(".", "");
+}
+
 /** "2 uur", "45 min" of "1 u 30 min". */
 export function durationText(startMinute: number, endMinute: number): string {
   const total = endMinute - startMinute;
@@ -95,6 +114,24 @@ export function hostname(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** Een datum als "2026-12-08", in lokale tijd (toISOString zou naar UTC omrekenen). */
+export function dateText(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+/** Minuten sinds middernacht als "14:30". Na middernacht telt hij opnieuw vanaf 00:00. */
+export function timeText(minute: number): string {
+  const wrapped = ((minute % 1440) + 1440) % 1440;
+  return `${pad(Math.floor(wrapped / 60))}:${pad(wrapped % 60)}`;
+}
+
+/** "14:30" als minuten sinds middernacht, of null bij lege of foute tekst. */
+export function parseTime(text: string): number | null {
+  const match = /^(\d{1,2}):(\d{2})/.exec(text.trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
 }
 
 export function pad(value: number): string {

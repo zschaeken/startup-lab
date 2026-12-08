@@ -35,9 +35,10 @@
     onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
   } = $props();
 
-  // Alleen schermen die al bestaan. Vandaag, Templates en Instellingen komen later.
+  // Alleen schermen die al bestaan. Vandaag en Instellingen komen later.
   const places: { id: Place; label: string; icon: IconName }[] = [
     { id: "agenda", label: "Agenda", icon: "calendar" },
+    { id: "templates", label: "Templates", icon: "layers" },
     { id: "links", label: "Links", icon: "globe" },
   ];
 

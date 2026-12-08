@@ -40,7 +40,8 @@
         >
           <span class="number">{parseDate(day.date).getDate()}</span>
           {#each all.slice(0, MAX_LINES) as item, index (index)}
-            <span class="line" data-color={item.color} title={item.title}>
+            <span class="line" class:yielded={item.yielded || item.cancelled}
+              class:cancelled={item.cancelled} data-color={item.color} title={item.title}>
               <span class="dot"></span>
               {#if item.start_time}<span class="time">{item.start_time}</span>{/if}
               <span class="title">{item.title}</span>
@@ -157,5 +158,14 @@
   .more {
     font-size: 11px;
     color: var(--label-2);
+  }
+
+  /* Wijkt voor een event met voorrang, zoals in de week. */
+  .line.yielded {
+    opacity: 0.45;
+  }
+
+  .line.cancelled .title {
+    text-decoration: line-through;
   }
 </style>

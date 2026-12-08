@@ -13,6 +13,29 @@ Format:
 
 ---
 
+## 2026-12-08: Mark a lesson as cancelled
+- What: "Gaat niet door" in the popover of every event that is not a deadline. The event turns striped, faded and struck through in the week and month view. Stored in a new table `cancellations` (schema version 5), new Tauri command `set_cancelled`. A cancelled event is left out of the overlap check. Deleting an activity also removes its marks.
+- Why: Zjef: a lesson can be cancelled while Outlook still shows it.
+- Choices: a local mark instead of hiding the event, because the feed may still change and the lesson should stay findable. Deadlines get no button: a deadline is handed in or not, it does not get cancelled.
+- Checked: `npm run check` (0 errors, 0 warnings). The dev app rebuilt with the new Rust code. In the running app a Wednesday lesson was marked as cancelled (striped and struck through in week and month view) and then set back. `cargo test -p hub-core` (112 passed) and `cargo clippy --workspace --all-targets` (no warnings), run after all three changes.
+- Files: src/crates/hub-core/src/{store,week}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/{EventPopover,WeekGrid,MonthGrid}.svelte, src/app/src/lib/types.ts, src/app/src/routes/+page.svelte, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+
+## 2026-12-08: Dutch date picker and priority for overlapping events
+- What: An own date picker (`DateField.svelte`): Dutch, Monday first, like the agenda. Priority for overlapping events: "Voorrang geven" in the popover, the other event turns striped and faded. Stored in a new table `priorities` (schema version 4). New Tauri command `set_priority`. `week.rs` now lists per event what really overlaps with it (`overlaps`, `yielded`).
+- Why: Zjef tried step 7. The built-in date picker was English with Sunday first, unlike the agenda. With two overlapping events it was not clear which one he actually goes to.
+- Choices: the built-in picker follows the WebView language and cannot be set from the page, so an own component. Priority is one choice per event, not per pair: simple to store, and giving one priority takes it away from what it overlaps. Keys are the feed UID, so a sync does not lose the choice.
+- Gotcha: a `transform` on the dialog made the picker's `position: fixed` relative to the dialog, so it got cut off. The dialog is now centred with `inset: 0; margin: auto`.
+- Checked: `npm run check` (0 errors, 0 warnings). The dev app rebuilt with the new Rust code. In the running app: the picker opens on top of the dialog in Dutch, Monday first; "Voorrang geven" on a Monday overlap made the other lesson striped; then removed again. `cargo test -p hub-core` (112 passed) and `cargo clippy --workspace --all-targets` (no warnings), run after all three changes.
+- Files: src/crates/hub-core/src/{store,week}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/{DateField,ActivityDialog,EventPopover,WeekGrid,MonthGrid}.svelte, src/app/src/lib/{format,types}.ts, src/app/src/routes/+page.svelte, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+
+## 2026-12-08: MVP step 7, own activities via templates
+- What: New `hub-core/src/activities.rs` (template and activity rules, with tests) and database schema version 3 with the tables `templates` and `activities`. The week and month view show activities next to the feeds (`Store::calendar_between`). New Tauri commands: `load_templates`, `save_template`, `delete_template`, `add_activities`, `update_activity`, `delete_activity`. In the app: a Templates page, a "Nieuwe activiteit" window (+ button, key N, double-click in the grid), and edit or delete in the popover of an activity.
+- Why: Zjef picked step 7 before step 6. Without his job and sports in it, the hub is not yet the one overview it should be.
+- Choices: an activity is a real row with its own values, so moving one shift or training never changes the others. Template colours reuse the course colour table. Break and meet-up time are lines in the note instead of extra columns. Details in `docs/product/hub-foundation.md`, section "Activity templates in the app".
+- Checked: `npm run check` (0 errors, 0 warnings). `cargo test -p hub-core` (112 passed) and `cargo clippy --workspace --all-targets` (no warnings). Zjef made his first templates in the running app.
+- Files: src/crates/hub-core/src/{activities,store,week,model,lib}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/{ActivityDialog,TemplatesPage,EventPopover,WeekGrid,Sidebar,Icon}.svelte, src/app/src/lib/{format,types}.ts, src/app/src/routes/+page.svelte, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: run the tests, try it in the app with a made-up template, then Figma round 2 for the template screens (step 8) or step 6.
+
 ## 2026-12-08: Calmer sidebar, deadlines follow the agenda
 - What: The source list in the sidebar became one status line at the bottom (summary rule `status::summarize`, with tests). Deadlines in the sidebar are grouped per day with the course in colour, and follow the week the agenda shows. Small deadline flags in the day headers of the week view. Week and month view stay on the same point in time when switching. The time grid fills the window height.
 - Why: Zjef asked if the sources had to be that visible, since the deadlines need the room. A Canvas deadline on Sunday 27/12 showed nowhere: the weekend was hidden and the sidebar was still on this week while the agenda showed week 52.

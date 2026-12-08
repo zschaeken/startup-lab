@@ -1,4 +1,4 @@
-// Zelfde vorm als de structs in hub-core (week.rs, status.rs, links.rs).
+// Zelfde vorm als de structs in hub-core (week.rs, status.rs, links.rs, activities.rs).
 // Verandert daar een veld, dan moet het hier ook veranderen.
 
 export type ColorName = "blue" | "green" | "indigo" | "purple" | "pink" | "orange" | "teal" | "brown";
@@ -22,6 +22,19 @@ export type WeekItem = {
   end_minute: number | null;
   lane: number;
   lanes: number;
+  /** Alleen bij een eigen activiteit. */
+  activity_id: number | null;
+  /** Hoort bij een wekelijkse reeks. */
+  repeats: boolean;
+  /** Sleutel om voorrang te geven. */
+  item_key: string;
+  /** De gebruiker koos dit event boven wat ermee overlapt. */
+  priority: boolean;
+  /** Overlapt met een event dat voorrang heeft: vager tonen. */
+  yielded: boolean;
+  /** Zelf aangeduid als "gaat niet door": vager en doorstreept. */
+  cancelled: boolean;
+  overlaps: { key: string; title: string; priority: boolean }[];
 };
 
 export type DayView = { date: string; is_today: boolean; top: WeekItem[]; timed: WeekItem[] };
@@ -49,7 +62,26 @@ export type Link = {
   letter: string;
 };
 
-export type Place = "agenda" | "links";
+export type ActivityKind = "work" | "training" | "match" | "free";
+
+export type Template = {
+  id: number;
+  kind: ActivityKind;
+  name: string;
+  location: string | null;
+  start_time: string | null;
+  end_time: string | null;
+  break_minutes: number;
+  color: ColorName;
+};
+
+/** Wat het formulier "Nieuwe activiteit" al ingevuld krijgt, bv. na een dubbelklik in het rooster. */
+export type ActivityDraft = { date: string; start_time: string; end_time: string; template_id: number | null };
+
+/** Een bestaande activiteit om aan te passen: het item uit de week en zijn dag. */
+export type ActivityEditTarget = { item: WeekItem; date: string };
+
+export type Place = "agenda" | "templates" | "links";
 
 /** Een deadline met de dag erbij, voor de lijst in de zijbalk. */
 export type DatedItem = { date: string; item: WeekItem };

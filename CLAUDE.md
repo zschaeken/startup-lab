@@ -35,7 +35,8 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Computer use can see the running dev app when you request access to "hub-app.exe" (the name "Student Hub" is not found).
 - The app is light by default, also when Windows is dark (Zjef's choice). Dark mode only comes back as a setting.
 - Sidebar simplified (2026-12-08): one status line at the bottom instead of a source list, deadlines grouped per day and following the agenda week, flags in the week view day headers.
-- Next step: Zjef reviews the new version, then MVP step 6 (Outlook details) or step 7 (own activities via templates), Zjef picks. Then MVP step 6 (Outlook details).
+- MVP step 7 built (2026-12-08): templates (work, training, match, other) and own activities in `hub-core/src/activities.rs`, schema version 3 (`templates`, `activities`). Templates page, "Nieuwe activiteit" window (+, N, double-click in the grid), edit and delete in the popover. Own Dutch date picker (Monday first) and "Voorrang geven" for overlapping events (schema version 4, table `priorities`), "Gaat niet door" for cancelled lessons (schema version 5, table `cancellations`). Tests (112) and clippy pass, checked in the running app.
+- Next step: MVP step 8 (Figma for the template screens) or step 6 (Outlook details), Zjef picks.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
@@ -68,6 +69,7 @@ Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `s
 - `src/crates/hub-core`: Rust library, shared logic (feeds, templates, SQLite).
 - `src/crates/hub-sync`: Rust program without window, started hourly by Windows Task Scheduler.
 - `src/app`: Tauri 2 window, Svelte 5 + SvelteKit 3 + TypeScript. SvelteKit 3 has no `svelte.config.js`: its config lives in the `sveltekit()` plugin in `vite.config.js`.
+- Never center a dialog with `transform`: it traps `position: fixed` children (like the date picker) inside it. Use `inset: 0; margin: auto`.
 - SvelteKit 3 removed `$lib`. Import shared code as `#lib/...` (set in `package.json` "imports") and write the `.ts` extension yourself, for example `#lib/format.ts`.
 - Cargo workspace root: `src/Cargo.toml`.
 - Zjef's laptop throttles under heavy CPU load. Rust builds are heavy: ask Zjef before running `cargo build`, `cargo test` or `npm run tauri dev`.

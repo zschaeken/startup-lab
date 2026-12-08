@@ -74,6 +74,28 @@ pub struct WeekItem {
     /// Overlappende events staan naast elkaar: kolom `lane` van `lanes`.
     pub lane: u32,
     pub lanes: u32,
+    /// Alleen bij een eigen activiteit: nodig om hem aan te passen of te verwijderen.
+    pub activity_id: Option<i64>,
+    /// True als de activiteit bij een wekelijkse reeks hoort.
+    pub repeats: bool,
+    /// Sleutel om voorrang te geven, zie `store::feed_item_key`.
+    pub item_key: String,
+    /// De gebruiker koos dit event boven wat ermee overlapt.
+    pub priority: bool,
+    /// Overlapt met een event dat voorrang heeft: de UI toont het vager.
+    pub yielded: bool,
+    /// De gebruiker duidde aan dat het niet doorgaat: vager en doorstreept.
+    pub cancelled: bool,
+    /// De events op dezelfde dag die echt overlappen in tijd (niet via via).
+    pub overlaps: Vec<Overlap>,
+}
+
+/// Een event dat overlapt, met genoeg om het in de popover te noemen en voorrang te verplaatsen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Overlap {
+    pub key: String,
+    pub title: String,
+    pub priority: bool,
 }
 
 /// Een maand als reeks volledige weken (maandag tot zondag), zoals een maandkalender.
@@ -121,8 +143,10 @@ pub fn build_week<Tz: TimeZone>(
     }
 
     for day in &mut days {
-        day.timed.sort_by_key(|item| item.start_minute);
+        // Bij hetzelfde beginuur staat het event met voorrang links.
+        day.timed.sort_by_key(|item| (item.start_minute, !item.priority));
         assign_lanes(&mut day.timed);
+        mark_overlaps(&mut day.timed);
     }
     let (first_hour, last_hour) = grid_hours(&days);
     WeekView { start: date_text(start), week_number: start.iso_week().week(), first_hour, last_hour, days }
@@ -206,12 +230,14 @@ fn item(event: &StoredEvent, chosen: &HashMap<String, String>) -> WeekItem {
         let split = titles::split_canvas_title(&event.title);
         (split.title, split.course)
     } else {
-        (event.title.clone(), None)
+        // Een eigen activiteit toont de naam van zijn template, zoals een deadline zijn vak.
+        (event.title.clone(), event.group.clone())
     };
-    // Canvas noemt het vak zelf. Voor Outlook halen we de vakcode van de titel,
-    // zodat de les dezelfde kleur krijgt als de deadline van dat vak.
+    // Canvas noemt het vak zelf, een activiteit zijn template. Voor Outlook halen we de
+    // vakcode van de titel, zodat de les dezelfde kleur krijgt als de deadline van dat vak.
     let course = match &course_name {
         Some(name) => colors::course_key(name),
+        None if event.activity_id.is_some() => colors::course_key(&title),
         None => colors::course_key(&titles::outlook_course(&title)),
     };
     let color = colors::color_for(&course, chosen);
@@ -232,6 +258,47 @@ fn item(event: &StoredEvent, chosen: &HashMap<String, String>) -> WeekItem {
         end_minute: None,
         lane: 0,
         lanes: 1,
+        activity_id: event.activity_id,
+        repeats: event.repeats,
+        item_key: event.item_key.clone(),
+        priority: event.priority,
+        yielded: false,
+        cancelled: event.cancelled,
+        overlaps: Vec::new(),
+    }
+}
+
+/// Zoekt per event wat er echt mee overlapt, en of het moet wijken voor een event met voorrang.
+/// Een les van 8:30 tot 10:30 en een shift van 10:30 tot 14:00 overlappen niet.
+/// Een event dat niet doorgaat, telt niet mee: daar moet je niets voor kiezen.
+fn mark_overlaps(items: &mut [WeekItem]) {
+    let spans: Vec<(u32, u32)> = items
+        .iter()
+        .map(|item| {
+            let start = item.start_minute.unwrap_or(0);
+            (start, item.end_minute.unwrap_or(start))
+        })
+        .collect();
+    for index in 0..items.len() {
+        let (start, end) = spans[index];
+        if items[index].cancelled {
+            continue;
+        }
+        let others: Vec<usize> = (0..items.len())
+            .filter(|&other| other != index && !items[other].cancelled)
+            .filter(|&other| start < spans[other].1 && spans[other].0 < end)
+            .collect();
+        let yielded = !items[index].priority && others.iter().any(|&other| items[other].priority);
+        let overlaps = others
+            .iter()
+            .map(|&other| Overlap {
+                key: items[other].item_key.clone(),
+                title: items[other].title.clone(),
+                priority: items[other].priority,
+            })
+            .collect();
+        items[index].yielded = yielded;
+        items[index].overlaps = overlaps;
     }
 }
 
@@ -324,6 +391,12 @@ mod tests {
             url: None,
             start: EventTime::from_db_text(start).unwrap(),
             end: EventTime::from_db_text(end).unwrap(),
+            activity_id: None,
+            group: None,
+            repeats: false,
+            item_key: format!("feed:Test:{title}"),
+            priority: false,
+            cancelled: false,
         }
     }
 
@@ -484,6 +557,65 @@ mod tests {
         assert_eq!(lesson.title, "Z12345 Voorbeeldvak (V)", "Outlook-titels blijven voorlopig volledig");
         assert_eq!(lesson.course, "Voorbeeldvak");
         assert_eq!(lesson.color, "pink");
+    }
+
+    #[test]
+    fn event_with_priority_makes_overlapping_events_yield() {
+        // In Brussel: A 08:30-10:30 met voorrang, B 09:00-10:00 overlapt, C 10:30-11:00 sluit gewoon aan.
+        let mut first = event("A", "2026-12-08T07:30:00Z", "2026-12-08T09:30:00Z");
+        first.priority = true;
+        let events = [
+            first,
+            event("B", "2026-12-08T08:00:00Z", "2026-12-08T09:00:00Z"),
+            event("C", "2026-12-08T09:30:00Z", "2026-12-08T10:00:00Z"),
+        ];
+        let view = week("2026-12-07", &events);
+        let timed = &view.days[1].timed;
+        let overlap_titles: Vec<Vec<&str>> =
+            timed.iter().map(|item| item.overlaps.iter().map(|o| o.title.as_str()).collect()).collect();
+        assert_eq!(overlap_titles, vec![vec!["B"], vec!["A"], vec![]]);
+        let yielded: Vec<bool> = timed.iter().map(|item| item.yielded).collect();
+        assert_eq!(yielded, vec![false, true, false]);
+        assert_eq!(timed[1].overlaps[0].key, "feed:Test:A");
+    }
+
+    #[test]
+    fn cancelled_event_does_not_count_as_overlap() {
+        let mut lesson = event("Les", "2026-12-08T13:00:00Z", "2026-12-08T15:00:00Z");
+        lesson.cancelled = true;
+        let shift = event("Shift", "2026-12-08T14:00:00Z", "2026-12-08T17:00:00Z");
+        let view = week("2026-12-07", &[lesson, shift]);
+        let timed = &view.days[1].timed;
+        assert!(timed[0].cancelled);
+        assert!(timed.iter().all(|item| item.overlaps.is_empty() && !item.yielded));
+    }
+
+    #[test]
+    fn event_with_priority_goes_left_when_both_start_together() {
+        let mut shift = event("Shift", "2026-12-08T13:00:00Z", "2026-12-08T17:00:00Z");
+        shift.priority = true;
+        let lesson = event("Les", "2026-12-08T13:00:00Z", "2026-12-08T15:00:00Z");
+        let view = week("2026-12-07", &[lesson, shift]);
+        assert_eq!(titles(&view.days[1].timed), vec!["Shift", "Les"]);
+        assert_eq!(lanes(&view.days[1].timed), vec![(0, 2), (1, 2)]);
+    }
+
+    #[test]
+    fn activity_shows_its_template_and_uses_its_color() {
+        let mut shift = event("Testjob", "2026-12-12T08:00:00Z", "2026-12-12T16:00:00Z");
+        shift.kind = "work".to_string();
+        shift.activity_id = Some(7);
+        shift.group = Some("Testjob".to_string());
+        let mut chosen = HashMap::new();
+        chosen.insert("Testjob".to_string(), "orange".to_string());
+        let week = build_week(date("2026-12-07"), date("2026-12-07"), &[shift], &Brussels, &chosen);
+
+        let item = &week.days[5].timed[0];
+        assert_eq!(item.course_name.as_deref(), Some("Testjob"));
+        assert_eq!(item.color, "orange");
+        assert_eq!(item.activity_id, Some(7));
+        assert!(!item.is_deadline);
+        assert_eq!(item.start_time.as_deref(), Some("09:00"));
     }
 
     #[test]

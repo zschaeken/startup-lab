@@ -2,23 +2,45 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "./Icon.svelte";
   import { COLORS, COLOR_NAMES, durationText, longDay, parseDate } from "./format.ts";
-  import type { ColorName, Selection } from "./types.ts";
+  import type { ColorName, Selection, WeekItem } from "./types.ts";
 
   let {
     selection,
     onclose,
     oncolor,
+    onedit,
+    ondelete,
+    onpriority,
+    oncancel,
   }: {
     selection: Selection;
     onclose: () => void;
     oncolor: (course: string, color: ColorName | null) => void;
+    /** Alleen voor eigen activiteiten. */
+    onedit: (item: WeekItem, date: string) => void;
+    /** `following`: ook de volgende activiteiten van dezelfde wekelijkse reeks. */
+    ondelete: (item: WeekItem, following: boolean) => void;
+    onpriority: (item: WeekItem, priority: boolean) => void;
+    oncancel: (item: WeekItem, cancelled: boolean) => void;
   } = $props();
 
   const WIDTH = 320;
   const MARGIN = 12;
 
   let height = $state(0);
+  // Verwijderen in twee klikken. Bij een reeks kies je in de tweede klik hoeveel.
+  let confirmDelete = $state(false);
   const item = $derived(selection.item);
+  const isActivity = $derived(item.activity_id !== null);
+
+  // Wat er bij een overlap staat: wie gaat voor, of dat er nog niets gekozen is.
+  const overlapText = $derived.by(() => {
+    const names = item.overlaps.map((other) => other.title).join(", ");
+    if (item.priority) return `Gaat voor op ${names}.`;
+    const winner = item.overlaps.find((other) => other.priority);
+    if (winner) return `${winner.title} gaat voor.`;
+    return `Overlapt met ${names}. Kies wat voorgaat.`;
+  });
 
   // Liefst rechts van het blok; past dat niet, dan links. Verticaal altijd binnen het venster.
   const left = $derived.by(() => {
@@ -77,17 +99,62 @@
     <span class="when-time">{when}</span>
   </div>
 
+  {#if item.cancelled}
+    <div class="cancelled-note">
+      <span class="when-label">Gaat niet door</span>
+      <p>Je duidde aan dat dit niet doorgaat. Het staat nog in de agenda tot de bron het weghaalt.</p>
+    </div>
+  {/if}
+
+  {#if item.overlaps.length > 0}
+    <div class="overlap" class:yielded={item.yielded}>
+      <span class="when-label">Overlapt</span>
+      <p>{overlapText}</p>
+      <button class="action" onclick={() => onpriority(item, !item.priority)}>
+        {item.priority ? "Voorrang weghalen" : "Voorrang geven"}
+      </button>
+    </div>
+  {/if}
+
   {#if item.location}
     <div class="row"><span class="label">Locatie</span><span class="value">{item.location}</span></div>
   {/if}
   {#if description}
     <div class="description">{description}</div>
   {/if}
+  {#if isActivity && item.repeats}
+    <p class="repeats"><Icon name="repeat" size={12} /> Elke week, tot je hem schrapt</p>
+  {/if}
   {#if item.url}
     <button class="open" onclick={() => openUrl(item.url!)}>
       {item.kind === "canvas" ? "Open in Canvas" : "Link openen"}
       <Icon name="arrowUpRight" size={13} />
     </button>
+  {/if}
+
+  <!-- Een deadline gaat niet "niet door": die lever je in of niet. -->
+  {#if !item.is_deadline}
+    <div class="actions">
+      <button class="action" onclick={() => oncancel(item, !item.cancelled)}>
+        {item.cancelled ? "Gaat toch door" : "Gaat niet door"}
+      </button>
+    </div>
+  {/if}
+
+  {#if isActivity}
+    <div class="actions">
+      <button class="action" onclick={() => onedit(item, selection.date)}>
+        <Icon name="pencil" size={13} /> Aanpassen
+      </button>
+      {#if !confirmDelete}
+        <button class="action" onclick={() => (confirmDelete = true)}><Icon name="trash" size={13} /> Verwijderen</button>
+      {:else if item.repeats}
+        <button class="danger" onclick={() => ondelete(item, false)}>Alleen deze</button>
+        <button class="danger" onclick={() => ondelete(item, true)}>Deze en volgende</button>
+      {:else}
+        <button class="danger" onclick={() => ondelete(item, false)}>Echt verwijderen</button>
+      {/if}
+    </div>
   {/if}
 
   <div class="colors">
@@ -106,7 +173,7 @@
       {/each}
     </div>
     <p class="hint">
-      Voor alle lessen en deadlines van {item.course}.
+      {isActivity ? "Voor alle activiteiten van" : "Voor alle lessen en deadlines van"} {item.course}.
       <button class="link" onclick={() => oncolor(item.course, null)}>Standaardkleur</button>
     </p>
   </div>
@@ -247,6 +314,78 @@
     background: var(--accent);
     color: #fff;
     font-weight: 600;
+  }
+
+  .cancelled-note {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .cancelled-note p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
+  .overlap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--separator);
+  }
+
+  .overlap p {
+    margin: 0;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .overlap.yielded p {
+    color: var(--label-2);
+  }
+
+  .repeats {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .action,
+  .danger {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .action {
+    background: var(--bg-control);
+  }
+
+  .action:hover {
+    filter: brightness(0.96);
+  }
+
+  .danger {
+    background: var(--status-failed);
+    color: #fff;
   }
 
   .colors {

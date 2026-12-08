@@ -7,10 +7,13 @@
     week,
     now,
     onselect,
+    onadd,
   }: {
     week: WeekView;
     now: Date;
     onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
+    /** Dubbelklik op een lege plek: nieuwe activiteit op die dag en dat uur. */
+    onadd: (date: string, minute: number) => void;
   } = $props();
 
   // Een uur is minstens zo hoog: kleiner wordt een les van een uur onleesbaar.
@@ -57,6 +60,15 @@
 
   function blockHeight(item: WeekItem): number {
     return Math.max(18, y(item.end_minute ?? 0) - y(item.start_minute ?? 0) - 2);
+  }
+
+  // Afronden op een half uur: zo begint een nieuwe activiteit op een rond uur, zoals in Apple Agenda.
+  function addAt(event: MouseEvent, date: string) {
+    if ((event.target as HTMLElement).closest(".block")) return;
+    const column = event.currentTarget as HTMLElement;
+    const offset = event.clientY - column.getBoundingClientRect().top;
+    const minute = week.first_hour * 60 + Math.max(0, Math.floor((offset / hourPx) * 2)) * 30;
+    onadd(date, minute);
   }
 
   function blockStyle(item: WeekItem): string {
@@ -107,6 +119,7 @@
           {#each allDay(day) as item, index (index)}
             <button
               class="chip"
+              class:cancelled={item.cancelled}
               data-color={item.color}
               title={item.title}
               onclick={(event) => onselect(item, day.date, event.currentTarget)}
@@ -128,7 +141,9 @@
       </div>
 
       {#each days as { day } (day.date)}
-        <div class="column">
+        <!-- Dubbelklik is een snelkoppeling voor de muis. Met het toetsenbord: de plusknop of N. -->
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div class="column" ondblclick={(event) => addAt(event, day.date)}>
           {#each hours.slice(1) as hour (hour)}
             <div class="line" style="top: {y(hour * 60)}px"></div>
           {/each}
@@ -137,9 +152,12 @@
             <button
               class="block"
               class:short={blockHeight(item) < 34}
+              class:priority={item.priority && item.overlaps.length > 0}
+              class:yielded={item.yielded || item.cancelled}
+              class:cancelled={item.cancelled}
               data-color={item.color}
               style={blockStyle(item)}
-              title="{item.title}, {item.start_time} - {item.end_time}"
+              title="{item.title}, {item.start_time} - {item.end_time}{item.priority && item.overlaps.length > 0 ? ' (voorrang)' : ''}{item.yielded ? ' (een ander event gaat voor)' : ''}{item.cancelled ? ' (gaat niet door)' : ''}"
               onclick={(event) => onselect(item, day.date, event.currentTarget)}
             >
               <span class="block-title">{item.title}</span>
@@ -354,6 +372,34 @@
     overflow: hidden;
     text-overflow: ellipsis;
     opacity: 0.85;
+  }
+
+  /* Voorrang: het gekozen blok ligt bovenop en krijgt een schaduw. */
+  .block.priority {
+    z-index: 1;
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.18);
+  }
+
+  /* Wijkt voor een blok met voorrang: gestreept en vager, maar nog leesbaar. */
+  .block.yielded {
+    background: repeating-linear-gradient(135deg, var(--tint) 0 6px, transparent 6px 12px);
+    border-left-style: dashed;
+    opacity: 0.6;
+  }
+
+  .block.yielded .block-title {
+    font-weight: 500;
+  }
+
+  /* Gaat niet door: ook doorstreept, zodat je het verschil ziet met een blok dat moet wijken. */
+  .block.cancelled .block-title,
+  .chip.cancelled .chip-title {
+    text-decoration: line-through;
+  }
+
+  .chip.cancelled {
+    background: repeating-linear-gradient(135deg, var(--tint) 0 6px, transparent 6px 12px);
+    opacity: 0.6;
   }
 
   /* Een kort blok (bv. 30 min) heeft alleen plaats voor de titel. */

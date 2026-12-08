@@ -3,6 +3,7 @@
 //! Zowel `hub-sync` (achtergrond) als de app (venster) gebruiken deze crate,
 //! zodat de regels voor feeds, instellingen en opslag maar op een plek staan.
 
+pub mod activities;
 pub mod colors;
 pub mod feed;
 pub mod fetch;

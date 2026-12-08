@@ -9,17 +9,8 @@ pub enum SourceKind {
     Canvas,
     /// Gepubliceerde Outlook-kalender (ICS-link): lessen en eigen afspraken.
     Outlook,
-    /// Zelf ingegeven via een activiteit-template (job, training, match).
+    /// Zelf ingegeven via een activiteit-template (job, training, match), zie `activities`.
     Manual,
-}
-
-/// Soort activiteit-template. Het soort bepaalt welke velden gevraagd worden.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TemplateKind {
-    WorkShift,
-    Training,
-    Match,
-    Free,
 }
 
 /// Wanneer een event plaatsvindt.
