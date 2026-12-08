@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: Detail popover design in Figma
+- What: Designed what opens when you click an activity: a popover with an arrow next to the clicked card. Two kinds: lesson (time and duration, room, teacher, course code, source) and deadline (due date with time left, description of up to 4 lines, "Open in Canvas" button, source). New components Detail/Row, Popover/Lesson and Popover/Deadline, plus two example screens on the week view.
+- Why: Zjef asked what the pop-up for an activity will look like. A popover keeps the week visible, unlike a full-screen sheet, and fits a desktop app.
+- Note: teacher, course code and lesson type depend on MVP step 6 (reading the Outlook description).
+- Files: docs/product/hub-foundation.md, REPORT.md (the design itself lives in Figma)
+- Next: Zjef iterates the designs in Figma, then Claude builds week view, month view and popover in Svelte.
+
 ## 2026-12-08: Month view design in Figma
 - What: Added a month view to the Figma file in the same iOS style (light and dark): month grid in one white card, today as a blue circle, at most 3 compact event lines per day (deadlines first), "+N meer" for the rest. Added a Week/Maand switch to the header of both views. New components: Segmented control, Month/Event line, Month/Date. Moved the week screens down so they no longer overlap the components.
 - Why: Zjef wants a monthly view next to the week view, to plan ahead (deadlines, busy weeks).

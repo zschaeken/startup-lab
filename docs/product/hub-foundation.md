@@ -145,6 +145,10 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - Demo data is made up (no real courses or rooms), because Figma is an online service.
 - Font: Inter in Figma. SF Pro shows up in Figma's font list but is missing when rendered, and Apple's licence only allows SF Pro on Apple platforms. In the app the CSS asks for the system font first, so a Mac shows SF Pro and Windows shows Segoe UI.
 - Month view (added on Zjef's request): one white card with the month grid (Monday first), thin lines between days, today as a blue circle, days of other months in light grey. Each day shows at most 3 compact lines (Canvas deadlines first, then lessons); more becomes "+N meer". A Week/Maand switch (segmented control) sits in the header of both views. Extra components: Segmented control, Month/Event line, Month/Date.
+- Detail popover (added on Zjef's request): clicking a card opens a white popover with a small arrow next to that card, like the macOS Calendar app. No dark overlay, so the week stays visible. It closes with Esc or a click outside.
+  - Lesson: course title and type (for example "Hoorcollege"), day and time with duration, then rows for room, teacher and course code, and at the bottom the source with its sync status. Teacher, course code and type come from the Outlook description, so they need MVP step 6. Until then the popover shows title, time, room and the raw description.
+  - Deadline: title and course, due date and time with "nog 5 uur" in orange, up to 4 lines of the description, rows for course and type, and an "Open in Canvas" button that opens the assignment in the normal browser (the link is already stored).
+  - Components: Detail/Row, Popover/Lesson, Popover/Deadline. Two example screens show both popovers on the week view.
 - The connector reports Zjef's seat as "View", but creating and editing the file works.
 - Next: Zjef changes the design in Figma, then Claude reads the frames and applies them in Svelte.
 
