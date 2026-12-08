@@ -16,7 +16,7 @@ Format:
 ## 2026-12-08: Choice Zacht or Duidelijk for the photo
 - What: Instellingen has a second switch under the photo: Zacht (as before) or Duidelijk. Duidelijk uses less blur (14 instead of 40 px), less white over the photo and no separate content layer, with whiter cards and darker grey text to keep it readable. Stored as `photo_style` in table `preferences` (`PhotoStyle` in `appearance.rs`, with tests).
 - Why: Zjef liked the readable version but could not tell what was on his photo. Two tested styles instead of a slider, because every style must stay readable and a slider has in-between values nobody checked.
-- Checked: `npm run check` (0 errors), the running `tauri dev` rebuilt the Rust part without errors. In the app with Zjef's own photo: Duidelijk shows the photo clearly, and Agenda, sidebar and Instellingen stay readable. Zacht looks the same as before. Rust tests: in the Mac build after this push. The app is left on Duidelijk.
+- Checked: `npm run check` (0 errors), the running `tauri dev` rebuilt the Rust part without errors. In the app with Zjef's own photo: Duidelijk shows the photo clearly, and Agenda, sidebar and Instellingen stay readable. Zacht looks the same as before. Mac build after this push passed (131 tests, clippy with `-D warnings`, dmg). The build for the previous commit was cancelled by this newer one. The app is left on Duidelijk.
 - Files: src/crates/hub-core/src/{appearance,store}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/{SettingsPage.svelte,theme.css,types.ts}, src/app/src/routes/+page.svelte, docs/decisions/0004-glass-background.md, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
 
 ## 2026-12-08: Photo background readable with fixed acrylic layers, slider removed
