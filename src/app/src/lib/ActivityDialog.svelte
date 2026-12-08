@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import DateField from "./DateField.svelte";
   import Icon from "./Icon.svelte";
-  import { COLORS, COLOR_NAMES, parseDate, parseTime, timeText } from "./format.ts";
+  import { COLORS, COLOR_NAMES, parseDate, parseTime, sentence, timeText } from "./format.ts";
   import type { ActivityDraft, ActivityEditTarget, ColorName, Template, WeekItem } from "./types.ts";
 
   // Nieuwe activiteit en Activiteit aanpassen (Figma "3. Activiteiten en sjablonen").
@@ -112,11 +112,6 @@
     if (minute !== null && !endTime) endTime = timeText(minute + 60);
   }
 
-  // Rust geeft fouten in kleine letters ("vul de titel in"): als zin tonen.
-  function sentence(text: string): string {
-    return text.charAt(0).toUpperCase() + text.slice(1) + ".";
-  }
-
   // "Bewaar als sjabloon": eerst het sjabloon, dan hoort de activiteit er meteen bij
   // en deelt ze zijn kleur.
   async function templateForSave(times: { start_time: string; end_time: string }): Promise<number | null> {
@@ -166,7 +161,7 @@
       onclose();
       await onsaved(date);
     } catch (err) {
-      formError = sentence(String(err));
+      formError = sentence(err);
     } finally {
       saving = false;
     }

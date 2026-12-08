@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: app check group B, error messages stay
+- What: an error from the page no longer disappears when any other command succeeds (K1). The page remembers which command failed and clears the message only when that command works again or when you close it. A closed message does not come back every minute while it is the same error. The message is a small bar at the bottom of the window, outside `.app`, so it also shows in Instellingen and on the welcome screen. One `sentence()` in `format.ts` replaces the five copies in the dialogs, and the link window uses it too (part of V7). The Dutch wording of database and network errors comes with the Rust part.
+- Why: a failed sync showed nothing: the next successful call wiped the message within the same second.
+- Check: svelte-check 0 errors. Browser with demo scenario `syncfail`: the message stays after other calls, is visible in Instellingen and closes with its button.
+- Files: src/app/src/routes/+page.svelte, src/app/src/lib/format.ts, src/app/src/lib/{ActivityDialog, FeedDialog, GuideDialog, LinkDialog, SettingsPage, TemplateDialog}.svelte, REPORT.md
+- Next: group C (favourites in the sidebar).
+
 ## 2026-12-08: app check group A, small fixes
 - What: ten small points of `docs/product/app-check.md`. The guide picture keeps its size in a low window, so the markings point at the right button again (K6). On Start the menu "Kaart toevoegen" and the search results close with a click next to them, and Escape closes the menu first and the edit mode after (K10). The minus buttons of the first column are no longer cut off (K11). "Start is leeg" only shows once the layout is loaded (K12). The date field says "Kies datum" on one line and the calendar height follows the number of weeks, so it opens above the field only when it does not fit below (K13). "08:30 · B204" has its space back (K14). A link from the popover that fails to open shows the error (K15). The clock and the red line tick on the minute itself through `lib/ticker.ts` (K16). The hint in "Agenda aanpassen" is a plain sentence (V8). The window stays empty until the app knows the background and whether the welcome screen is needed, so nothing flashes at start (V11).
 - Why: Zjef chose to fix all groups. These are the certain ones without a design choice.

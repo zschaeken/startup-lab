@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import Icon from "./Icon.svelte";
+  import { sentence } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import type { FeedRow } from "./types.ts";
 
@@ -29,10 +30,6 @@
   let busy = $state(false);
   let problem = $state<string | null>(null);
 
-  function sentence(text: string): string {
-    return text.charAt(0).toUpperCase() + text.slice(1) + ".";
-  }
-
   async function run(action: () => Promise<unknown>) {
     busy = true;
     try {
@@ -40,7 +37,7 @@
       problem = null;
       onsaved();
     } catch (err) {
-      problem = sentence(String(err));
+      problem = sentence(err);
     } finally {
       busy = false;
     }
@@ -51,7 +48,7 @@
       url = await invoke<string>("load_feed_url", { id: feed.id });
       shown = true;
     } catch (err) {
-      problem = sentence(String(err));
+      problem = sentence(err);
     }
   }
 

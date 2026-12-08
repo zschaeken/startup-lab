@@ -17,7 +17,16 @@
   import TitleBar from "#lib/TitleBar.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
   import WelcomeScreen from "#lib/WelcomeScreen.svelte";
-  import { dateText, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
+  import {
+    dateText,
+    monthYear,
+    monthsBetween,
+    parseDate,
+    rangeTitle,
+    sentence,
+    timeText,
+    weeksBetween,
+  } from "#lib/format.ts";
   import { defaultLayout, groupNames, layoutJson, parseLayout } from "#lib/start.ts";
   import { everyMinute } from "#lib/ticker.ts";
   import type {
@@ -68,7 +77,11 @@
   let deadlineWeek = $state<WeekView | null>(null);
   let selection = $state<Selection | null>(null);
   let syncing = $state(false);
-  let error = $state<string | null>(null);
+  // De laatste fout, met de opdracht die ze gaf. Ze blijft staan tot die opdracht weer lukt
+  // of tot je ze sluit. Vroeger wiste elke andere geslaagde opdracht ze meteen weer.
+  let error = $state<{ source: string; text: string } | null>(null);
+  // Een melding die je sloot komt niet elke minuut terug zolang het dezelfde fout is.
+  let dismissed = $state<string | null>(null);
   let now = $state(new Date());
   // Pas tekenen als we weten of er een foto is en of het welkomstscherm moet komen.
   // Anders flitst eerst het gewone scherm zonder foto voorbij.
@@ -147,12 +160,29 @@
   async function call<T>(command: string, args?: Record<string, unknown>): Promise<T | null> {
     try {
       const result = await invoke<T>(command, args);
-      error = null;
+      solved(command);
       return result;
     } catch (err) {
-      error = String(err);
+      report(command, err);
       return null;
     }
+  }
+
+  function report(source: string, err: unknown) {
+    const text = sentence(err);
+    if (dismissed === `${source}: ${text}`) return;
+    error = { source, text };
+  }
+
+  // De opdracht lukte: haar oude foutmelding is niet meer waar.
+  function solved(source: string) {
+    if (error?.source === source) error = null;
+    if (dismissed?.startsWith(`${source}: `)) dismissed = null;
+  }
+
+  function dismissError() {
+    if (error) dismissed = `${error.source}: ${error.text}`;
+    error = null;
   }
 
   async function loadCalendar() {
@@ -429,7 +459,7 @@
 
   // Openen in de browser kan mislukken (kapotte link, geen browser): toon dat in plaats van niets.
   function openExternal(url: string) {
-    openUrl(url).catch((err) => (error = String(err)));
+    openUrl(url).catch((err) => report("open_url", err));
   }
 
   function openLink(link: Link) {
@@ -456,8 +486,9 @@
       // De oude URL vrijgeven, anders blijft de vorige foto in het geheugen.
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       photoUrl = bytes.byteLength > 0 ? URL.createObjectURL(new Blob([bytes])) : null;
+      solved("load_appearance");
     } catch (err) {
-      error = String(err);
+      report("load_appearance", err);
     }
   }
 
@@ -529,9 +560,6 @@
       />
 
       <main>
-        {#if error}
-          <p class="problem">{error}</p>
-        {/if}
         {#if overview?.problem}
           <p class="problem">{overview.problem}<br /><code>{overview.settings_path}</code></p>
         {:else if overview && overview.feeds.length === 0}
@@ -599,6 +627,14 @@
     {/if}
   </div>
 </div>
+
+<!-- Buiten .app, zodat de melding op elk scherm te zien is, ook in Instellingen en bij het welkom. -->
+{#if error}
+  <div class="alert" role="alert">
+    <span>{error.text}</span>
+    <button aria-label="Melding sluiten" title="Sluiten" onclick={dismissError}><Icon name="close" size={13} /></button>
+  </div>
+{/if}
 
 {#if editingFeed}
   <FeedDialog
@@ -866,5 +902,42 @@
     border-left: 3px solid var(--status-failed);
     border-radius: 4px;
     background: var(--bg-card);
+  }
+
+  /* Foutmelding onderaan in het midden. Gecentreerd met marges, zonder transform. */
+  .alert {
+    position: fixed;
+    inset: auto 16px 16px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: fit-content;
+    max-width: min(520px, calc(100vw - 32px));
+    box-sizing: border-box;
+    margin: 0 auto;
+    padding: 8px 8px 8px 12px;
+    border-left: 3px solid var(--status-failed);
+    border-radius: 8px;
+    background: var(--bg-card);
+    box-shadow: var(--shadow-popover);
+    font-size: 12px;
+  }
+
+  .alert button {
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
+    color: var(--label-2);
+  }
+
+  .alert button:hover {
+    background: var(--bg-control);
   }
 </style>

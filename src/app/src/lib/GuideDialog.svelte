@@ -3,6 +3,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "./Icon.svelte";
   import { APP_NAME } from "./brand.ts";
+  import { sentence } from "./format.ts";
   import { GUIDES, KINDS, LINK_HINTS, kindInfo } from "./guide.ts";
   import type { FeedKind, FeedRow } from "./types.ts";
 
@@ -45,10 +46,6 @@
     return `${kindInfo(chosen).label} koppelen`;
   });
 
-  function sentence(text: string): string {
-    return text.charAt(0).toUpperCase() + text.slice(1) + ".";
-  }
-
   function choose(next: FeedKind) {
     chosen = next;
     stepIndex = 0;
@@ -81,14 +78,14 @@
       problem = null;
       ondone();
     } catch (err) {
-      problem = sentence(String(err));
+      problem = sentence(err);
     } finally {
       saving = false;
     }
   }
 
   function openPage(target: string) {
-    openUrl(target).catch((err) => (problem = sentence(String(err))));
+    openUrl(target).catch((err) => (problem = sentence(err)));
   }
 
   function onkeydown(event: KeyboardEvent) {

@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
+  import { sentence } from "./format.ts";
   import type { Link } from "./types.ts";
 
   // Link toevoegen of aanpassen, vanuit Start. Vervangt het formulier van de oude pagina Links.
@@ -46,7 +47,7 @@
       await onsaved(saved);
     } catch (err) {
       // Rust controleert de naam en de link (alleen http en https). Zijn fouttekst tonen we hier.
-      formError = String(err);
+      formError = sentence(err);
     } finally {
       saving = false;
     }

@@ -2,7 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
-  import { COLORS, COLOR_NAMES, KIND_LABELS } from "./format.ts";
+  import { COLORS, COLOR_NAMES, KIND_LABELS, sentence } from "./format.ts";
   import type { ActivityKind, ColorName, Template } from "./types.ts";
 
   // "Sjabloon wijzigen" uit Instellingen > Sjablonen. Vervangt de oude pagina Templates.
@@ -44,10 +44,6 @@
   let confirmDelete = $state(false);
   let formError = $state<string | null>(null);
 
-  function sentence(text: string): string {
-    return text.charAt(0).toUpperCase() + text.slice(1) + ".";
-  }
-
   async function act(action: () => Promise<unknown>) {
     if (saving) return;
     saving = true;
@@ -56,7 +52,7 @@
       onclose();
       await onsaved();
     } catch (err) {
-      formError = sentence(String(err));
+      formError = sentence(err);
     } finally {
       saving = false;
     }

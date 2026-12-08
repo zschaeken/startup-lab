@@ -107,6 +107,17 @@ export function durationText(startMinute: number, endMinute: number): string {
   return `${hours} u ${minutes} min`;
 }
 
+/**
+ * Een fout als zin voor de gebruiker. Rust geeft fouten in kleine letters en zonder punt
+ * ("vul de titel in"), want daar worden ze soms aan elkaar geplakt.
+ */
+export function sentence(error: unknown): string {
+  const text = String(error).trim();
+  if (text === "") return "Er ging iets mis.";
+  const end = /[.!?]$/.test(text) ? "" : ".";
+  return text.charAt(0).toUpperCase() + text.slice(1) + end;
+}
+
 /** "canvas.school.be" uit een volledige link, zonder "www.". */
 export function hostname(url: string): string {
   try {

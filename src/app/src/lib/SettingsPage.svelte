@@ -5,7 +5,7 @@
   import Icon, { type IconName } from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import { APP_NAME } from "./brand.ts";
-  import { KIND_LABELS } from "./format.ts";
+  import { KIND_LABELS, sentence } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import type { Appearance, FeedRow, SettingsCategory, Template } from "./types.ts";
 
@@ -114,11 +114,6 @@
   }
 
   // ---- Algemeen ----
-  // Rust geeft fouten in kleine letters ("kies eerst een foto"): als zin tonen.
-  function sentence(text: string): string {
-    return text.charAt(0).toUpperCase() + text.slice(1) + ".";
-  }
-
   // Null zolang we het systeem nog niet gevraagd hebben: dan staat de schakelaar grijs.
   let backgroundSync = $state<boolean | null>(null);
   let openAtLogin = $state<boolean | null>(null);
@@ -133,7 +128,7 @@
         invoke<boolean>("load_open_at_login"),
       ]);
     } catch (err) {
-      switchProblem = sentence(String(err));
+      switchProblem = sentence(err);
     }
     version = await getVersion().catch(() => "");
   });
@@ -150,7 +145,7 @@
       switchProblem = null;
     } catch (err) {
       input.checked = current === true;
-      switchProblem = sentence(String(err));
+      switchProblem = sentence(err);
     } finally {
       switchBusy = false;
     }
@@ -169,7 +164,7 @@
       problem = null;
       await onchange();
     } catch (err) {
-      problem = sentence(String(err));
+      problem = sentence(err);
     } finally {
       busy = false;
     }
