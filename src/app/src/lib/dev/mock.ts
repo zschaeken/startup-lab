@@ -268,7 +268,7 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return 1;
     case "sync_now":
       await wait(1500);
-      if (scenario() === "syncfail") throw "databasefout: database is locked";
+      if (scenario() === "syncfail") throw "de gegevens zijn even bezet, wellicht werkt de app net bij. Probeer het zo opnieuw";
       return null;
     case "add_activities":
     case "update_activity":

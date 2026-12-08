@@ -68,14 +68,35 @@ fn describe_error(err: ureq::Error) -> String {
             "geen verbinding met de server (geen internet?)".to_string()
         }
         ureq::Error::BodyExceedsLimit(_) => "de feed is te groot (meer dan 20 MB)".to_string(),
-        ureq::Error::Io(io_err) => format!("netwerkfout ({:?})", io_err.kind()),
+        ureq::Error::Io(io_err) => describe_io(io_err.kind()),
         _ => "onbekende fout bij het ophalen".to_string(),
+    }
+}
+
+/// Een fout van het netwerk zelf. Alleen de soort telt: de tekst van de fout tonen we niet.
+fn describe_io(kind: std::io::ErrorKind) -> String {
+    use std::io::ErrorKind;
+    match kind {
+        ErrorKind::TimedOut => format!("geen antwoord binnen {} seconden", TIMEOUT.as_secs()),
+        ErrorKind::ConnectionRefused
+        | ErrorKind::ConnectionReset
+        | ErrorKind::ConnectionAborted
+        | ErrorKind::NotConnected => "de verbinding met de server viel weg".to_string(),
+        _ => "het ophalen lukte niet door een netwerkfout".to_string(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn network_errors_are_plain_dutch() {
+        assert!(describe_io(std::io::ErrorKind::TimedOut).starts_with("geen antwoord binnen"));
+        assert_eq!(describe_io(std::io::ErrorKind::ConnectionReset), "de verbinding met de server viel weg");
+        // Geen Engelse naam van de fout meer, zoals vroeger "netwerkfout (TimedOut)".
+        assert!(!describe_io(std::io::ErrorKind::Other).contains('('));
+    }
 
     #[test]
     fn webcal_becomes_https() {

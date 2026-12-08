@@ -1,7 +1,8 @@
 # Controle van de app en gewicht (job 1)
 
-Datum: 2026-12-08. Stand van de code: commit `d4f4945` plus de Fable-prompt (`4b66d14`).
-Er is nog niets gefixt. Zjef kiest eerst wat er gebeurt (zie "Voorstel: groepen" onderaan).
+Datum: 2026-12-08. Stand van de code bij de controle: commit `d4f4945` plus de Fable-prompt (`4b66d14`).
+De lijst hieronder is de toestand van toen. Zjef koos daarna om alles te fixen: wat er gedaan is en wat
+niet, staat helemaal onderaan in "Stand na de fixes".
 
 ## Hoe ik gecontroleerd heb
 
@@ -355,3 +356,64 @@ Zjef kiest welke groepen. Ik doe ze een voor een, met een commit per groep.
 Mijn advies: A, B, C en G1 eerst. Dat zijn de dingen die je elke dag merkt.
 E en V10 schuif ik door naar job 4, want daar wordt Start toch hertekend.
 V5 en V12 gaan mee met de iconen (job 3), B10 met de naam (job 2).
+
+---
+
+## Stand na de fixes (2026-12-08)
+
+Zjef koos: alles fixen, favorieten in de zijbalk blijven met een maximum van 5, G2 niet.
+Een commit per groep. Nagekeken in de browser met demo-data (`?demo=...`), niet in de echte app.
+
+| Punt | Stand | Opmerking |
+|---|---|---|
+| K1 | gedaan (B) | Melding blijft tot het weer lukt of tot je ze sluit, onderaan het venster, ook in Instellingen |
+| K2, K3 | gedaan (E) | Twee lessen of een les en "en nog N". Drie deadlines en "en nog N" |
+| K4, V2 | gedaan (C) | Hoogstens 5 favorieten, Instellingen en status blijven altijd in beeld |
+| K5 | gedaan (E) | Een map met meer dan 6 links scrolt in haar kaart |
+| K6 | gedaan (A) | Het plaatje van de gids krimpt niet meer |
+| K7 | gedaan (F) | `use:modal`: focus in het venster, Tab blijft binnen, Escape, focus keert terug |
+| K8, K9 | gedaan (D) | Vlagjes zakken naar een tweede regel. De maand telt hoeveel regels passen |
+| K10 tot K16 | gedaan (A) | |
+| V1 | gedaan (E) | Knop "Canvas koppelen" of "Outlook koppelen" zonder gekoppelde agenda |
+| V3, V10 | niet gedaan | Horen bij de nieuwe Start-pagina (job 4) |
+| V4, V6 | gedaan (H) | "bijwerken" en "aanpassen" overal, een vensterstijl |
+| V5, V12 | niet gedaan | Wachten op de eigen iconen (job 3) |
+| V7 | gedaan (B en Rust) | Een `sentence()`. Databasefouten en netwerkfouten in het Nederlands |
+| V8, V11 | gedaan (A) | |
+| V9 | gedaan (F) | Een klik naast het venster sluit het niet meer als je al typte |
+| V13 | niet gedaan | Sneltoetsen zichtbaar maken hoort bij Ctrl K, later |
+| B1 | gedaan (F) | Focusrand op zoekvelden, `role="dialog"`, donkerder blauw en placeholder. De buitenmaandse dagen in de datumkiezer blijven licht (die zijn niet actief) |
+| B2 | gedaan (Rust) | Alle commando's behalve de foto bewaren lopen op een werkthread |
+| B3 | deels (Rust) | De database kreeg bij elk openen een schrijfactie (`user_version`): die is weg. Een verbinding delen is niet gedaan: de winst is klein en ik kan het niet nakijken zonder de echte app. `settings.toml` wordt nog elke minuut gelezen (een bestandje van enkele regels) |
+| B4, B5 | gedaan (G) | Week-cache, timer pauzeert als het venster verborgen is |
+| B6 | niet gedaan | CSP kan alleen getest worden in een release-build. Een fout geeft een wit venster. Komt bij de build van job 2 |
+| B7 | gedaan (H) | |
+| B8 | niet gedaan | `+page.svelte` splitsen is geen fix. Ze is nu rond de 980 regels |
+| B9 | gedaan | Demo-data in `lib/dev/mock.ts` |
+| B10 | niet gedaan | Oude namen in `package.json` en de workflow gaan mee met de nieuwe naam (job 2) |
+| G1, G3, G4, G7, G8 | gedaan (G) | |
+| G5, G6 | zie B3 en B2 | |
+| G2, G9, G10 | niet gedaan | G2 wijzigt beslissing 0004. G9 en G10 vragen een release-build om te meten |
+
+### Gewicht na de fixes
+
+| Wat | Voor | Na | Hoe gemeten |
+|---|---|---|---|
+| Frontend, `src/app/build` | 454 KB | 365 KB | `npm run build` |
+| waarvan JavaScript | 204 KB | 213 KB | idem. Erbij: venstergedrag, foto verkleinen, week-cache |
+| waarvan CSS | 42 KB | 39 KB | idem |
+| waarvan gids-afbeeldingen | 205 KB (jpg) | 110 KB (WebP) | idem |
+| `load_week` bij de start | 4 | 2 | volgt uit de code (deze week en volgende week), niet geteld |
+| `load_week` bij een week verder | 4 | 1, of 0 voor een week die je al zag | geteld in de browser met demo-data |
+| Timer met verborgen venster | elke 60 s | staat stil | code. In de echte app nog na te kijken |
+| Achtergrondfoto op schijf | 5,78 MB | niet gemeten | wordt bij de eerste start van de nieuwe build een keer verkleind tot hoogstens 1920 px |
+| exe, setup, geheugen, starttijd | zie baseline | niet gemeten | vragen een release-build (job 2) |
+
+### Wat Zjef nog moet nakijken in de echte app
+
+- De eerste start met de nieuwe build: de foto wordt een keer verkleind (kijk in de map met gegevens of
+  `background.jpg` nu rond 0,3 tot 0,8 MB is) en de achtergrond blijft zoals gekozen.
+- Geen flits van het gewone scherm of van "Start is leeg" bij het openen.
+- Vensters met het toetsenbord: Tab, Escape, en de focus die terugkeert.
+- Minimaliseren en terugkomen: de klok en de status zijn meteen juist.
+- Op de Mac: de gids-plaatjes zijn WebP. Dat werkt vanaf macOS 11.

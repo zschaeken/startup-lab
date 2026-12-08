@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-08: app check Rust part, and the state after all fixes
+- What: the database no longer gets a write at every open (`user_version` is only written after a real migration), so a question from the window does not have to wait for the background sync anymore (part of B3 and G5). All Tauri commands except the one that stores the photo carry `#[tauri::command(async)]` and run on a worker thread, not the main thread (B2, G6). Database errors a user can meet (busy, disk full, no access, damaged file) and network errors are plain Dutch, without English names like "TimedOut" (V7). The status texts say "bijwerken mislukt" and "Nog niet bijgewerkt" (V4). `docs/product/app-check.md` got a section "Stand na de fixes" with a table per point, the weight after the fixes (frontend 454 KB became 365 KB) and a list of what Zjef still has to try in the real app. `CLAUDE.md` holds the new rules.
+- Choice: one shared database connection (G5 as first proposed) is not built. After removing the write the gain is small, and it cannot be checked without the real app.
+- Not done, on purpose: CSP (B6) and the release measurements wait for the build of job 2. V3 and V10 wait for the new Start page (job 4), V5 and V12 for the icons (job 3), the old names in `package.json` for the new name (job 2). G2, G9 and G10 are open.
+- Check: `cargo test` 159 passed (one new test for the network texts), `cargo clippy --all-targets` without warnings, svelte-check 0 errors, `npm run build` works. The Tauri app itself was not started: the async commands compile but were not tried in the window.
+- Files: src/crates/hub-core/src/{store, fetch, status}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/dev/mock.ts, docs/product/app-check.md, CLAUDE.md, REPORT.md
+- Next: Zjef tries the app (`npm run tauri dev`). Then job 2: name and logo.
+
 ## 2026-12-08: app check group E (part), Start cards cut nothing off
 - What: the card Vandaag shows two lessons, or one lesson and "en nog N" when there are more (K2). The card Canvas shows three deadlines and "en nog N" (K3). A folder with more than six links scrolls inside its card, so no link and no "Toevoegen" falls outside (K5). Without a linked Canvas or Outlook agenda the card shows a button "Canvas koppelen" or "Outlook koppelen" that opens the guide, in place of "Niets in te leveren" (V1).
 - Not done: own activities in the card Vandaag (V3), the gaps in the grid (V10) and a nicer folder view. Those belong to the new Start page of job 4.

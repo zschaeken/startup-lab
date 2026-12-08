@@ -1,6 +1,11 @@
 //! De commando's die het venster (Svelte) aan Rust kan vragen.
 //!
-//! Het venster leest alleen de lokale database. Internet is enkel nodig voor "sync nu".
+//! Het venster leest alleen de lokale database. Internet is enkel nodig voor "nu bijwerken".
+//!
+//! Bijna alle commando's dragen `#[tauri::command(async)]`: Tauri voert ze dan uit op een
+//! werkthread in plaats van op de hoofdthread. Zo hapert het venster niet als de database
+//! even moet wachten op de achtergrondtaak. Elk commando opent zijn eigen verbinding,
+//! dus ze zitten elkaar niet in de weg.
 
 use chrono::{Datelike, Days, Local, Months, NaiveDate, Utc};
 use serde::Serialize;
@@ -39,7 +44,7 @@ struct Overview {
 }
 
 /// De week rond vandaag, verschoven met `offset_weeks` (-1 = vorige week).
-#[tauri::command]
+#[tauri::command(async)]
 fn load_week(offset_weeks: i64) -> Result<WeekView, String> {
     let today = Local::now().date_naive();
     let this_week = week::week_start(today);
@@ -54,7 +59,7 @@ fn load_week(offset_weeks: i64) -> Result<WeekView, String> {
 }
 
 /// De maand rond vandaag, verschoven met `offset_months` (-1 = vorige maand).
-#[tauri::command]
+#[tauri::command(async)]
 fn load_month(offset_months: i64) -> Result<MonthView, String> {
     let today = Local::now().date_naive();
     let this_month = today.with_day(1).ok_or("ongeldige datum")?;
@@ -68,43 +73,43 @@ fn load_month(offset_months: i64) -> Result<MonthView, String> {
 }
 
 /// Kleur voor alle events van een vak. `color` leeg = terug naar de standaardkleur.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_course_color(course: String, color: Option<String>) -> Result<(), String> {
     open_store()?.set_course_color(&course, color.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_links() -> Result<Vec<Link>, String> {
     open_store()?.links()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn add_link(name: String, url: String, group: String, favorite: bool) -> Result<Link, String> {
     open_store()?.add_link(&name, &url, &group, favorite)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn update_link(id: i64, name: String, url: String, group: String) -> Result<(), String> {
     open_store()?.update_link(id, &name, &url, &group)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_link(id: i64) -> Result<(), String> {
     open_store()?.delete_link(id)
 }
 
 /// Kaarten van de startpagina als JSON-tekst, of leeg voor de standaardindeling.
-#[tauri::command]
+#[tauri::command(async)]
 fn load_start_layout() -> Result<Option<String>, String> {
     open_store()?.start_layout()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_start_layout(json: String) -> Result<(), String> {
     open_store()?.set_start_layout(&json)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_link_favorite(id: i64, favorite: bool) -> Result<(), String> {
     open_store()?.set_link_favorite(id, favorite)
 }
@@ -156,24 +161,24 @@ fn fetch_icons_until_done() -> Result<usize, String> {
     }
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_templates() -> Result<Vec<Template>, String> {
     open_store()?.templates()
 }
 
 /// Nieuw template (`id` leeg) of een bestaand aanpassen.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_template(id: Option<i64>, input: TemplateInput) -> Result<Template, String> {
     open_store()?.save_template(id, &input)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_template(id: i64) -> Result<(), String> {
     open_store()?.delete_template(id)
 }
 
 /// Voegt een activiteit toe, of een per week bij herhalen. Geeft het aantal terug.
-#[tauri::command]
+#[tauri::command(async)]
 fn add_activities(input: ActivityInput) -> Result<usize, String> {
     let mut store = open_store()?;
     let template = input.template_id.map(|id| store.template(id)).transpose()?;
@@ -182,37 +187,37 @@ fn add_activities(input: ActivityInput) -> Result<usize, String> {
     store.insert_activities(input.template_id, kind, &planned)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn update_activity(id: i64, edit: ActivityEdit) -> Result<(), String> {
     let planned = activities::plan_edit(&edit, &Local)?;
     open_store()?.update_activity(id, &planned)
 }
 
 /// `following`: ook de latere activiteiten van dezelfde wekelijkse reeks.
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_activity(id: i64, following: bool) -> Result<usize, String> {
     open_store()?.delete_activity(id, following)
 }
 
 /// Voorrang geven aan een event (of weghalen). `others` overlappen ermee en verliezen hun voorrang.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_priority(item: String, others: Vec<String>, priority: bool) -> Result<(), String> {
     open_store()?.set_priority(&item, &others, priority)
 }
 
 /// Duidt aan dat een event niet doorgaat, terwijl de feed het nog toont.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_cancelled(item: String, cancelled: bool) -> Result<(), String> {
     open_store()?.set_cancelled(&item, cancelled)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_appearance() -> Result<Appearance, String> {
     open_store()?.appearance()
 }
 
 /// Bewaart de keuze uit Instellingen. "Eigen foto" kan pas als er een foto is.
-#[tauri::command]
+#[tauri::command(async)]
 fn save_appearance(appearance: Appearance) -> Result<(), String> {
     if appearance.background == BackgroundMode::Photo && !appearance::has_photo(&data_dir()?)? {
         return Err("kies eerst een foto".to_string());
@@ -222,6 +227,8 @@ fn save_appearance(appearance: Appearance) -> Result<(), String> {
 
 /// Krijgt de foto als ruwe bytes (geen JSON): een foto van enkele MB als
 /// lijst getallen doorsturen zou traag zijn. Daarna staat de achtergrond op "Eigen foto".
+/// Dit commando blijft op de hoofdthread: het leent de bytes uit de aanvraag, en dat
+/// kan niet over threads heen. Een foto kiezen doe je zelden.
 #[tauri::command]
 fn set_background_photo(request: tauri::ipc::Request<'_>) -> Result<(), String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
@@ -234,14 +241,14 @@ fn set_background_photo(request: tauri::ipc::Request<'_>) -> Result<(), String> 
 }
 
 /// De foto als ruwe bytes. Leeg als er geen foto is.
-#[tauri::command]
+#[tauri::command(async)]
 fn load_background_photo() -> Result<tauri::ipc::Response, String> {
     let bytes = appearance::load_photo(&data_dir()?)?.map(|(bytes, _)| bytes).unwrap_or_default();
     Ok(tauri::ipc::Response::new(bytes))
 }
 
 /// Haalt de foto weg en zet de achtergrond terug op effen.
-#[tauri::command]
+#[tauri::command(async)]
 fn remove_background_photo() -> Result<(), String> {
     appearance::remove_photo(&data_dir()?)?;
     let store = open_store()?;
@@ -334,7 +341,7 @@ pub fn sync_in_background() -> i32 {
     match run_sync() {
         Ok(()) => 0,
         Err(reason) => {
-            eprintln!("sync mislukt: {reason}");
+            eprintln!("bijwerken mislukt: {reason}");
             1
         }
     }
@@ -348,7 +355,7 @@ struct FeedRow {
     status: StatusView,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn load_feeds() -> Result<Vec<FeedRow>, String> {
     let store = open_store_imported()?;
     let now = Utc::now();
@@ -362,43 +369,43 @@ fn load_feeds() -> Result<Vec<FeedRow>, String> {
 }
 
 /// De volledige link, alleen als de gebruiker zelf op "Toon" klikt.
-#[tauri::command]
+#[tauri::command(async)]
 fn load_feed_url(id: i64) -> Result<String, String> {
     Ok(open_store()?.feed(id)?.url)
 }
 
 /// `name` leeg = Blok kiest een naam ("Canvas", "Canvas 2", ...).
-#[tauri::command]
+#[tauri::command(async)]
 fn add_feed(name: String, kind: String, url: String) -> Result<FeedSummary, String> {
     let kind = FeedKind::parse(&kind).ok_or("onbekende soort agenda")?;
     Ok(open_store_imported()?.add_feed(&name, kind, &url)?.summary())
 }
 
 /// `url` leeg = de link blijft dezelfde. Zo hoeft het venster de link niet te kennen.
-#[tauri::command]
+#[tauri::command(async)]
 fn update_feed(id: i64, name: String, url: Option<String>) -> Result<FeedSummary, String> {
     let url = url.filter(|url| !url.trim().is_empty());
     Ok(open_store()?.update_feed(id, &name, url.as_deref())?.summary())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_feed(id: i64) -> Result<(), String> {
     open_store()?.delete_feed(id)
 }
 
 /// True als het welkomstscherm moet komen: eerste start en nog geen agenda's.
-#[tauri::command]
+#[tauri::command(async)]
 fn load_onboarding() -> Result<bool, String> {
     open_store_imported()?.needs_onboarding()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn finish_onboarding() -> Result<(), String> {
     open_store()?.finish_onboarding()
 }
 
 /// Status per gekoppelde agenda, met teksten als "bijgewerkt 5 min geleden".
-#[tauri::command]
+#[tauri::command(async)]
 fn load_overview() -> Result<Overview, String> {
     let path = settings::default_path().map_err(|err| err.to_string())?;
     let settings_path = path.display().to_string();
@@ -439,7 +446,7 @@ fn load_overview() -> Result<Overview, String> {
 async fn sync_now() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(run_sync)
         .await
-        .map_err(|err| format!("sync onverwacht gestopt: {err}"))?
+        .map_err(|err| format!("bijwerken onverwacht gestopt: {err}"))?
 }
 
 fn run_sync() -> Result<(), String> {

@@ -254,7 +254,12 @@ impl Store {
         if version < 8 {
             self.conn.execute_batch(SCHEMA_V8).map_err(db_error)?;
         }
-        self.conn.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(db_error)?;
+        // Alleen schrijven als er iets veranderde. Het venster opent de database bij elke vraag:
+        // zonder deze test was elke vraag ook een kleine schrijfactie, die moest wachten als
+        // de achtergrond net aan het bijwerken was.
+        if version < SCHEMA_VERSION {
+            self.conn.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(db_error)?;
+        }
         Ok(())
     }
 
@@ -1158,8 +1163,22 @@ fn now_text() -> String {
     Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
+/// Een fout van SQLite als tekst voor de gebruiker. De fouten die iemand echt kan tegenkomen
+/// krijgen gewone woorden. De rest houdt de technische tekst, om ze te kunnen opzoeken.
 fn db_error(err: rusqlite::Error) -> String {
-    format!("databasefout: {err}")
+    use rusqlite::ErrorCode;
+    let text = match err.sqlite_error_code() {
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => {
+            "de gegevens zijn even bezet, wellicht werkt de app net bij. Probeer het zo opnieuw"
+        }
+        Some(ErrorCode::DiskFull) => "de schijf is vol, bewaren lukt niet",
+        Some(ErrorCode::ReadOnly | ErrorCode::CannotOpen | ErrorCode::PermissionDenied) => {
+            "de app kan haar gegevens niet openen of bewaren (geen toegang tot de map)"
+        }
+        Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => "het bestand met je gegevens is beschadigd",
+        _ => return format!("databasefout: {err}"),
+    };
+    text.to_string()
 }
 
 #[cfg(test)]

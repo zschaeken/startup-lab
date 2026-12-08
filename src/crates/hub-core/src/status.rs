@@ -50,8 +50,8 @@ pub fn summarize(views: &[StatusView]) -> Option<StatusSummary> {
     let text = match worst.state {
         SyncState::Ok => capitalize(&worst.label),
         SyncState::Old => format!("{}: verouderd", worst.name),
-        SyncState::Failed => format!("{}: sync mislukt", worst.name),
-        SyncState::Never => "Nog niet gesynct".to_string(),
+        SyncState::Failed => format!("{}: bijwerken mislukt", worst.name),
+        SyncState::Never => "Nog niet bijgewerkt".to_string(),
     };
     Some(StatusSummary { state: worst.state, text })
 }
@@ -87,14 +87,14 @@ pub fn describe(name: &str, status: Option<&SourceStatus>, now: DateTime<Utc>) -
     let (state, label) = match (last_error, last_success) {
         (Some(error), Some(success)) => (
             SyncState::Failed,
-            format!("sync mislukt: {error}. Data van {}", relative_age(success, now)),
+            format!("bijwerken mislukt: {error}. Data van {}", relative_age(success, now)),
         ),
-        (Some(error), None) => (SyncState::Failed, format!("sync mislukt: {error}")),
+        (Some(error), None) => (SyncState::Failed, format!("bijwerken mislukt: {error}")),
         (None, Some(success)) if (now - success).num_hours() >= OLD_AFTER_HOURS => {
             (SyncState::Old, format!("verouderd: bijgewerkt {}", relative_age(success, now)))
         }
         (None, Some(success)) => (SyncState::Ok, format!("bijgewerkt {}", relative_age(success, now))),
-        (None, None) => (SyncState::Never, "nog niet gesynct".to_string()),
+        (None, None) => (SyncState::Never, "nog niet bijgewerkt".to_string()),
     };
     StatusView { name: name.to_string(), state, label, short }
 }
@@ -200,12 +200,12 @@ mod tests {
     fn summary_names_the_worst_source() {
         let views = [
             view("Canvas", SyncState::Old, "verouderd"),
-            view("Outlook", SyncState::Failed, "sync mislukt: geen internet"),
+            view("Outlook", SyncState::Failed, "bijwerken mislukt: geen internet"),
             view("Werk", SyncState::Ok, "bijgewerkt net nu"),
         ];
         let summary = summarize(&views).unwrap();
         assert_eq!(summary.state, SyncState::Failed);
-        assert_eq!(summary.text, "Outlook: sync mislukt");
+        assert_eq!(summary.text, "Outlook: bijwerken mislukt");
         assert!(summarize(&[]).is_none(), "zonder feeds geen statusregel");
     }
 
@@ -244,7 +244,7 @@ mod tests {
         let failed = status(Some(Duration::hours(2)), Some(Duration::minutes(1)), Some("geen internet"));
         let view = describe("Canvas", Some(&failed), now());
         assert_eq!(view.state, SyncState::Failed);
-        assert_eq!(view.label, "sync mislukt: geen internet. Data van 2 uur geleden");
+        assert_eq!(view.label, "bijwerken mislukt: geen internet. Data van 2 uur geleden");
     }
 
     #[test]
