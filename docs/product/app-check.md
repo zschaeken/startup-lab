@@ -375,13 +375,13 @@ Een commit per groep. Nagekeken in de browser met demo-data (`?demo=...`), niet 
 | K8, K9 | gedaan (D) | Vlagjes zakken naar een tweede regel. De maand telt hoeveel regels passen |
 | K10 tot K16 | gedaan (A) | |
 | V1 | gedaan (E) | Knop "Canvas koppelen" of "Outlook koppelen" zonder gekoppelde agenda |
-| V3, V10 | niet gedaan | Horen bij de nieuwe Start-pagina (job 4) |
+| V3, V10 | gedaan (job 4) | De kaart "Vandaag" toont alles van vandaag. Een linkkaart is 2 kolommen breed, zodat het raster geen gaten laat |
 | V4, V6 | gedaan (H) | "bijwerken" en "aanpassen" overal, een vensterstijl |
-| V5, V12 | niet gedaan | Wachten op de eigen iconen (job 3) |
+| V5, V12 | gedaan (job 3) | De standaardkleur heeft het icoon "terug" in plaats van "bijwerken". Het slotje in de koppelgids is een eigen icoon, geen emoji meer |
 | V7 | gedaan (B en Rust) | Een `sentence()`. Databasefouten en netwerkfouten in het Nederlands |
 | V8, V11 | gedaan (A) | |
 | V9 | gedaan (F) | Een klik naast het venster sluit het niet meer als je al typte |
-| V13 | niet gedaan | Sneltoetsen zichtbaar maken hoort bij Ctrl K, later |
+| V13 | gedaan (job 4) | De zoekbalk op Start (Ctrl K) toont de acties met hun sneltoets |
 | B1 | gedaan (F) | Focusrand op zoekvelden, `role="dialog"`, donkerder blauw en placeholder. De buitenmaandse dagen in de datumkiezer blijven licht (die zijn niet actief) |
 | B2 | gedaan (Rust) | Alle commando's behalve de foto bewaren lopen op een werkthread |
 | B3 | deels (Rust) | De database kreeg bij elk openen een schrijfactie (`user_version`): die is weg. Een verbinding delen is niet gedaan: de winst is klein en ik kan het niet nakijken zonder de echte app. `settings.toml` wordt nog elke minuut gelezen (een bestandje van enkele regels) |
@@ -401,6 +401,7 @@ Een commit per groep. Nagekeken in de browser met demo-data (`?demo=...`), niet 
 | Wat | Voor | Na | Hoe gemeten |
 |---|---|---|---|
 | Frontend, `src/app/build` | 454 KB | 365 KB | `npm run build` |
+| Frontend na job 3, 4 en 5 | 365 KB | 393 KB (JS 231 KB, CSS 47 KB) | idem. Erbij: eigen iconen (3 KB), zoeken en "wat is het volgende" op Start, animaties. Geen pakket erbij |
 | waarvan JavaScript | 204 KB | 213 KB | idem. Erbij: venstergedrag, foto verkleinen, week-cache |
 | waarvan CSS | 42 KB | 39 KB | idem |
 | waarvan gids-afbeeldingen | 205 KB (jpg) | 110 KB (WebP) | idem |

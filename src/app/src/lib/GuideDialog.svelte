@@ -177,7 +177,10 @@
         <input class="input" bind:value={url} required placeholder="https://..." spellcheck="false" autocomplete="off" autofocus />
       </label>
       <p class="hint">{LINK_HINTS[chosen]}</p>
-      <p class="hint">🔒 Je link blijft op deze computer. Deel hem met niemand: wie hem heeft, kan je agenda lezen.</p>
+      <p class="hint">
+        <Icon name="lock" size={13} />
+        <span>Je link blijft op deze computer. Deel hem met niemand: wie hem heeft, kan je agenda lezen.</span>
+      </p>
     {/if}
 
     {#if problem}<p class="problem">{problem}</p>{/if}
@@ -322,9 +325,17 @@
   }
 
   .hint {
+    display: flex;
+    gap: 6px;
     margin: 0;
     font-size: 12px;
     color: var(--label-2);
+  }
+
+  /* Het slotje staat op de eerste regel, ook als de tekst over twee regels loopt. */
+  .hint :global(svg) {
+    flex-shrink: 0;
+    margin-top: 2px;
   }
 
 </style>

@@ -159,7 +159,7 @@
           aria-label="Standaardkleur"
           onclick={() => oncolor(item.course, null)}
         >
-          <Icon name="refresh" size={11} />
+          <Icon name="undo" size={11} />
         </button>
       </span>
     </div>

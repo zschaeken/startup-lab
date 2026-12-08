@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: two icon points from the app check, docs after the Fable jobs
+- What: V5: the button "Standaardkleur" in the popover uses the `undo` icon in place of `refresh` (that one means "bijwerken"). V12: the emoji lock in the calendar guide is now an own `lock` icon (icon 25 of the set). `docs/product/app-check.md` marks V3, V5, V10, V12 and V13 as done and got the frontend weight after jobs 3 to 5. `CLAUDE.md` describes jobs 3, 4 and 5, decision 0010 and the rules that came out of them (motion, `goTo`, visible window for animation checks, UTF-8 in edit scripts).
+- Why: the last open points of the app check that belonged to the icon job, and the state has to be right for the next session.
+- Check: `npm run check` 0 errors and 0 warnings. The lock was seen in the guide in the browser with demo data (13 px, on the first line of the hint).
+- Files: src/app/src/lib/icons.ts, src/app/src/lib/EventPopover.svelte, src/app/src/lib/GuideDialog.svelte, docs/product/app-check.md, CLAUDE.md, REPORT.md
+- Next: the release build, install it, look at the real app.
+
 ## 2026-12-08: job 5, animations groups 4 and 5 (places and agenda)
 - What: group 4: going between Start, Agenda and Instellingen crossfades the content in 200 ms (View Transitions API through `viewTransition` in `lib/motion.ts`), and the selected item in the sidebar is now an own layer that slides to the chosen place (`transform`). To and from Instellingen the sidebar crossfades too. Group 5: week and month crossfade, previous and next week or month slide 14 px in that direction, "Vandaag" slides towards today. Nothing moves on the refresh every minute or after "bijwerken": only the functions `goTo`, `move`, `goToToday`, `setView`, `openDay` and `afterSave` ask for a transition.
 - How: `<html>` gets `data-vt` with the kind (place, settings, agenda-fade, agenda-next, agenda-prev) while a transition runs, and `theme.css` names the moving parts only then. The window itself (photo and blur) gets no transition, the group boxes do not animate their size, and the picture layer lets clicks through, so three fast clicks on "next week" give three weeks. Without the API (older macOS WebView) or with "minder beweging" the change happens at once.
