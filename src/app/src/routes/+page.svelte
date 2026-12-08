@@ -27,6 +27,7 @@
     timeText,
     weeksBetween,
   } from "#lib/format.ts";
+  import { viewTransition } from "#lib/motion.ts";
   import { shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
   import { defaultLayout, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
   import { everyMinute } from "#lib/ticker.ts";
@@ -341,11 +342,22 @@
     if (saved && !startCards.includes(`link:${saved.id}`)) saveStartLayout([...startCards, `link:${saved.id}`]);
   }
 
-  function openSettings(category: SettingsCategory | null = null) {
+  // Naar een andere plek, met een korte overgang van de inhoud (zie motion.ts).
+  // Instellingen wisselt ook de zijbalk, daarom is dat een eigen soort overgang.
+  function goTo(next: Place, after?: () => unknown) {
     selection = null;
+    if (place === next) return Promise.resolve(after?.());
+    const kind = next === "settings" || place === "settings" ? "settings" : "place";
+    return viewTransition(kind, async () => {
+      place = next;
+      await after?.();
+    });
+  }
+
+  function openSettings(category: SettingsCategory | null = null) {
     if (place !== "settings") placeBeforeSettings = place;
     if (category) settingsCategory = category;
-    place = "settings";
+    goTo("settings");
   }
 
   // Nieuwe activiteit: vandaag als je deze week of maand bekijkt, anders de eerste dag die je ziet.
@@ -381,16 +393,16 @@
 
   // Na bewaren: toon de agenda op de dag van de activiteit.
   async function afterSave(date: string) {
-    place = "agenda";
     // "Bewaar als sjabloon" kan een nieuw sjabloon gemaakt hebben.
     loadTemplates();
     weekCache.clear();
-    if (view === "week") {
-      await showWeek(weeksBetween(new Date(), parseDate(date)));
-    } else {
+    const show = () => {
+      if (view === "week") return showWeek(weeksBetween(new Date(), parseDate(date)));
       monthOffset = monthsBetween(new Date(), parseDate(date));
-      await reloadAgenda();
-    }
+      return reloadAgenda();
+    };
+    if (place === "agenda") await viewTransition("agenda-fade", show);
+    else await goTo("agenda", show);
   }
 
   async function syncNow() {
@@ -420,20 +432,27 @@
     return reloadAgenda();
   }
 
+  // Vorige of volgende week of maand: het rooster schuift een klein stukje in die richting.
+  // Alleen hier en bij de functies hieronder beweegt de agenda, nooit bij het verversen
+  // per minuut of na het bijwerken.
   function move(step: number) {
     selection = null;
-    if (view === "week") {
-      showWeek(weekOffset + step);
-    } else {
+    viewTransition(step > 0 ? "agenda-next" : "agenda-prev", () => {
+      if (view === "week") return showWeek(weekOffset + step);
       monthOffset += step;
-      loadCalendar();
-    }
+      return loadCalendar();
+    });
   }
 
   function goToToday() {
     selection = null;
-    monthOffset = 0;
-    showWeek(0);
+    const away = view === "week" ? weekOffset : monthOffset;
+    // Vandaag ligt voor of achter wat je bekijkt: schuif in die richting.
+    const kind = away === 0 ? "agenda-fade" : away > 0 ? "agenda-prev" : "agenda-next";
+    viewTransition(kind, () => {
+      monthOffset = 0;
+      return showWeek(0);
+    });
   }
 
   // Wisselen tussen week en maand blijft op dezelfde plek in de tijd:
@@ -441,23 +460,26 @@
   function setView(next: CalendarView) {
     if (view === next) return;
     selection = null;
-    if (next === "month" && week) {
-      const thursday = parseDate(week.start);
-      thursday.setDate(thursday.getDate() + 3);
-      monthOffset = monthsBetween(new Date(), thursday);
-    }
-    view = next;
-    if (next === "week" && month) {
-      showWeek(monthOffset === 0 ? 0 : weeksBetween(new Date(), parseDate(month.month)));
-    } else {
-      loadCalendar();
-    }
+    viewTransition("agenda-fade", () => {
+      if (next === "month" && week) {
+        const thursday = parseDate(week.start);
+        thursday.setDate(thursday.getDate() + 3);
+        monthOffset = monthsBetween(new Date(), thursday);
+      }
+      view = next;
+      if (next === "week" && month) {
+        return showWeek(monthOffset === 0 ? 0 : weeksBetween(new Date(), parseDate(month.month)));
+      }
+      return loadCalendar();
+    });
   }
 
   // Klik op een dag in de maand: toon de week van die dag.
   function openDay(date: string) {
-    view = "week";
-    showWeek(weeksBetween(new Date(), parseDate(date)));
+    viewTransition("agenda-fade", () => {
+      view = "week";
+      return showWeek(weeksBetween(new Date(), parseDate(date)));
+    });
   }
 
   function select(item: WeekItem, date: string, element: HTMLElement) {
@@ -509,18 +531,18 @@
   // zodat de nieuwe pagina het sein als nieuw ziet.
   let searchRequest = $state(0);
 
-  async function openSearch() {
-    selection = null;
-    place = "start";
-    await tick();
-    searchRequest += 1;
+  function openSearch() {
+    goTo("start", async () => {
+      await tick();
+      searchRequest += 1;
+    });
   }
 
   // Wat de zoekbalk op Start kan starten. "Start aanpassen" doet de pagina Start zelf.
   function runAction(id: ActionId) {
     if (id === "new") openNew();
     else if (id === "link") linkEdit = { link: null, group: "" };
-    else if (id === "agenda") place = "agenda";
+    else if (id === "agenda") goTo("agenda");
     else if (id === "sync") syncNow();
     else if (id === "calendars") openSettings("agendas");
     else if (id === "photo") openSettings("weergave");
@@ -615,7 +637,7 @@
         {templates}
         {appearance}
         {photoUrl}
-        onback={() => (place = placeBeforeSettings)}
+        onback={() => goTo(placeBeforeSettings)}
         onaddfeed={() => (guide = { kind: null, feed: null })}
         oneditfeed={(feed) => (editingFeed = feed)}
         onedittemplate={(template) => (templateEdit = { template })}
@@ -636,8 +658,7 @@
             openSettings();
             return;
           }
-          selection = null;
-          place = next;
+          goTo(next);
         }}
         onopen={openLink}
         onsync={syncNow}

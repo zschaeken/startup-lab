@@ -53,26 +53,32 @@ export function drop(_node: Element, { duration = FAST, y = -6 }: Options = {}) 
 // Telt de overgangen, zodat een oude die afloopt het soort van een nieuwe niet wist.
 let running = 0;
 
+/** Soorten overgang. theme.css kiest per soort welke delen bewegen. */
+export type TransitionKind = "place" | "settings" | "agenda-fade" | "agenda-next" | "agenda-prev";
+
 /** Voert `update` uit met een korte overgang van het oude naar het nieuwe beeld
- *  (View Transitions API). `kind` komt als data-vt op <html>: theme.css kiest daarmee
- *  welke delen bewegen. Bestaat de API niet, of wil de gebruiker minder beweging, dan
- *  gebeurt de wijziging gewoon meteen. */
-export async function viewTransition(kind: string, update: () => unknown): Promise<void> {
+ *  (View Transitions API). `kind` komt als data-vt op <html>. Bestaat de API niet, of wil
+ *  de gebruiker minder beweging, dan gebeurt de wijziging gewoon meteen.
+ *  Klaar zodra de wijziging in beeld staat: wie hierop wacht, wacht niet op de animatie. */
+export async function viewTransition(kind: TransitionKind, update: () => unknown): Promise<void> {
   if (typeof document.startViewTransition !== "function" || reduced()) {
     await update();
     return;
   }
   const mine = ++running;
-  document.documentElement.dataset.vt = kind;
+  const root = document.documentElement;
+  root.dataset.vt = kind;
   const transition = document.startViewTransition(async () => {
     await update();
     await tick();
   });
-  try {
-    await transition.finished;
-  } catch {
-    // Een overgang die onderbroken wordt is geen fout: het nieuwe beeld staat er dan al.
-  } finally {
-    if (mine === running) delete document.documentElement.dataset.vt;
-  }
+  // Het soort pas weghalen als de animatie voorbij is, en alleen als er intussen geen
+  // nieuwe overgang begon. Een afgebroken overgang is geen fout: het nieuwe beeld staat er.
+  transition.finished
+    .catch(() => {})
+    .then(() => {
+      if (mine === running) delete root.dataset.vt;
+    });
+  // Een fout in `update` zelf gaat wel door naar wie de overgang vroeg.
+  await transition.updateCallbackDone;
 }

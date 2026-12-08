@@ -44,6 +44,8 @@
     { id: "agenda", label: "Agenda", icon: "calendar" },
   ];
 
+  const chosen = $derived(places.findIndex((item) => item.id === place));
+
   // Deadlines per dag, in de volgorde van de week.
   const groups = $derived.by(() => {
     const result: { date: string; items: WeekItem[] }[] = [];
@@ -64,17 +66,22 @@
 <nav class="sidebar" aria-label="Navigatie">
   <div class="app-name"><Logo size={22} /> {APP_NAME}</div>
 
-  {#each places as item (item.id)}
-    <button
-      class="item"
-      class:selected={place === item.id}
-      aria-current={place === item.id ? "page" : undefined}
-      onclick={() => onplace(item.id)}
-    >
-      <span class="icon"><Icon name={item.icon} /></span>
-      <span class="label">{item.label}</span>
-    </button>
-  {/each}
+  <!-- Het gekozen vlak is een eigen laagje achter de knoppen: zo kan het van de ene plek
+       naar de andere schuiven met alleen transform. -->
+  <div class="places" style:--chosen={chosen}>
+    {#if chosen >= 0}<span class="marker"></span>{/if}
+    {#each places as item (item.id)}
+      <button
+        class="item"
+        class:selected={place === item.id}
+        aria-current={place === item.id ? "page" : undefined}
+        onclick={() => onplace(item.id)}
+      >
+        <span class="icon"><Icon name={item.icon} /></span>
+        <span class="label">{item.label}</span>
+      </button>
+    {/each}
+  </div>
 
   <!-- Het midden scrolt als geheel als het venster te laag is. Zo blijven Instellingen en de
        status onderaan altijd in beeld. -->
@@ -202,6 +209,38 @@
   .item.selected {
     background: var(--bg-sidebar-selected);
     font-weight: 600;
+  }
+
+  .places {
+    position: relative;
+    z-index: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  .places .item {
+    height: 32px;
+  }
+
+  /* Hier tekent de markering het vlak, niet de knop zelf. */
+  .places .item.selected,
+  .places .item.selected:hover {
+    background: none;
+  }
+
+  /* Een knop is 32 px hoog met 2 px ertussen: per plek schuift het vlak 34 px. */
+  .marker {
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--bg-sidebar-selected);
+    transform: translateY(calc(var(--chosen) * 34px));
+    transition: transform var(--dur-medium) var(--ease-out);
   }
 
   .icon {

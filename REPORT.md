@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-08: job 5, animations groups 4 and 5 (places and agenda)
+- What: group 4: going between Start, Agenda and Instellingen crossfades the content in 200 ms (View Transitions API through `viewTransition` in `lib/motion.ts`), and the selected item in the sidebar is now an own layer that slides to the chosen place (`transform`). To and from Instellingen the sidebar crossfades too. Group 5: week and month crossfade, previous and next week or month slide 14 px in that direction, "Vandaag" slides towards today. Nothing moves on the refresh every minute or after "bijwerken": only the functions `goTo`, `move`, `goToToday`, `setView`, `openDay` and `afterSave` ask for a transition.
+- How: `<html>` gets `data-vt` with the kind (place, settings, agenda-fade, agenda-next, agenda-prev) while a transition runs, and `theme.css` names the moving parts only then. The window itself (photo and blur) gets no transition, the group boxes do not animate their size, and the picture layer lets clicks through, so three fast clicks on "next week" give three weeks. Without the API (older macOS WebView) or with "minder beweging" the change happens at once.
+- Why: job 5, groups 4 and 5. They share `+page.svelte`, `theme.css` and `motion.ts`, so they are one commit.
+- Check: `npm run check` 0 errors and 0 warnings. In a visible browser pane with demo data: Start to Agenda, next, previous, three fast clicks (week 50 to 53), Vandaag, week to month, Instellingen and back, Ctrl K from Agenda (search gets focus). After every step `data-vt` is gone and no animation is left running.
+- Weight: frontend build 393 KB in total (JS 231 KB, CSS 47 KB), against 365 KB before jobs 3 to 5 (JS 213 KB, CSS 39 KB). No package, no timer, no loop.
+- Files: src/app/src/lib/motion.ts, src/app/src/lib/theme.css, src/app/src/lib/Sidebar.svelte, src/app/src/routes/+page.svelte, REPORT.md
+- Next: docs, then tests, clippy, the release build and the install.
+
 ## 2026-12-08: job 5, animations group 3 (Start)
 - What: the cards on Start come in one after another, 30 ms apart, only the first time after the app starts (a flag outside the component remembers it). A link card rises 2 px under the mouse. In edit mode the other cards slide to their new place while you drag (`animate:flip`), a removed card shrinks and fades (120 ms), a new or restored card fades in.
 - Why: job 5, group 3. Only `transform` and `opacity`.
