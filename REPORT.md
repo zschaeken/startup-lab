@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-08: logo on a light tile (L3)
+- What: Zjef picked L3: the origami 1 as white paper on a tile that goes from yellow to orange. `Logo.svelte` and `src-tauri/icons/logo.svg` hold the new colours and all app icons were made again. Decision 0009 and `CLAUDE.md` describe the light logo. In Figma the section is now "6. Naam en logo: Onefold (gekozen: L3)" and card L3 carries the orange frame.
+- Why: a dark tile stood apart in a light app. L3 is light and still clear on a dark and on a light taskbar.
+- Check: browser with demo data, the sidebar shows the orange tile with the white 1 next to "Onefold".
+- Still not checked: the Rust changes of the rename (needs Zjef's OK for `cargo test`).
+- Files: src/app/src/lib/Logo.svelte, src/app/src-tauri/icons/*, docs/decisions/0009-name-onefold.md, CLAUDE.md, REPORT.md
+- Next: `cargo test` and clippy when Zjef agrees, then the release build and job 3.
+
 ## 2026-12-08: logo round 4, the origami 1 on a light tile
 - What: Zjef found it odd that the logo tile is dark while he uses the app in light mode. The Figma section (now "6. Naam en logo: Onefold (D2 Origami, kies de tegel)") got a row "Ronde 4" with the same drawing on three light tiles: L1 white tile, L2 cream tile, L3 yellow to orange tile with a white 1.
 - Why: the logo sits in the light sidebar and title bar, so a dark tile stands apart from the rest of the app.
