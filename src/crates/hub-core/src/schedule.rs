@@ -117,7 +117,7 @@ pub fn launch_agent_plist(exe: &Path, minutes: u32) -> String {
 }
 
 /// Een pad als "C:\Mijn & jouw\app.exe" zou de XML breken zonder deze vervanging.
-fn escape_xml(text: &str) -> String {
+pub(crate) fn escape_xml(text: &str) -> String {
     let mut result = String::with_capacity(text.len());
     for character in text.chars() {
         match character {
@@ -130,15 +130,6 @@ fn escape_xml(text: &str) -> String {
         }
     }
     result
-}
-
-/// De Taakplanner leest een XML-bestand dat "UTF-16" belooft als UTF-16 met BOM.
-pub fn utf16_with_bom(text: &str) -> Vec<u8> {
-    let mut bytes = vec![0xFF, 0xFE];
-    for unit in text.encode_utf16() {
-        bytes.extend_from_slice(&unit.to_le_bytes());
-    }
-    bytes
 }
 
 /// Staat de achtergrond-sync aan op deze computer?
@@ -158,123 +149,44 @@ pub fn disable() -> Result<(), String> {
 
 #[cfg(windows)]
 mod system {
-    use std::ffi::OsStr;
-    use std::fs;
-    use std::os::windows::process::CommandExt;
-    use std::path::{Path, PathBuf};
-    use std::process::{Command, Output};
-
-    use super::{LEGACY_TASK_NAME, TASK_NAME, task_xml, utf16_with_bom};
-
-    /// Zonder deze vlag flitst bij elke aanroep een zwart consolevenster op.
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    /// Het volledige pad, zodat een ander "schtasks.exe" in de huidige map nooit gestart wordt.
-    fn schtasks_path() -> PathBuf {
-        let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
-        PathBuf::from(root).join("System32").join("schtasks.exe")
-    }
-
-    fn schtasks(args: &[&OsStr]) -> Result<Output, String> {
-        Command::new(schtasks_path())
-            .args(args)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|err| format!("Taakplanner starten mislukt: {err}"))
-    }
-
-    fn check(output: Output, what: &str) -> Result<(), String> {
-        if output.status.success() {
-            return Ok(());
-        }
-        let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
-        Err(format!("{what} mislukt: {reason}"))
-    }
-
-    fn task_exists(name: &str) -> Result<bool, String> {
-        let output = schtasks(&["/Query".as_ref(), "/TN".as_ref(), name.as_ref()])?;
-        Ok(output.status.success())
-    }
-
-    fn delete_task(name: &str) -> Result<(), String> {
-        if !task_exists(name)? {
-            return Ok(());
-        }
-        let output = schtasks(&["/Delete".as_ref(), "/TN".as_ref(), name.as_ref(), "/F".as_ref()])?;
-        check(output, "taak weghalen")
-    }
+    use super::{LEGACY_TASK_NAME, TASK_NAME, task_xml};
+    use crate::tasks;
+    use std::path::Path;
 
     /// De oude taak telt mee: anders staat de schakelaar uit terwijl er nog een taak draait.
     pub fn is_enabled() -> Result<bool, String> {
-        Ok(task_exists(TASK_NAME)? || task_exists(LEGACY_TASK_NAME)?)
+        Ok(tasks::task_exists(TASK_NAME)? || tasks::task_exists(LEGACY_TASK_NAME)?)
     }
 
     pub fn enable(exe: &Path, minutes: u32) -> Result<(), String> {
-        // schtasks leest de XML alleen uit een bestand.
-        let file = std::env::temp_dir().join("blok-taak.xml");
-        fs::write(&file, utf16_with_bom(&task_xml(exe, minutes))).map_err(|err| format!("taakbestand schrijven mislukt: {err}"))?;
-        let output = schtasks(&["/Create".as_ref(), "/TN".as_ref(), TASK_NAME.as_ref(), "/XML".as_ref(), file.as_os_str(), "/F".as_ref()]);
-        let _ = fs::remove_file(&file);
-        check(output?, "taak aanmaken")?;
+        tasks::create_task(TASK_NAME, &task_xml(exe, minutes))?;
         // Pas weghalen als de nieuwe taak er staat: zo is er nooit een moment zonder sync.
-        delete_task(LEGACY_TASK_NAME)
+        tasks::delete_task(LEGACY_TASK_NAME)
     }
 
     pub fn disable() -> Result<(), String> {
-        delete_task(TASK_NAME)?;
-        delete_task(LEGACY_TASK_NAME)
+        tasks::delete_task(TASK_NAME)?;
+        tasks::delete_task(LEGACY_TASK_NAME)
     }
 }
 
 #[cfg(target_os = "macos")]
 mod system {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-    use std::process::Command;
-
     use super::{LAUNCH_AGENT_LABEL, launch_agent_plist};
-
-    fn plist_path() -> Result<PathBuf, String> {
-        let home = std::env::var_os("HOME").ok_or("geen thuismap gevonden")?;
-        Ok(PathBuf::from(home).join("Library").join("LaunchAgents").join(format!("{LAUNCH_AGENT_LABEL}.plist")))
-    }
-
-    fn launchctl(action: &str, path: &Path) -> Result<bool, String> {
-        let status = Command::new("/bin/launchctl")
-            .args([action, "-w"])
-            .arg(path)
-            .status()
-            .map_err(|err| format!("launchctl starten mislukt: {err}"))?;
-        Ok(status.success())
-    }
+    use crate::tasks;
+    use std::path::Path;
 
     pub fn is_enabled() -> Result<bool, String> {
-        Ok(plist_path()?.exists())
+        tasks::agent_exists(LAUNCH_AGENT_LABEL)
     }
 
     pub fn enable(exe: &Path, minutes: u32) -> Result<(), String> {
-        let path = plist_path()?;
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder).map_err(|err| format!("map LaunchAgents maken mislukt: {err}"))?;
-        }
-        // Een al geladen agent eerst stoppen, anders weigert "load" het nieuwe bestand.
-        if path.exists() {
-            let _ = launchctl("unload", &path);
-        }
-        fs::write(&path, launch_agent_plist(exe, minutes)).map_err(|err| format!("plist schrijven mislukt: {err}"))?;
-        if !launchctl("load", &path)? {
-            return Err("launchctl kon de taak niet laden".to_string());
-        }
-        Ok(())
+        // Meteen laden: de eerste sync mag nu al gebeuren.
+        tasks::install_agent(LAUNCH_AGENT_LABEL, &launch_agent_plist(exe, minutes), true)
     }
 
     pub fn disable() -> Result<(), String> {
-        let path = plist_path()?;
-        if !path.exists() {
-            return Ok(());
-        }
-        let _ = launchctl("unload", &path);
-        fs::remove_file(&path).map_err(|err| format!("plist weghalen mislukt: {err}"))
+        tasks::remove_agent(LAUNCH_AGENT_LABEL)
     }
 }
 
@@ -344,10 +256,5 @@ mod tests {
         assert_ne!(key, registration_key(Path::new("b/hub-app"), 60));
         assert_ne!(key, registration_key(Path::new("a/hub-app"), 30));
         assert!(key.starts_with(TASK_NAME));
-    }
-
-    #[test]
-    fn utf16_file_starts_with_bom() {
-        assert_eq!(utf16_with_bom("<a"), vec![0xFF, 0xFE, b'<', 0, b'a', 0]);
     }
 }

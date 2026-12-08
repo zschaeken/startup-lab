@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: Switch "Blok openen als je je aanmeldt" in Instellingen
+- What: new card "Opstarten" in Instellingen with a switch, off by default. On Windows it registers Task Scheduler task "Blok openen bij aanmelden" (logon trigger for the current user only, 30 seconds delay, normal priority, no time limit, not stopped on battery). On macOS a LaunchAgent `be.zschaeken.studenthub.open` with RunAtLoad, written but not loaded, so it does not open a second copy right away. On every start the installed app re-registers the task, so it follows the app when it moves. Dev builds leave it alone.
+- Code: `hub-core/src/login.rs` (task XML and plist, with tests), the Task Scheduler and launchd helpers moved from `schedule.rs` to `hub-core/src/tasks.rs` so both switches share them. Commands `load_open_at_login` and `set_open_at_login`.
+- Why: Zjef asked if Blok opens on start-up. It did not, only the hourly sync runs without a window. He wants it as an option.
+- Alternatives: the registry Run key or the Startup folder is the usual way, but writes from a program started by Claude end up in the hidden MSIX copy, so it could not be tested from here. The Task Scheduler is already used for the sync and supports a delay after logon.
+- Files: src/crates/hub-core/src/{login.rs,tasks.rs,schedule.rs,lib.rs}, src/app/src-tauri/src/lib.rs, src/app/src/lib/SettingsPage.svelte, CLAUDE.md, REPORT.md
+
 ## 2026-12-08: Agenda's koppelen checked in the dev app, status in the card refreshes
 - What: checked in the running dev app: the Agenda's card shows the imported Canvas and Outlook links with status, the add window, all 4 Outlook guide steps (screenshots and amber markings in the right place) and the error for a wrong link ("Dit is een Canvas-link..."). Fix: the card now refreshes its status every minute like the sidebar (it kept saying "net nu").
 - Not checked yet: the Canvas guide, the edit window, the welcome screen (only shows without agenda's) and a real add with sync.

@@ -42,6 +42,7 @@ Kruis aan wat werkt. Noteer wat raar is, liefst met een screenshot (Cmd+Shift+4)
 - [ ] Bij **Instellingen** een eigen foto kiezen: de zijbalk en de agenda worden glas.
 - [ ] Bij **Instellingen** "Op de achtergrond bijwerken" aanzetten. Sluit de app, wacht een uur en open hem weer. Onderaan in de zijbalk hoort "Bijgewerkt ... min geleden" te staan met minder dan 60 minuten.
 - [ ] Zet de schakelaar daarna weer uit als je wil stoppen met testen.
+- [ ] Bij **Instellingen** "Blok openen als je je aanmeldt" aanzetten, afmelden en weer aanmelden: Blok opent vanzelf. Daarna weer uitzetten als je dat niet wil.
 
 Voor wie het wil nakijken in Terminal: `launchctl list | grep studenthub` toont de taak zolang de schakelaar aan staat.
 

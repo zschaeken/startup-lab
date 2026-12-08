@@ -14,6 +14,7 @@ use hub_core::appearance::{self, Appearance, BackgroundMode};
 use hub_core::favicon::{self, Icon};
 use hub_core::feeds::FeedSummary;
 use hub_core::links::Link;
+use hub_core::login;
 use hub_core::paths;
 use hub_core::schedule;
 use hub_core::settings::{self, FeedKind};
@@ -251,6 +252,35 @@ async fn set_background_sync(enabled: bool) -> Result<(), String> {
     .map_err(|err| format!("instellen onverwacht gestopt: {err}"))?
 }
 
+/// Staat "openen bij aanmelden" aan? Net als bij de sync weet het systeem het zelf.
+#[tauri::command]
+async fn load_open_at_login() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(login::is_enabled)
+        .await
+        .map_err(|err| format!("controle onverwacht gestopt: {err}"))?
+}
+
+#[tauri::command]
+async fn set_open_at_login(enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || if enabled { login::enable(&current_exe()?) } else { login::disable() })
+        .await
+        .map_err(|err| format!("instellen onverwacht gestopt: {err}"))?
+}
+
+fn current_exe() -> Result<PathBuf, String> {
+    std::env::current_exe().map_err(|err| format!("pad van de app niet gevonden: {err}"))
+}
+
+/// Verhuisde de app, dan wijst de taak "openen bij aanmelden" naar een oud pad.
+/// Opnieuw aanmelden is een snelle schtasks-aanroep, dus gewoon bij elke start.
+fn refresh_open_at_login() -> Result<(), String> {
+    // Een dev-build laat de taak met rust, net als bij de sync.
+    if cfg!(debug_assertions) || !login::is_enabled()? {
+        return Ok(());
+    }
+    login::enable(&current_exe()?)
+}
+
 /// Meldt de taak aan met het pad van dit programma en het interval uit de instellingen.
 fn register_background_sync() -> Result<(), String> {
     let (exe, minutes) = current_registration()?;
@@ -259,7 +289,7 @@ fn register_background_sync() -> Result<(), String> {
 }
 
 fn current_registration() -> Result<(PathBuf, u32), String> {
-    let exe = std::env::current_exe().map_err(|err| format!("pad van de app niet gevonden: {err}"))?;
+    let exe = current_exe()?;
     let path = settings::default_path().map_err(|err| err.to_string())?;
     let settings = settings::load_or_create(&path).map_err(|err| err.to_string())?;
     Ok((exe, settings.sync_interval_minutes))
@@ -444,6 +474,9 @@ pub fn run() {
         if let Err(reason) = refresh_background_sync() {
             eprintln!("achtergrondtaak nakijken mislukt: {reason}");
         }
+        if let Err(reason) = refresh_open_at_login() {
+            eprintln!("openen bij aanmelden nakijken mislukt: {reason}");
+        }
     });
 
     tauri::Builder::default()
@@ -474,6 +507,8 @@ pub fn run() {
             remove_background_photo,
             load_background_sync,
             set_background_sync,
+            load_open_at_login,
+            set_open_at_login,
             load_feeds,
             load_feed_url,
             add_feed,

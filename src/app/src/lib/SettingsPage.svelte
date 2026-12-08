@@ -91,6 +91,35 @@
     }
   });
 
+  // Zelfde werkwijze als hierboven: null = nog niet gevraagd, de schakelaar staat grijs.
+  let openAtLogin = $state<boolean | null>(null);
+  let loginBusy = $state(false);
+  let loginProblem = $state<string | null>(null);
+
+  onMount(async () => {
+    try {
+      openAtLogin = await invoke<boolean>("load_open_at_login");
+    } catch (err) {
+      loginProblem = sentence(String(err));
+    }
+  });
+
+  async function toggleOpenAtLogin(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const wanted = input.checked;
+    loginBusy = true;
+    try {
+      await invoke("set_open_at_login", { enabled: wanted });
+      openAtLogin = wanted;
+      loginProblem = null;
+    } catch (err) {
+      input.checked = openAtLogin === true;
+      loginProblem = sentence(String(err));
+    } finally {
+      loginBusy = false;
+    }
+  }
+
   async function toggleBackgroundSync(event: Event) {
     const input = event.currentTarget as HTMLInputElement;
     const wanted = input.checked;
@@ -191,6 +220,24 @@
 
     {#if busy}<p class="hint">Bezig...</p>{/if}
     {#if problem}<p class="problem">{problem}</p>{/if}
+  </section>
+
+  <section class="card">
+    <h2>Opstarten</h2>
+    <label class="switch-row">
+      <input
+        type="checkbox"
+        role="switch"
+        checked={openAtLogin === true}
+        disabled={openAtLogin === null || loginBusy}
+        onchange={toggleOpenAtLogin}
+      />
+      <span>{APP_NAME} openen als je je aanmeldt op deze computer</span>
+    </label>
+    <p class="hint">
+      Het venster opent dan vanzelf, een halve minuut na het aanmelden. Zo staat je week meteen klaar.
+    </p>
+    {#if loginProblem}<p class="problem">{loginProblem}</p>{/if}
   </section>
 
   <section class="card">
