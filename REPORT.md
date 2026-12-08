@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: Fable job 1, app check and weight baseline (list only)
+- What: `docs/product/app-check.md` lists 16 broken points, 13 confusing ones and 10 improvements, each with place, what was seen, why it matters and a proposal, plus a section "Gewicht" with a baseline, what runs on a timer, and 10 saving proposals. Nothing is fixed yet. Checked by reading all the code and by running the frontend in Claude's built-in browser on the running dev server (`localhost:1420`) with made-up demo data in place of Rust, at 1200 x 720 and 900 x 560. Main findings: errors vanish at once (a failed sync shows nothing), many favourites push Instellingen out of the sidebar, the guide marks the wrong button in a small window, the cards Vandaag and Canvas cut off their content. Weight: frontend 454 KB, release exe 8.80 MB, NSIS setup 2.89 MB, Mac artifact 7.41 MB, background photo 5.78 MB on disk and about 26.6 MB decoded, dev app about 400 MB working set.
+- Why: job 1 of `docs/product/fable-prompt.md`. Problems found now do not disappear under the new name, icons and Start page.
+- Not measured: memory and start time of a release build, the duration of `hub-app --sync`, and the exe after the Start page (needs a heavy release build and the installed app, so Zjef's OK).
+- Files: docs/product/app-check.md, CLAUDE.md, REPORT.md
+- Next: Zjef picks the groups (A to I in the file). Then fix one group per commit, and go on with job 2 (name and logo).
+
 ## 2026-12-08: Fable prompt extended
 - What: `docs/product/fable-prompt.md` now gives Fable five jobs in order: an overall check of the app (with a weight baseline in `docs/product/app-check.md`), a new name and logo (Zjef picks, identifier stays, old Task Scheduler tasks replaced like in decision 0006), an own icon set, a more professional Start page (proposals in Figma first), and animations last. New rule for every job: keep the app as lightweight as possible (fast start, low memory and CPU, small installer, no new packages without OK).
 - Why: Zjef asked to add these to the Fable prompt, and that the app has to be as light as possible.
