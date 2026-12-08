@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: Figma file cleaned up, one page with the current design
+- What: new first page "★ Blok, huidig ontwerp" with only the newest version of every screen, in 5 sections: 1. Start, 2. Agenda, 3. Activiteiten en sjablonen, 4. Agenda's koppelen, 5. Instellingen. A short text at the top explains the page. All older pages are renamed "Archief · Round N: ..." and nothing was deleted. The components still live on the archive pages.
+- New screens for parts that only had an old version: "Agenda, week" and "Agenda, maand" in the Start v5 style. They have the sidebar Start and Agenda, deadlines per day in the sidebar like the app, favourites, and the status line at the bottom. Also added: a calm popover "Kaart toevoegen" in the edit mode, the screen "Instellingen, Over Blok", and the welcome screen on the same colour background. In all activity dialogs "Template" is now "Sjabloon".
+- Why: Zjef asked to clean up the whole Figma file and make clear which designs are the new ones.
+- Files: REPORT.md, CLAUDE.md (Figma only otherwise)
+- Next: build the current design in Svelte.
+
 ## 2026-12-08: Figma round 7, structured Instellingen
 - What: new page "Round 7: instellingen" with 5 frames ("Instellingen v2, ..."). Instellingen gets its own navigation in place of the app sidebar: "‹ Terug", the title, a search field "Zoek in instellingen", and the categories Algemeen, Weergave, Agenda's and Sjablonen, with "Over Blok" at the bottom. On the right, each category is a calm grouped list with small uppercase group titles. Rows have a title, an optional grey hint and a control on the right (switch, choice or ›). Sjablonen and Agenda's are rows with a colour dot and ›, so there are no big Wijzigen buttons. While searching, the categories without results fade and the results show per category with the matching word in blue.
 - Why: Zjef wants Instellingen more subtle and professional, ready for many settings later. A list of categories with search grows without getting busy, like the settings in macOS, Windows or Linear.
