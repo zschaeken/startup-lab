@@ -37,7 +37,7 @@
     onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
   } = $props();
 
-  // Alleen plekken waar je naar kijkt (Figma "★ Blok, huidig ontwerp"). Wat je een keer
+  // Alleen plekken waar je naar kijkt (Figma "★ Onefold, huidig ontwerp"). Wat je een keer
   // instelt, staat in Instellingen onderaan. Een nieuwe functie krijgt geen eigen tab.
   const places: { id: Place; label: string; icon: IconName }[] = [
     { id: "start", label: "Start", icon: "home" },

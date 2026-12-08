@@ -11,11 +11,11 @@ use std::path::Path;
 pub const SYNC_ARG: &str = "--sync";
 
 /// Naam van de taak in de Windows Taakplanner.
-pub const TASK_NAME: &str = "Blok bijwerken";
+pub const TASK_NAME: &str = "Onefold bijwerken";
 
-/// Naam van de taak voor de app "Blok" heette (beslissing 0006). Wie de schakelaar
-/// al aan had, krijgt bij de volgende start de nieuwe taak en de oude verdwijnt.
-pub const LEGACY_TASK_NAME: &str = "Student Hub bijwerken";
+/// Namen van de taak onder de vorige namen van de app (beslissingen 0006 en 0009).
+/// Wie de schakelaar al aan had, krijgt bij de volgende start de nieuwe taak en de oude verdwijnt.
+pub const LEGACY_TASK_NAMES: [&str; 2] = ["Blok bijwerken", "Student Hub bijwerken"];
 
 /// Naam van de LaunchAgent op macOS: de app-identifier met ".sync" erachter.
 pub const LAUNCH_AGENT_LABEL: &str = "be.zschaeken.studenthub.sync";
@@ -51,7 +51,7 @@ pub fn task_xml(exe: &Path, minutes: u32) -> String {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Haalt je agenda's op voor Blok, ook als de app dicht is. Uitzetten kan in de app bij Instellingen.</Description>
+    <Description>Haalt je agenda's op voor Onefold, ook als de app dicht is. Uitzetten kan in de app bij Instellingen.</Description>
   </RegistrationInfo>
   <Triggers>
     <TimeTrigger>
@@ -149,24 +149,39 @@ pub fn disable() -> Result<(), String> {
 
 #[cfg(windows)]
 mod system {
-    use super::{LEGACY_TASK_NAME, TASK_NAME, task_xml};
+    use super::{LEGACY_TASK_NAMES, TASK_NAME, task_xml};
     use crate::tasks;
     use std::path::Path;
 
-    /// De oude taak telt mee: anders staat de schakelaar uit terwijl er nog een taak draait.
+    /// Een oude taak telt mee: anders staat de schakelaar uit terwijl er nog een taak draait.
     pub fn is_enabled() -> Result<bool, String> {
-        Ok(tasks::task_exists(TASK_NAME)? || tasks::task_exists(LEGACY_TASK_NAME)?)
+        if tasks::task_exists(TASK_NAME)? {
+            return Ok(true);
+        }
+        for name in LEGACY_TASK_NAMES {
+            if tasks::task_exists(name)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     pub fn enable(exe: &Path, minutes: u32) -> Result<(), String> {
         tasks::create_task(TASK_NAME, &task_xml(exe, minutes))?;
         // Pas weghalen als de nieuwe taak er staat: zo is er nooit een moment zonder sync.
-        tasks::delete_task(LEGACY_TASK_NAME)
+        delete_legacy_tasks()
     }
 
     pub fn disable() -> Result<(), String> {
         tasks::delete_task(TASK_NAME)?;
-        tasks::delete_task(LEGACY_TASK_NAME)
+        delete_legacy_tasks()
+    }
+
+    fn delete_legacy_tasks() -> Result<(), String> {
+        for name in LEGACY_TASK_NAMES {
+            tasks::delete_task(name)?;
+        }
+        Ok(())
     }
 }
 
@@ -215,8 +230,8 @@ mod tests {
 
     #[test]
     fn task_runs_the_app_with_sync_every_hour() {
-        let xml = task_xml(Path::new(r"C:\Program Files\Blok\hub-app.exe"), 60);
-        assert!(xml.contains(r"<Command>C:\Program Files\Blok\hub-app.exe</Command>"));
+        let xml = task_xml(Path::new(r"C:\Program Files\Onefold\hub-app.exe"), 60);
+        assert!(xml.contains(r"<Command>C:\Program Files\Onefold\hub-app.exe</Command>"));
         assert!(xml.contains("<Arguments>--sync</Arguments>"));
         assert!(xml.contains("<Interval>PT1H</Interval>"));
         assert!(xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
@@ -233,7 +248,7 @@ mod tests {
 
     #[test]
     fn plist_runs_every_hour_and_at_login() {
-        let plist = launch_agent_plist(Path::new("/Applications/Blok.app/Contents/MacOS/hub-app"), 60);
+        let plist = launch_agent_plist(Path::new("/Applications/Onefold.app/Contents/MacOS/hub-app"), 60);
         assert!(plist.contains("<string>be.zschaeken.studenthub.sync</string>"));
         assert!(plist.contains("<string>--sync</string>"));
         assert!(plist.contains("<integer>3600</integer>"));
@@ -256,5 +271,12 @@ mod tests {
         assert_ne!(key, registration_key(Path::new("b/hub-app"), 60));
         assert_ne!(key, registration_key(Path::new("a/hub-app"), 30));
         assert!(key.starts_with(TASK_NAME));
+    }
+
+    #[test]
+    fn old_task_names_differ_from_the_new_one() {
+        // Stond de nieuwe naam ook in de lijst met oude namen, dan haalde `enable` de taak
+        // meteen weer weg nadat hij was aangemaakt.
+        assert!(!LEGACY_TASK_NAMES.contains(&TASK_NAME));
     }
 }

@@ -30,7 +30,7 @@ fn run() -> Result<(), String> {
     let report = sync::run(&settings, &db_path)?;
     if report.outcomes.is_empty() {
         // Geen fout: de agenda's koppel je in de app.
-        println!("nog geen agenda's gekoppeld. Open Blok, Instellingen, Agenda's.");
+        println!("nog geen agenda's gekoppeld. Open Onefold, Instellingen, Agenda's.");
         return Ok(());
     }
     print_report(&report);

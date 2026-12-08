@@ -26,7 +26,7 @@ const MAX_INTERVAL_MINUTES: u32 = 24 * 60;
 const DEFAULT_INTERVAL_MINUTES: u32 = 60;
 
 /// Inhoud van een nieuw instellingenbestand.
-const TEMPLATE: &str = r#"# Blok instellingen
+const TEMPLATE: &str = r#"# Onefold instellingen
 # Je agenda's koppel je in de app: Instellingen, Agenda's.
 
 # Hoe vaak de achtergrond-sync draait, in minuten (15 tot 1440).

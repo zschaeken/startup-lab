@@ -374,7 +374,7 @@ fn load_feed_url(id: i64) -> Result<String, String> {
     Ok(open_store()?.feed(id)?.url)
 }
 
-/// `name` leeg = Blok kiest een naam ("Canvas", "Canvas 2", ...).
+/// `name` leeg = de app kiest een naam ("Canvas", "Canvas 2", ...).
 #[tauri::command(async)]
 fn add_feed(name: String, kind: String, url: String) -> Result<FeedSummary, String> {
     let kind = FeedKind::parse(&kind).ok_or("onbekende soort agenda")?;

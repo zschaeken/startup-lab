@@ -276,7 +276,7 @@
     width: 100%;
   }
 
-  /* Amber kader, dezelfde kleur als het blokje in het logo en als in Figma. */
+  /* Amber kader, dezelfde kleur als in Figma. */
   .mark {
     position: absolute;
     box-sizing: border-box;

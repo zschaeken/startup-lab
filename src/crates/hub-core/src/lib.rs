@@ -1,4 +1,4 @@
-//! Gedeelde logica van Blok (werknaam was "Student Hub").
+//! Gedeelde logica van Onefold (heette eerst "Student Hub", daarna "Blok").
 //!
 //! Zowel `hub-sync` (achtergrond) als de app (venster) gebruiken deze crate,
 //! zodat de regels voor feeds, instellingen en opslag maar op een plek staan.

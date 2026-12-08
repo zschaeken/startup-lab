@@ -9,7 +9,11 @@ use std::path::Path;
 use crate::schedule::escape_xml;
 
 /// Naam van de taak in de Windows Taakplanner.
-pub const LOGIN_TASK_NAME: &str = "Blok openen bij aanmelden";
+pub const LOGIN_TASK_NAME: &str = "Onefold openen bij aanmelden";
+
+/// Naam van de taak toen de app nog "Blok" heette (beslissing 0009). Wie de schakelaar
+/// al aan had, krijgt bij de volgende start de nieuwe taak en de oude verdwijnt.
+pub const LEGACY_LOGIN_TASK_NAME: &str = "Blok openen bij aanmelden";
 
 /// Naam van de LaunchAgent op macOS.
 pub const LOGIN_AGENT_LABEL: &str = "be.zschaeken.studenthub.open";
@@ -30,7 +34,7 @@ pub fn login_task_xml(exe: &Path, user: &str) -> String {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Opent Blok als je je aanmeldt. Uitzetten kan in de app bij Instellingen.</Description>
+    <Description>Opent Onefold als je je aanmeldt. Uitzetten kan in de app bij Instellingen.</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
@@ -106,7 +110,7 @@ pub fn disable() -> Result<(), String> {
 
 #[cfg(windows)]
 mod system {
-    use super::{LOGIN_TASK_NAME, login_task_xml};
+    use super::{LEGACY_LOGIN_TASK_NAME, LOGIN_TASK_NAME, login_task_xml};
     use crate::tasks;
     use std::path::Path;
 
@@ -119,16 +123,20 @@ mod system {
         })
     }
 
+    /// De oude taak telt mee: anders staat de schakelaar uit terwijl de app toch nog opent.
     pub fn is_enabled() -> Result<bool, String> {
-        tasks::task_exists(LOGIN_TASK_NAME)
+        Ok(tasks::task_exists(LOGIN_TASK_NAME)? || tasks::task_exists(LEGACY_LOGIN_TASK_NAME)?)
     }
 
     pub fn enable(exe: &Path) -> Result<(), String> {
-        tasks::create_task(LOGIN_TASK_NAME, &login_task_xml(exe, &current_user()?))
+        tasks::create_task(LOGIN_TASK_NAME, &login_task_xml(exe, &current_user()?))?;
+        // Pas weghalen als de nieuwe taak er staat. Bleven ze allebei, dan opende de app twee keer.
+        tasks::delete_task(LEGACY_LOGIN_TASK_NAME)
     }
 
     pub fn disable() -> Result<(), String> {
-        tasks::delete_task(LOGIN_TASK_NAME)
+        tasks::delete_task(LOGIN_TASK_NAME)?;
+        tasks::delete_task(LEGACY_LOGIN_TASK_NAME)
     }
 }
 
@@ -175,10 +183,10 @@ mod tests {
 
     #[test]
     fn task_opens_the_app_at_logon_of_this_user() {
-        let xml = login_task_xml(Path::new(r"C:\Users\test\AppData\Local\Blok\hub-app.exe"), r"PC\test");
+        let xml = login_task_xml(Path::new(r"C:\Users\test\AppData\Local\Onefold\hub-app.exe"), r"PC\test");
         assert!(xml.contains("<LogonTrigger>"));
         assert!(xml.contains(r"<UserId>PC\test</UserId>"));
-        assert!(xml.contains(r"<Command>C:\Users\test\AppData\Local\Blok\hub-app.exe</Command>"));
+        assert!(xml.contains(r"<Command>C:\Users\test\AppData\Local\Onefold\hub-app.exe</Command>"));
         // Zonder argumenten: het venster opent, geen sync zonder venster.
         assert!(!xml.contains("<Arguments>"));
         assert!(xml.contains("<Delay>PT30S</Delay>"));
@@ -201,9 +209,9 @@ mod tests {
 
     #[test]
     fn plist_opens_the_app_once_at_login() {
-        let plist = login_agent_plist(Path::new("/Applications/Blok.app/Contents/MacOS/hub-app"));
+        let plist = login_agent_plist(Path::new("/Applications/Onefold.app/Contents/MacOS/hub-app"));
         assert!(plist.contains("<string>be.zschaeken.studenthub.open</string>"));
-        assert!(plist.contains("<string>/Applications/Blok.app/Contents/MacOS/hub-app</string>"));
+        assert!(plist.contains("<string>/Applications/Onefold.app/Contents/MacOS/hub-app</string>"));
         assert!(plist.contains("<key>RunAtLoad</key>\n  <true/>"));
         assert!(!plist.contains("StartInterval"));
         assert!(!plist.contains("--sync"));

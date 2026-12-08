@@ -1,4 +1,4 @@
-# Bouwt de Mac-versie van Blok op een Mac van GitHub (MVP stap 10, beslissing 0003).
+# Bouwt de Mac-versie van Onefold op een Mac van GitHub (MVP stap 10, beslissing 0003).
 # Zjef heeft geen Mac: zo controleren we ook dat de Mac-code (paden, launchd) compileert en slaagt voor de tests.
 # Het resultaat is een .dmg als "artifact" bij de run. Er wordt niets gepubliceerd.
 name: Mac build
@@ -68,7 +68,7 @@ jobs:
       - name: Dmg bewaren
         uses: actions/upload-artifact@v7
         with:
-          name: student-hub-mac
+          name: onefold-mac
           path: src/target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
           retention-days: 30

@@ -42,7 +42,7 @@ pub(crate) fn new_agent(timeout: Duration) -> ureq::Agent {
                 .build(),
         )
         .timeout_global(Some(timeout))
-        .user_agent(concat!("Blok/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("Onefold/", env!("CARGO_PKG_VERSION")))
         .build()
         .new_agent()
 }
