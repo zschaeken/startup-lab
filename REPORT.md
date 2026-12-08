@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: third round, four versions of the folded 1
+- What: Zjef likes direction D (the number 1 made from one folded strip), but found the drawing a bit boring and did not like the colours (blue and purple). The Figma section (now "6. Naam en logo: Onefold (kies een richting)") got a row "Ronde 3: de gevouwen 1, vier versies": D1 Lint (white strip coming from under the tile, orange to pink), D2 Origami (each face its own tint, yellow and orange on a dark tile), D3 Inkt en papier (black 1 on paper colour, red flag), D4 Mint, schuin (slanted white 1 on mint green). All four use the same fold geometry: the fold line rises 22.5 degrees, so the flag leaves at 45 degrees like a real folded strip.
+- Why: keep the idea Zjef picked and change what he disliked (colour and flatness).
+- Files: CLAUDE.md, REPORT.md (and the Figma file)
+- Next: Zjef picks a version, then the rename. A logo colour other than blue raises the question whether the app accent colour follows.
+
 ## 2026-12-08: second round of logo directions for Onefold
 - What: Zjef asked for a new round after A, B and C. The Figma section (now "6. Naam en logo: Onefold (kies een richting, A tot F)") got a row "Ronde 2" with three other directions, again as components with the same sizes and samples: D the number 1 made from one folded strip, E a pocket (one folded sheet) holding three coloured cards, F the letter O cut along a diagonal and shifted. Round 1 stays above it to compare.
 - Why: Zjef picked none of the first three. He gave no reason, so the new round differs in idea (a number, a picture, an abstract letter) and not only in colour.
