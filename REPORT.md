@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Rust check after the rename to Onefold
+- What: with Zjef's OK, `cargo test -j 2 --workspace` and `cargo clippy -j 2 --workspace --all-targets` ran on Windows. 160 tests pass (159 plus the new one that keeps the new task name out of the list of old names), clippy gives no warnings. So the Windows parts of `schedule.rs` and `login.rs` compile.
+- Not checked: the real replacement of the old Task Scheduler tasks. That only happens in an installed release build, and the tests do not touch the Task Scheduler.
+- Files: CLAUDE.md, REPORT.md
+- Next: the release build (ask Zjef first): CSP (B6), release measurements, new install, remove the old Blok install. Then job 3: own icon set.
+
 ## 2026-12-08: logo on a light tile (L3)
 - What: Zjef picked L3: the origami 1 as white paper on a tile that goes from yellow to orange. `Logo.svelte` and `src-tauri/icons/logo.svg` hold the new colours and all app icons were made again. Decision 0009 and `CLAUDE.md` describe the light logo. In Figma the section is now "6. Naam en logo: Onefold (gekozen: L3)" and card L3 carries the orange frame.
 - Why: a dark tile stood apart in a light app. L3 is light and still clear on a dark and on a light taskbar.
