@@ -16,6 +16,7 @@ Format:
 ## 2026-12-08: Clippy fix in favicon.rs
 - What: the icon ranking uses `sort_by_key` with `Reverse` instead of `sort_by`. Same order, still stable.
 - Why: the Mac build after the Blok commit failed on clippy (`unnecessary_sort_by`, warnings are errors there). The 139 tests in that build passed.
+- Checked: the Mac build after this push passed (139 tests, clippy with `-D warnings`, `Blok_0.1.0_universal.dmg` of 6.7 MB).
 - Files: src/crates/hub-core/src/favicon.rs, REPORT.md
 
 ## 2026-12-08: Name Blok, new logo, acrylic title bar and website logos for links
