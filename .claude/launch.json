@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "blok-frontend",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "src/app", "run", "dev"],
+      "port": 1420
+    }
+  ]
+}

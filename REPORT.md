@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: demo data for the dev server
+- What: `npm run dev` in a normal browser (no Tauri) now loads made-up demo data from `src/app/src/lib/dev/mock.ts`, with scenarios through `?demo=` (full, late, many, empty, welcome, failed, syncfail, savefail). `+layout.ts` loads it only in dev and only when Tauri is missing. `.claude/launch.json` starts the Vite server as preview "blok-frontend". Zjef chose to fix all groups of the app check, with at most 5 favourites in the sidebar.
+- Why: point B9 of the app check. Screens, sizes and empty states can be checked without a heavy Rust build, also for the next jobs.
+- Check: svelte-check 0 errors, and the build holds no demo data (searched for it in `build/`).
+- Files: src/app/src/lib/dev/mock.ts, src/app/src/routes/+layout.ts, .claude/launch.json, CLAUDE.md, REPORT.md
+- Next: fix groups A to H, then the Rust parts.
+
 ## 2026-12-08: Fable job 1, app check and weight baseline (list only)
 - What: `docs/product/app-check.md` lists 16 broken points, 13 confusing ones and 10 improvements, each with place, what was seen, why it matters and a proposal, plus a section "Gewicht" with a baseline, what runs on a timer, and 10 saving proposals. Nothing is fixed yet. Checked by reading all the code and by running the frontend in Claude's built-in browser on the running dev server (`localhost:1420`) with made-up demo data in place of Rust, at 1200 x 720 and 900 x 560. Main findings: errors vanish at once (a failed sync shows nothing), many favourites push Instellingen out of the sidebar, the guide marks the wrong button in a small window, the cards Vandaag and Canvas cut off their content. Weight: frontend 454 KB, release exe 8.80 MB, NSIS setup 2.89 MB, Mac artifact 7.41 MB, background photo 5.78 MB on disk and about 26.6 MB decoded, dev app about 400 MB working set.
 - Why: job 1 of `docs/product/fable-prompt.md`. Problems found now do not disappear under the new name, icons and Start page.
