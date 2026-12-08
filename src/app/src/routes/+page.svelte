@@ -885,7 +885,7 @@
     border: none;
     border-radius: 8px;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .nav .today {
@@ -942,7 +942,7 @@
     padding: 0;
     border: none;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
   }
 

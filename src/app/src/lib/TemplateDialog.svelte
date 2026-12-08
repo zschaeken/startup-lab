@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
+  import { modal } from "./modal.ts";
   import { COLORS, COLOR_NAMES, KIND_LABELS, sentence } from "./format.ts";
   import type { ActivityKind, ColorName, Template } from "./types.ts";
 
@@ -69,16 +70,13 @@
     if (start) act(() => invoke("delete_template", { id: start.id }));
   }
 
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") onclose();
-  }
+  // Wie al iets typte, sluit het venster niet meer per ongeluk met een klik ernaast.
+  let touched = false;
 </script>
 
-<svelte:window {onkeydown} />
+<div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
 
-<div class="dialog-backdrop" role="presentation" onclick={onclose}></div>
-
-<form class="dialog" onsubmit={save} aria-label={start ? "Sjabloon wijzigen" : "Nieuw sjabloon"}>
+<form class="dialog" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label={start ? "Sjabloon wijzigen" : "Nieuw sjabloon"}>
   <header class="dialog-head">
     <h2>{start ? "Sjabloon wijzigen" : "Nieuw sjabloon"}</h2>
     <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>

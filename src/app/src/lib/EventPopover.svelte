@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { modal } from "./modal.ts";
   import { COLORS, COLOR_NAMES, durationText, longDay, parseDate } from "./format.ts";
   import type { ColorName, Selection, WeekItem } from "./types.ts";
 
@@ -73,13 +74,7 @@
 
   // Canvas begint de beschrijving met de kop "Assignment content": die zegt niets extra.
   const description = $derived(item.description?.replace(/^\s*Assignment content\s*/i, "").trim() || null);
-
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") onclose();
-  }
 </script>
-
-<svelte:window {onkeydown} />
 
 <!-- Klik naast de popover sluit hem. Het toetsenbord heeft Escape. -->
 <div class="backdrop" role="presentation" onclick={onclose}></div>
@@ -92,6 +87,7 @@
   data-color={item.color}
   style="left: {left}px; top: {top}px; width: {WIDTH}px"
   bind:clientHeight={height}
+  use:modal={onclose}
 >
   <div class="head">
     <span class="bar"></span>
@@ -371,6 +367,6 @@
 
   .source {
     font-size: 11px;
-    color: var(--label-3);
+    color: var(--label-2);
   }
 </style>

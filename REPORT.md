@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-08: app check group F, keyboard and accessibility
+- What: new action `use:modal` (`lib/modal.ts`) on every window and on the popover (K7). It moves the focus into the window (to the field with autofocus when there is one), keeps Tab inside, closes on Escape, sets `role="dialog"` and `aria-modal`, switches the app behind it off with `inert`, and gives the focus back to the button you came from. The own Escape handlers per window are gone. A click next to a window no longer closes it once you typed something (V9). The search fields on Start and in Instellingen show a focus ring (B1). The roles `menu` and `menuitem` are removed, because those menus are plain lists of buttons. New colours `--accent-text` (#0068d9, 5.3:1 on white, for small blue text) and `--placeholder` (#767679, 4.5:1, also for the search fields), and the source line in the popover uses `--label-2`.
+- Why: with the keyboard the focus stayed behind the window, Tab walked through the page behind it, and blue 12 px text and placeholders were below the contrast norm.
+- Choice: `inert` plus a small action in place of the HTML `<dialog>` element. It keeps the markup and CSS of the windows as they are, so less can break without a check in the real app.
+- Check: svelte-check 0 errors. Browser with demo data: focus in the title field, Tab and Shift+Tab wrap, Escape closes the date picker first and the window after, focus returns to the + button and to the event block, popover to "Aanpassen" keeps the app switched off and frees it at the end.
+- Files: src/app/src/lib/modal.ts, src/app/src/lib/{ActivityDialog, LinkDialog, TemplateDialog, FeedDialog, GuideDialog, EventPopover, DateField, SettingsPage, StartPage, WelcomeScreen}.svelte, src/app/src/lib/theme.css, src/app/src/routes/+page.svelte, REPORT.md
+- Next: group H (words and one window style).
+
 ## 2026-12-08: app check group D, narrow week and month view
 - What: in the week view the deadline flags drop to a second line when they do not fit next to the date, and a narrow column shows 2 flags plus "+N" in place of 3 (K8). The month view measures its height and counts how many lines fit in a day cell: it shows what fits and always keeps "+N meer" visible, or "N gepland" when only one line fits (K9).
 - Why: at 900 x 560 the flags and "+2" were cut off in 81 px columns, and the third line and "+N meer" fell out of 67 px month rows.

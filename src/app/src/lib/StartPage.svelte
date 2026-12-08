@@ -281,13 +281,13 @@
           <Icon name="plus" size={13} /> Kaart toevoegen
         </button>
         {#if adding}
-          <div class="menu" role="menu">
+          <div class="menu">
             {#if pickingGroup}
               <button class="menu-back" onclick={() => (pickingGroup = false)}>
                 <Icon name="chevronLeft" size={13} /> Kies een map
               </button>
               {#each missingGroups as name (name)}
-                <button class="choice" role="menuitem" onclick={() => add(`group:${name}`)}>
+                <button class="choice" onclick={() => add(`group:${name}`)}>
                   <span class="choice-tile" data-color="orange"><Icon name="folder" size={14} /></span>
                   <span class="choice-text"><strong>{name}</strong></span>
                 </button>
@@ -296,7 +296,7 @@
               {/each}
             {:else}
               {#each CHOICES as choice (choice.kind)}
-                <button class="choice" role="menuitem" disabled={chosen(choice.kind)} onclick={() => choose(choice.kind)}>
+                <button class="choice" disabled={chosen(choice.kind)} onclick={() => choose(choice.kind)}>
                   <span class="choice-tile" data-color={choice.color}>{choice.letter}</span>
                   <span class="choice-text">
                     <strong>{choice.label}</strong>
@@ -528,6 +528,12 @@
     color: var(--label);
   }
 
+  /* De focusrand staat rond het hele zoekvak, niet rond het veld binnenin. */
+  .search:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+
   /* Het potloodje is bewust stil: je past Start zelden aan. */
   .pencil {
     display: grid;
@@ -587,7 +593,7 @@
   }
 
   .menu-back {
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 12px;
   }
 
@@ -773,7 +779,7 @@
   /* De les van nu in de accentkleur. */
   .lesson.now,
   .lesson.now .lesson-time {
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
   }
 

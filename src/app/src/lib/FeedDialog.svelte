@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import Icon from "./Icon.svelte";
+  import { modal } from "./modal.ts";
   import { sentence } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import type { FeedRow } from "./types.ts";
@@ -61,16 +62,13 @@
     run(() => invoke("delete_feed", { id: feed.id }));
   }
 
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") onclose();
-  }
+  // Wie al iets typte, sluit het venster niet meer per ongeluk met een klik ernaast.
+  let touched = false;
 </script>
 
-<svelte:window {onkeydown} />
+<div class="backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
 
-<div class="backdrop" role="presentation" onclick={onclose}></div>
-
-<form class="sheet" onsubmit={save} aria-label="Agenda wijzigen">
+<form class="sheet" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label="Agenda wijzigen">
   <header>
     <div class="heading">
       <span class="tile" data-color={kindInfo(feed.kind).color}>{kindInfo(feed.kind).letter}</span>
@@ -246,7 +244,7 @@
     padding: 0;
     border: none;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 12px;
   }
 

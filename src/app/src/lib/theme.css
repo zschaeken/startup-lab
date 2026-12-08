@@ -16,6 +16,10 @@
   --label-3: #aeaeb2;
   --separator: #e5e5ea;
   --accent: #007aff;
+  /* Blauw voor kleine tekst. Het gewone accent haalt op wit maar 4,0:1, dit 5,3:1 (norm: 4,5:1). */
+  --accent-text: #0068d9;
+  /* Voorbeeldtekst in een leeg veld: 4,5:1 op wit, nog duidelijk lichter dan gewone tekst. */
+  --placeholder: #767679;
   --status-ok: #34c759;
   --status-old: #ffcc00;
   --status-failed: #ff3b30;
@@ -56,6 +60,8 @@
   --label-3: #636366;
   --separator: #38383a;
   --accent: #0a84ff;
+  --accent-text: #47a3ff;
+  --placeholder: #8e8e93;
   --status-ok: #30d158;
   --status-old: #ffd60a;
   --status-failed: #ff453a;
@@ -91,6 +97,7 @@
   /* Grijze tekst iets donkerder, want onder acrylic zit altijd wat kleur van de foto. */
   --label-2: #48484d;
   --label-3: #7a7a7f;
+  --placeholder: #636368;
 }
 
 /* Stand "Duidelijk": je herkent de foto. Minder blur (14 in plaats van 40 px), minder wit en
@@ -161,6 +168,11 @@ button {
   outline-offset: 2px;
 }
 
+/* Een venster dat zelf de focus krijgt (zie modal.ts) hoeft geen rand rond het hele venster. */
+[role="dialog"]:focus {
+  outline: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur-fast: 0ms;
@@ -220,7 +232,7 @@ button {
   white-space: nowrap;
   border: none;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: 12px;
 }
 
@@ -247,8 +259,10 @@ textarea.input {
   resize: vertical;
 }
 
-.input::placeholder {
-  color: var(--label-3);
+/* Ook voor de zoekvelden: de standaardkleur van de browser is te licht om te lezen. */
+::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
 }
 
 /* Twee of meer keuzes naast elkaar (Week/Maand, Thuis/Uit). */

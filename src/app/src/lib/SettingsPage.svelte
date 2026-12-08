@@ -455,7 +455,7 @@
     border: none;
     border-radius: 6px;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   .back:hover {
@@ -489,6 +489,12 @@
     background: none;
     color: var(--label);
     font-size: 12px;
+  }
+
+  /* De focusrand staat rond het hele zoekvak, niet rond het veld binnenin. */
+  .search:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
   }
 
   .item {
@@ -601,7 +607,7 @@
   .row.add {
     min-height: 40px;
     gap: 6px;
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
   }
 
@@ -619,7 +625,7 @@
 
   mark {
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
   }
 

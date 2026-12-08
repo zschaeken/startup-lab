@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import DateField from "./DateField.svelte";
   import Icon from "./Icon.svelte";
+  import { modal } from "./modal.ts";
   import { COLORS, COLOR_NAMES, parseDate, parseTime, sentence, timeText } from "./format.ts";
   import type { ActivityDraft, ActivityEditTarget, ColorName, Template, WeekItem } from "./types.ts";
 
@@ -167,18 +168,19 @@
     }
   }
 
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
+  // Escape sluit eerst het menu "Meer" en pas daarna het venster.
+  function escape() {
     if (moreOpen) moreOpen = false;
     else onclose();
   }
+
+  // Wie al iets typte, sluit het venster niet meer per ongeluk met een klik ernaast.
+  let touched = false;
 </script>
 
-<svelte:window {onkeydown} />
+<div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
 
-<div class="dialog-backdrop" role="presentation" onclick={onclose}></div>
-
-<form class="dialog" onsubmit={save} aria-label={isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}>
+<form class="dialog" use:modal={escape} oninput={() => (touched = true)} onsubmit={save} aria-label={isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}>
   <header class="dialog-head">
     <h2>{isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}</h2>
     <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
@@ -203,14 +205,14 @@
           Meer <Icon name="chevronDown" size={12} />
         </button>
         {#if moreOpen}
-          <div class="menu" role="menu">
+          <div class="menu">
             {#each more as entry (entry.id)}
-              <button type="button" role="menuitem" data-color={entry.color} onclick={() => pick(entry.id)}>
+              <button type="button" data-color={entry.color} onclick={() => pick(entry.id)}>
                 <span class="dot"></span>{entry.name}
               </button>
             {/each}
             {#if more.length > 0}<hr />{/if}
-            <button type="button" role="menuitem" class="manage" onclick={onmanage}>Sjablonen beheren</button>
+            <button type="button" class="manage" onclick={onmanage}>Sjablonen beheren</button>
           </div>
         {/if}
       </div>
@@ -427,7 +429,7 @@
   }
 
   .manage {
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   /* Datum, van, "tot" en tot moeten op een regel passen in een venster van 440 px. */

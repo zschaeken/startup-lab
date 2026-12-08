@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "./Icon.svelte";
+  import { modal } from "./modal.ts";
   import { APP_NAME } from "./brand.ts";
   import { sentence } from "./format.ts";
   import { GUIDES, KINDS, LINK_HINTS, kindInfo } from "./guide.ts";
@@ -88,16 +89,18 @@
     openUrl(target).catch((err) => (problem = sentence(err)));
   }
 
-  function onkeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") onclose();
-  }
+  // Wie al iets typte, sluit het venster niet meer per ongeluk met een klik ernaast.
+  let touched = false;
 </script>
 
-<svelte:window {onkeydown} />
+<div class="backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
 
-<div class="backdrop" role="presentation" onclick={onclose}></div>
-
-<form class="sheet" class:wide={chosen !== null && step?.image} onsubmit={save} aria-label={title}>
+<form
+  class="sheet"
+  class:wide={chosen !== null && step?.image}
+  use:modal={onclose}
+  oninput={() => (touched = true)}
+  onsubmit={save} aria-label={title}>
   <header>
     <div>
       <h2>{title}</h2>
@@ -359,7 +362,7 @@
     align-items: center;
     gap: 6px;
     align-self: flex-start;
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
   }
 
@@ -415,7 +418,7 @@
     padding: 0;
     border: none;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 13px;
   }
 

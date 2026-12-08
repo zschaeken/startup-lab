@@ -92,6 +92,7 @@
     if (event.key === "Escape") {
       // Niet doorgeven: anders sluit ook het venster rond de datumkiezer.
       event.stopPropagation();
+      event.preventDefault();
       open = false;
       button?.focus();
       return;
@@ -274,7 +275,7 @@
 
   /* Vandaag in blauw, de gekozen dag als blauwe cirkel: zelfde taal als de dagkoppen in de agenda. */
   .day.today {
-    color: var(--accent);
+    color: var(--accent-text);
     font-weight: 600;
   }
 
@@ -300,7 +301,7 @@
     padding: 2px 4px;
     border: none;
     background: none;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 12px;
     font-weight: 600;
   }
