@@ -27,6 +27,7 @@
     timeText,
     weeksBetween,
   } from "#lib/format.ts";
+  import { shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
   import { defaultLayout, groupNames, layoutJson, parseLayout } from "#lib/start.ts";
   import { everyMinute } from "#lib/ticker.ts";
   import type {
@@ -57,14 +58,16 @@
   let view = $state<CalendarView>("week");
   let weekOffset = $state(0);
   let monthOffset = $state(0);
-  let week = $state<WeekView | null>(null);
-  let month = $state<MonthView | null>(null);
+  // Weken en maanden worden alleen in hun geheel vervangen, nooit van binnen gewijzigd.
+  // Met $state.raw hoeft Svelte ze dan niet stuk voor stuk te volgen.
+  let week = $state.raw<WeekView | null>(null);
+  let month = $state.raw<MonthView | null>(null);
   let overview = $state<Overview | null>(null);
   let links = $state<Link[]>([]);
   let templates = $state<Template[]>([]);
   // Start: de kaarten in hun volgorde, en deze en volgende week voor Canvas en Outlook.
   let startCards = $state<StartCardId[]>([]);
-  let startWeeks = $state<WeekView[]>([]);
+  let startWeeks = $state.raw<WeekView[]>([]);
   // Open venster voor een link of een sjabloon. Binnenin null = een nieuwe.
   let linkEdit = $state<{ link: Link | null; group: string } | null>(null);
   let templateEdit = $state<{ template: Template | null } | null>(null);
@@ -74,7 +77,7 @@
   // De deadlines in de zijbalk volgen de week van de agenda. Met hun eigen pijltjes
   // kan je vooruit kijken zonder de agenda te verzetten.
   let deadlineOffset = $state(0);
-  let deadlineWeek = $state<WeekView | null>(null);
+  let deadlineWeek = $state.raw<WeekView | null>(null);
   let selection = $state<Selection | null>(null);
   let syncing = $state(false);
   // De laatste fout, met de opdracht die ze gaf. Ze blijft staan tot die opdracht weer lukt
@@ -188,16 +191,40 @@
     error = null;
   }
 
+  // Weken die al geladen zijn, per afstand tot deze week. De agenda, de deadlines en Start
+  // vragen vaak dezelfde week: zo gaat er maar een vraag naar Rust in plaats van vier.
+  const MAX_CACHED_WEEKS = 12;
+  const weekCache = new Map<number, Promise<WeekView | null>>();
+
+  function loadWeek(offset: number): Promise<WeekView | null> {
+    const cached = weekCache.get(offset);
+    if (cached) return cached;
+    if (weekCache.size >= MAX_CACHED_WEEKS) weekCache.clear();
+    const loading = call<WeekView>("load_week", { offsetWeeks: offset });
+    weekCache.set(offset, loading);
+    // Een mislukte vraag niet onthouden, anders blijft die week leeg tot de volgende wijziging.
+    loading.then((loaded) => {
+      if (loaded === null && weekCache.get(offset) === loading) weekCache.delete(offset);
+    });
+    return loading;
+  }
+
+  // Na een wijziging, een sync of een nieuwe dag klopt de cache niet meer.
+  function agendaChanged() {
+    weekCache.clear();
+    return reloadAgenda();
+  }
+
   async function loadCalendar() {
     if (view === "week") {
-      week = (await call<WeekView>("load_week", { offsetWeeks: weekOffset })) ?? week;
+      week = (await loadWeek(weekOffset)) ?? week;
     } else {
       month = (await call<MonthView>("load_month", { offsetMonths: monthOffset })) ?? month;
     }
   }
 
   async function loadDeadlines() {
-    deadlineWeek = (await call<WeekView>("load_week", { offsetWeeks: deadlineOffset })) ?? deadlineWeek;
+    deadlineWeek = (await loadWeek(deadlineOffset)) ?? deadlineWeek;
   }
 
   function moveDeadlines(step: number) {
@@ -288,7 +315,7 @@
   }
 
   async function loadStartWeeks() {
-    const loaded = await Promise.all([0, 1].map((offset) => call<WeekView>("load_week", { offsetWeeks: offset })));
+    const loaded = await Promise.all([0, 1].map(loadWeek));
     if (loaded.every((week) => week !== null)) startWeeks = loaded as WeekView[];
   }
 
@@ -339,7 +366,7 @@
   async function deleteActivity(item: WeekItem, following: boolean) {
     selection = null;
     await call("delete_activity", { id: item.activity_id, following });
-    await reloadAgenda();
+    await agendaChanged();
   }
 
   function closeDialog() {
@@ -352,6 +379,7 @@
     place = "agenda";
     // "Bewaar als sjabloon" kan een nieuw sjabloon gemaakt hebben.
     loadTemplates();
+    weekCache.clear();
     if (view === "week") {
       await showWeek(weeksBetween(new Date(), parseDate(date)));
     } else {
@@ -366,12 +394,15 @@
     syncing = true;
     await call("sync_now");
     syncing = false;
-    await Promise.all([loadOverview(), loadCalendar(), loadDeadlines(), loadStartWeeks(), loadFeeds()]);
+    await Promise.all([loadOverview(), agendaChanged(), loadFeeds()]);
   }
 
   // Bij openen en elke minuut: status vernieuwen en syncen als de data te oud is.
   async function refresh() {
+    const before = todayText;
     now = new Date();
+    // Een nieuwe dag: "deze week" en "vandaag" schuiven op, dus alles opnieuw laden.
+    if (dateText(now) !== before) agendaChanged();
     // Ook de kaart Agenda's, anders blijft daar "net nu" staan terwijl de zijbalk verder telt.
     await Promise.all([loadOverview(), loadFeeds()]);
     if (overview?.needs_sync) await syncNow();
@@ -440,20 +471,20 @@
   async function setPriority(item: WeekItem, priority: boolean) {
     const others = item.overlaps.map((other) => other.key);
     await call("set_priority", { item: item.item_key, others, priority });
-    await reloadAgenda();
+    await agendaChanged();
     refreshSelection();
   }
 
   async function setCancelled(item: WeekItem, cancelled: boolean) {
     await call("set_cancelled", { item: item.item_key, cancelled });
-    await reloadAgenda();
+    await agendaChanged();
     refreshSelection();
   }
 
   async function setColor(course: string, color: ColorName | null) {
     await call("set_course_color", { course, color });
     // Een template deelt zijn kleur met zijn activiteiten: ook die lijst vernieuwen.
-    await Promise.all([reloadAgenda(), loadTemplates()]);
+    await Promise.all([agendaChanged(), loadTemplates()]);
     // De popover blijft open en toont meteen de nieuwe kleur.
     const loaded = [week, deadlineWeek, ...startWeeks].flatMap((view) => view?.days ?? []);
     const updated = loaded.flatMap((day) => [...day.top, ...day.timed]).find((item) => item.course === course);
@@ -482,10 +513,25 @@
     else if (event.key === "n") openNew();
   }
 
+  // Een foto van voor het verkleinen (bv. 6 MB en 2900 px) een keer kleiner bewaren.
+  // Onder deze grens kijken we niet eens: dan is ze al verkleind of klein genoeg.
+  const BIG_PHOTO_BYTES = 2_000_000;
+
+  async function slimStoredPhoto(bytes: PhotoBytes): Promise<PhotoBytes> {
+    if (bytes.byteLength <= BIG_PHOTO_BYTES) return bytes;
+    const small = await shrinkPhoto(bytes);
+    if (small === bytes) return bytes;
+    const chosen = appearance;
+    await invoke("set_background_photo", small);
+    // Die opdracht zet de achtergrond op "foto". Wie Effen koos, houdt Effen.
+    if (chosen.background !== "photo") await invoke("save_appearance", { appearance: chosen });
+    return small;
+  }
+
   async function loadAppearance() {
     try {
       appearance = await invoke<Appearance>("load_appearance");
-      const bytes = await invoke<ArrayBuffer>("load_background_photo");
+      const bytes = await slimStoredPhoto(new Uint8Array(await invoke<ArrayBuffer>("load_background_photo")));
       // De oude URL vrijgeven, anders blijft de vorige foto in het geheugen.
       if (photoUrl) URL.revokeObjectURL(photoUrl);
       photoUrl = bytes.byteLength > 0 ? URL.createObjectURL(new Blob([bytes])) : null;
@@ -715,7 +761,7 @@
     onsaved={async () => {
       // Een sjabloon deelt zijn kleur en naam met zijn activiteiten: ook de agenda vernieuwen.
       await loadTemplates();
-      await reloadAgenda();
+      await agendaChanged();
     }}
   />
 {/if}

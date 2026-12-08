@@ -52,14 +52,14 @@ export const GUIDES: Record<FeedKind, GuideStep[]> = {
     {
       title: "Open je kalender in Canvas",
       text: "Open Canvas en klik links op Kalender. Rechtsonder, onder de lijst met kalenders, staat Kalenderfeed. Klik erop.",
-      image: "/guide/canvas-1-kalender.jpg",
+      image: "/guide/canvas-1-kalender.webp",
       highlights: [[74.4, 96.5, 12.7, 3.5]],
       button: null,
     },
     {
       title: "Kopieer de link",
       text: "Er opent een venster met een lange link. Selecteer de hele link, kopieer hem met Ctrl+C en plak hem hieronder.",
-      image: "/guide/canvas-2-feed.jpg",
+      image: "/guide/canvas-2-feed.webp",
       highlights: [[6.5, 61.2, 83.0, 24.8]],
       button: null,
     },
@@ -68,7 +68,7 @@ export const GUIDES: Record<FeedKind, GuideStep[]> = {
     {
       title: "Open Gedeelde agenda's",
       text: "Open Outlook op het web en ga naar Instellingen, Agenda, Gedeelde agenda's. Sneller: de knop hieronder opent die pagina meteen.",
-      image: "/guide/outlook-1-gedeelde-agendas.jpg",
+      image: "/guide/outlook-1-gedeelde-agendas.webp",
       highlights: [
         [4.9, 33.0, 10.2, 3.6],
         [24.8, 29.1, 15.0, 3.6],
@@ -78,14 +78,14 @@ export const GUIDES: Record<FeedKind, GuideStep[]> = {
     {
       title: "Kies je agenda",
       text: "Scroll naar Agenda publiceren. Kies bij Agenda selecteren je agenda. Meestal heet die gewoon Agenda.",
-      image: "/guide/outlook-2-agenda-kiezen.jpg",
+      image: "/guide/outlook-2-agenda-kiezen.webp",
       highlights: [[3.7, 56.2, 49.1, 29.2]],
       button: null,
     },
     {
       title: "Kies alle details en publiceer",
       text: `Kies Kan alle details weergeven, zodat ${APP_NAME} ook het lokaal en de docent toont. Klik daarna op Publiceren. Staan de links er al? Dan sla je deze stap over.`,
-      image: "/guide/outlook-3-machtigingen.jpg",
+      image: "/guide/outlook-3-machtigingen.webp",
       highlights: [
         [3.7, 55.9, 61.1, 41.2],
         [69.6, 55.3, 18.9, 10.0],
@@ -95,7 +95,7 @@ export const GUIDES: Record<FeedKind, GuideStep[]> = {
     {
       title: "Kopieer de ICS-link",
       text: "Klik met de rechtermuisknop op de link naast ICS en kies Linkadres kopiëren. Plak hem hieronder.",
-      image: "/guide/outlook-4-ics-link.jpg",
+      image: "/guide/outlook-4-ics-link.webp",
       highlights: [[7.4, 59.6, 65.9, 31.2]],
       button: null,
     },

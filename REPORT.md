@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-08: app check group G, weight
+- What: a chosen background photo is shrunk in the window to a JPEG of at most 1920 px before Rust stores it (`lib/photo.ts`, G1). A stored photo above 2 MB is shrunk once at start, and the chosen background (Effen or foto) is kept. A JPEG that is already small enough is never encoded again. The minute timer stops while the window is hidden and ticks once when it comes back (G3). Weeks are cached per offset, so the agenda, the deadlines and Start share one `load_week` in place of four, and a week you already saw needs no call (G4). The cache is cleared after every change, after a sync and at a new day (the app now also reloads at midnight). Weeks and months use `$state.raw`. On Windows only the NSIS installer is built (G8). The six guide pictures are WebP now: 210 KB became 112 KB (G7).
+- Why: the lightweight rule. The old photo was 5.78 MB on disk and about 26.6 MB decoded, loaded at every start.
+- Not done: G2 (blur the photo once, changes decision 0004), G5 and G6 (Rust, come with the Rust part), G9 and G10 (need a release build to measure, at the rename build).
+- Check: svelte-check 0 errors. Browser with demo data: going to the agenda and back gives 0 `load_week` calls, two weeks ahead gives 1. A 3000 x 2000 PNG came out as a 1920 x 1280 JPEG, a second pass returned the same bytes, wrong bytes come back untouched. Not seen in the real app: the one-time shrink of Zjef's stored photo, and whether a minimised Tauri window reports itself as hidden (if not, the timer just keeps running as before).
+- Files: src/app/src/lib/{photo.ts, ticker.ts, guide.ts, SettingsPage.svelte}, src/app/src/routes/+page.svelte, src/app/static/guide/*.webp, src/app/src-tauri/tauri.windows.conf.json, REPORT.md
+- Next: group D (narrow week and month view).
+
 ## 2026-12-08: app check group C, at most 5 favourites in the sidebar
 - What: the sidebar shows at most 5 favourites (K4, V2, Zjef's choice). In the link window the box "Ook in de zijbalk tonen" is off with a short note when the sidebar is full. A link that is already there can still be taken out. The middle of the sidebar (deadlines and favourites) is one scroll area, so Instellingen and the status line always stay in view, and the deadlines keep room for about two items in a low window.
 - Why: with many favourites the sidebar was 887 px high in a 528 px window and Instellingen fell out of the window.

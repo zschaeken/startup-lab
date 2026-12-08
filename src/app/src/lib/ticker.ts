@@ -1,4 +1,4 @@
-// Een tik per minuut, precies op de minuutgrens.
+// Een tik per minuut, precies op de minuutgrens, en alleen zolang het venster te zien is.
 // Zonder uitlijnen loopt de klok tot 59 seconden achter: wie om 20:35:50 opent,
 // zou pas om 20:36:50 "20:36" zien.
 
@@ -24,6 +24,19 @@ export function everyMinute(tick: () => void): () => void {
     }, untilNextMinute());
   }
 
-  plan();
-  return () => clearTimeout(timer);
+  // Verborgen venster (geminimaliseerd): er is niets te tonen, dus geen timer die de
+  // computer wakker houdt. Komt het venster terug, dan meteen bijwerken.
+  function onVisibility() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    tick();
+    plan();
+  }
+
+  document.addEventListener("visibilitychange", onVisibility);
+  if (!document.hidden) plan();
+  return () => {
+    clearTimeout(timer);
+    document.removeEventListener("visibilitychange", onVisibility);
+  };
 }

@@ -7,6 +7,7 @@
   import { APP_NAME } from "./brand.ts";
   import { KIND_LABELS, sentence } from "./format.ts";
   import { kindInfo } from "./guide.ts";
+  import { shrinkPhoto } from "./photo.ts";
   import type { Appearance, FeedRow, SettingsCategory, Template } from "./types.ts";
 
   // Instellingen v2 (Figma "5. Instellingen"): een eigen navigatie in plaats van de zijbalk,
@@ -186,8 +187,11 @@
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    await run(() => invoke("set_background_photo", bytes));
+    await run(async () => {
+      // Eerst verkleinen: een foto van 5 MB zou anders bij elke start helemaal geladen worden.
+      const bytes = await shrinkPhoto(new Uint8Array(await file.arrayBuffer()));
+      await invoke("set_background_photo", bytes);
+    });
   }
 
   function chooseStyle(photo_style: Appearance["photo_style"]) {
