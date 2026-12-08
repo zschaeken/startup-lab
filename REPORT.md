@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: MVP step 10 started, Mac build on GitHub Actions
+- What: workflow `.github/workflows/mac-build.yml` builds a universal Mac app (Apple silicon and Intel) on a GitHub Mac, after `cargo test -p hub-core` and clippy on macOS. The .dmg is kept 30 days as an artifact of the run. Nothing is published. `tauri.conf.json` gets an ad-hoc signature (`signingIdentity: "-"`).
+- Why: Zjef has no Mac. This also checks the Mac-only code (paths, launchd) that Windows skips. Without any signature, a Mac with Apple silicon calls a downloaded app "damaged".
+- Checked: first run on GitHub follows after this push.
+- Files: .github/workflows/mac-build.yml, src/app/src-tauri/tauri.conf.json, REPORT.md
+- Next: check the run, write the guide for the Mac tester.
+
 ## 2026-12-08: MVP step 9 built, hourly sync without the app open
 - What: the app has a mode without a window (`hub-app --sync`). New switch "Elk uur bijwerken" in Instellingen registers it as a Windows Task Scheduler task "Student Hub bijwerken" (every hour, also on battery, missed runs follow later) or a macOS LaunchAgent. The app remembers the registered path and registers again when the app moved. `hub-sync` is now a developer tool. Decision 0005.
 - Why: fresh data when Zjef opens the app, without a program running all day. One program instead of two makes the installer and the Mac build simpler.

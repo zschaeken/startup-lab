@@ -1,0 +1,74 @@
+# Bouwt de Mac-versie van Student Hub op een Mac van GitHub (MVP stap 10, beslissing 0003).
+# Zjef heeft geen Mac: zo controleren we ook dat de Mac-code (paden, launchd) compileert en slaagt voor de tests.
+# Het resultaat is een .dmg als "artifact" bij de run. Er wordt niets gepubliceerd.
+name: Mac build
+
+on:
+  # Met de hand starten via de knop "Run workflow" op GitHub.
+  workflow_dispatch:
+  # Alleen als er code veranderde: een wijziging in de docs is geen nieuwe build waard.
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - ".github/workflows/mac-build.yml"
+
+# Een nieuwe push stopt de vorige build: alleen de laatste versie telt.
+concurrency:
+  group: mac-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: src
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/app/package-lock.json
+
+      # Beide Mac-processors: Apple silicon (aarch64) en oudere Intel-Macs (x86_64).
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          components: clippy
+
+      # Bewaart de gecompileerde crates tussen runs: de tweede build is veel sneller.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src
+
+      - name: Tests op macOS
+        run: cargo test -p hub-core
+
+      # Clippy op de Mac ziet ook de code achter #[cfg(target_os = "macos")], die Windows overslaat.
+      - name: Clippy op macOS
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: npm-pakketten
+        working-directory: src/app
+        run: npm ci
+
+      # Een "universal" app werkt op beide soorten Mac.
+      - name: App bouwen
+        working-directory: src/app
+        run: npm run tauri build -- --target universal-apple-darwin
+
+      - name: Dmg bewaren
+        uses: actions/upload-artifact@v7
+        with:
+          name: student-hub-mac
+          path: src/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 30
