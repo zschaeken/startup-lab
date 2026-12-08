@@ -149,8 +149,28 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
   - Lesson: course title and type (for example "Hoorcollege"), day and time with duration, then rows for room, teacher and course code, and at the bottom the source with its sync status. Teacher, course code and type come from the Outlook description, so they need MVP step 6. Until then the popover shows title, time, room and the raw description.
   - Deadline: title and course, due date and time with "nog 5 uur" in orange, up to 4 lines of the description, rows for course and type, and an "Open in Canvas" button that opens the assignment in the normal browser (the link is already stored).
   - Components: Detail/Row, Popover/Lesson, Popover/Deadline. Two example screens show both popovers on the week view.
+- Vorige and Volgende have a chevron arrow (Button component, booleans "Leading icon" and "Trailing icon"). The chevron path comes from Lucide (open source, ISC licence), so the app can use the same SVG.
+- Long titles: a card shows at most 2 lines and ends with "...". The popover shows the full title (wraps, at most 4 lines) and grows in height. An example screen with a very long deadline title shows both.
+- Popover placement rule for the code: open to the right of the card, flip to the left near the right window edge, and shift up when it would fall below the window.
+- Navigation concept (for later): a sidebar on the left, like Apple Calendar, Mail and Notes on Mac and iPad. A bottom tab bar is a phone pattern, and top tabs cost height that the week grid needs. The sidebar holds places (Agenda, Vandaag, Deadlines with a count, Templates), the sources as checkboxes with their sync status (so the status row leaves the header), quick links (Canvas, Outlook, Randstad, add link) and Instellingen at the bottom. The Week/Maand switch stays in the toolbar, so nothing appears twice. Components: Icon/* (Lucide-style, swappable), Sidebar/Item, Sidebar/Source. Screen: "Concept: sidebar navigation".
 - The connector reports Zjef's seat as "View", but creating and editing the file works.
 - Next: Zjef changes the design in Figma, then Claude reads the frames and applies them in Svelte.
+
+## Design backlog (review of Figma round 1, 2026-12-08)
+Ideas from a design review. Not decided yet, Zjef picks.
+1. Time grid for the week view: hours on the left, cards as tall as the lesson, a red "now" line. Shows free time between lessons, which a list hides. Costs some room for text.
+2. Colour per course instead of per source. The shape still shows the source (bar for a lesson, dot for a deadline).
+3. "Vandaag" view: next lesson with room and a countdown, today's deadlines, today's shift.
+4. Calm sync button: sync is automatic, so a big blue "Sync nu" draws too much attention. Better: a small icon button with the status next to it, spinning while it syncs.
+5. Compact navigation: one control "chevron Vandaag chevron" instead of three loose buttons (Apple Calendar pattern).
+6. Narrow empty weekend columns, and a sidebar that collapses (automatic below about 1100 px), so lesson times fit on one line.
+7. First start and error states: a welcome screen to paste the two links (instead of editing the settings file), an offline banner, a failed source in red with "opnieuw proberen", and loading placeholders.
+8. Settings screen: feeds, sync interval, light/dark/system.
+9. Deadline urgency: "vandaag" and "morgen" labels, overdue in red, and a local checkbox to mark a deadline as done.
+10. Keyboard: left and right for weeks, T for today, W and M for the view, Esc closes the popover, Ctrl+K to search.
+11. Accessibility: the light grey tertiary text (#AEAEB2 on white, about 2.2:1) is below the WCAG 4.5:1 minimum, so use it only for unimportant text. Visible focus rings for keyboard users.
+12. School calendar context: "Lesweek 11", holidays and exam periods as a band over the days.
+13. App icon and a final name.
 
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.

@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: Arrows, long titles, sidebar concept and design backlog
+- What: Added chevron arrows to Vorige and Volgende on every screen (optional icons on the Button component). Cards now clamp titles to 2 lines, the popover shows the full title; an example screen shows a very long deadline title. Designed a sidebar navigation concept (places, sources with sync status, quick links, settings) with swappable icon components. Wrote a design backlog of 13 ideas in the foundation doc.
+- Why: Zjef asked for clearer navigation buttons, wanted to know what happens with long titles, wants a navbar later and asked for professional design input.
+- Choices: sidebar on the left instead of a bottom or top bar, because this is a desktop app (bottom tabs are a phone pattern, top tabs take height). Icons follow Lucide (open source) so the same SVGs work in Svelte.
+- Files: docs/product/hub-foundation.md, REPORT.md (the design itself lives in Figma)
+- Next: Zjef picks ideas from the backlog and iterates in Figma, then Claude builds the views in Svelte.
+
 ## 2026-12-08: Detail popover design in Figma
 - What: Designed what opens when you click an activity: a popover with an arrow next to the clicked card. Two kinds: lesson (time and duration, room, teacher, course code, source) and deadline (due date with time left, description of up to 4 lines, "Open in Canvas" button, source). New components Detail/Row, Popover/Lesson and Popover/Deadline, plus two example screens on the week view.
 - Why: Zjef asked what the pop-up for an activity will look like. A popover keeps the week visible, unlike a full-screen sheet, and fits a desktop app.
