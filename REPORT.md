@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Figma round 5, Links page redesign
+- What: new Figma page "Round 5: links" with "Links v3 (light)": favourites as big coloured tiles at the top (keys 1 to 5 open them), one big search bar (Ctrl K, paste an address to add it), filter pills per group with counts, each group as a card with its colour and a + button, links as compact rows (logo, name, site, star, arrow). Built with the file's variables and text styles, made-up demo data.
+- Why: Zjef found the Links page plain and wants it more interesting before the MVP is finished.
+- Files: REPORT.md, CLAUDE.md (Figma only otherwise)
+- Next: Zjef approves the design, then Claude builds it in Svelte.
+
 ## 2026-12-08: Switch "Blok openen als je je aanmeldt" in Instellingen
 - What: new card "Opstarten" in Instellingen with a switch, off by default. On Windows it registers Task Scheduler task "Blok openen bij aanmelden" (logon trigger for the current user only, 30 seconds delay, normal priority, no time limit, not stopped on battery). On macOS a LaunchAgent `be.zschaeken.studenthub.open` with RunAtLoad, written but not loaded, so it does not open a second copy right away. On every start the installed app re-registers the task, so it follows the app when it moves. Dev builds leave it alone.
 - Code: `hub-core/src/login.rs` (task XML and plist, with tests), the Task Scheduler and launchd helpers moved from `schedule.rs` to `hub-core/src/tasks.rs` so both switches share them. Commands `load_open_at_login` and `set_open_at_login`.
