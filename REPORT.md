@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Fable prompt extended
+- What: `docs/product/fable-prompt.md` now gives Fable five jobs in order: an overall check of the app (with a weight baseline in `docs/product/app-check.md`), a new name and logo (Zjef picks, identifier stays, old Task Scheduler tasks replaced like in decision 0006), an own icon set, a more professional Start page (proposals in Figma first), and animations last. New rule for every job: keep the app as lightweight as possible (fast start, low memory and CPU, small installer, no new packages without OK).
+- Why: Zjef asked to add these to the Fable prompt, and that the app has to be as light as possible.
+- Files: docs/product/fable-prompt.md, CLAUDE.md, REPORT.md
+- Next: start a Fable session with the prompt.
+
 ## 2026-12-08: app check of the new design, fixes
 - What: `cargo test` (158 tests) and clippy pass on Windows. Checked in the dev app: Start with real data, edit mode, Kaart toevoegen, link edit, Instellingen v2 with search, sjabloon window, Nieuwe activiteit with "Bewaar als sjabloon", popover, delete. Fixes: dragging cards on Start now uses pointer events instead of HTML drag and drop (that did not start in the Windows WebView), so `dragDropEnabled` is back to the default. Date and times in Nieuwe activiteit fit on one line again. Time fields in the sjabloon window no longer cut off "22:00". The popover does not repeat the title as subtitle, and the colour reset is a small icon so the dots stay on one line. A sjabloon made with "Bewaar als sjabloon" now shows in Instellingen right away. Text buttons do not wrap.
 - Why: the first check of the build in the running app.
