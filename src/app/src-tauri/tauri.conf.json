@@ -18,8 +18,7 @@
         "minWidth": 900,
         "minHeight": 560,
         "center": true,
-        "theme": "Light",
-        "dragDropEnabled": false
+        "theme": "Light"
       }
     ],
     "security": {

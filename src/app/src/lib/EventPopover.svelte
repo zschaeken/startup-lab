@@ -62,7 +62,11 @@
   });
 
   // Grijze regel onder de titel: het vak als we het kennen, anders de bron.
-  const subtitle = $derived(item.course_name ?? (isActivity ? "Eigen activiteit" : item.source));
+  // Een activiteit van een sjabloon heeft vaak dezelfde naam als dat sjabloon: dan niet herhalen.
+  const subtitle = $derived.by(() => {
+    if (item.course_name && item.course_name !== item.title) return item.course_name;
+    return isActivity ? "Eigen activiteit" : item.source;
+  });
   const day = $derived(longDay(parseDate(selection.date)));
 
   // Canvas begint de beschrijving met de kop "Assignment content": die zegt niets extra.
@@ -144,7 +148,15 @@
             onclick={() => oncolor(item.course, color)}
           ></button>
         {/each}
-        <button class="text-btn reset" title="Standaardkleur" onclick={() => oncolor(item.course, null)}>Standaard</button>
+        <!-- Klein icoon in plaats van tekst: zo past de rij bolletjes op een lijn. -->
+        <button
+          class="reset"
+          title="Terug naar de standaardkleur"
+          aria-label="Standaardkleur"
+          onclick={() => oncolor(item.course, null)}
+        >
+          <Icon name="refresh" size={11} />
+        </button>
       </span>
     </div>
   </div>
@@ -322,13 +334,24 @@
 
   .dots {
     min-height: 0;
+    flex-wrap: nowrap;
     gap: 7px;
   }
 
   .reset {
-    margin-left: 2px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: none;
     color: var(--label-2);
-    font-size: 11px;
+  }
+
+  .reset:hover {
+    background: var(--bg-control);
   }
 
   footer {

@@ -309,6 +309,8 @@
   // Na bewaren: toon de agenda op de dag van de activiteit.
   async function afterSave(date: string) {
     place = "agenda";
+    // "Bewaar als sjabloon" kan een nieuw sjabloon gemaakt hebben.
+    loadTemplates();
     if (view === "week") {
       await showWeek(weeksBetween(new Date(), parseDate(date)));
     } else {

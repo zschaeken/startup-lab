@@ -99,11 +99,18 @@
   let editing = $state(false);
   let adding = $state(false);
   let pickingGroup = $state(false);
+  // Slepen met pointer events, niet met HTML drag and drop: dat start niet in de WebView van
+  // Windows zonder extra Tauri-instelling. Zo werkt het overal hetzelfde.
+  const DRAG_THRESHOLD = 5;
+  // Waar de muis neerging. Pas na een paar pixels is het slepen, anders is het een klik.
+  let press: { id: StartCardId; x: number; y: number } | null = null;
   let dragId = $state<StartCardId | null>(null);
   // Laatste kaart waarover we schoven. Zonder dit springen twee kaarten heen en weer.
   let lastOver: StartCardId | null = null;
   // Volgorde tijdens het slepen. Pas bij loslaten bewaren we ze.
   let dragOrder = $state<StartCardId[] | null>(null);
+  // Na het slepen volgt nog een klik op de knop onder de muis. Die mag niets openen.
+  let justDragged = false;
 
   const shown = $derived(dragOrder ?? visible);
 
@@ -123,26 +130,50 @@
     pickingGroup = false;
   }
 
-  function dragStart(event: DragEvent, id: StartCardId) {
-    dragId = id;
-    dragOrder = [...visible];
-    event.dataTransfer?.setData("text/plain", id);
-    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+  function pointerDown(event: PointerEvent, id: StartCardId) {
+    if (!editing || event.button !== 0) return;
+    if ((event.target as HTMLElement).closest(".remove")) return;
+    press = { id, x: event.clientX, y: event.clientY };
   }
 
-  function dragOver(event: DragEvent, id: StartCardId) {
-    if (!dragId || !dragOrder) return;
-    event.preventDefault();
-    if (id === dragId || id === lastOver) return;
-    lastOver = id;
-    dragOrder = moveCard(dragOrder, dragId, id);
+  function pointerMove(event: PointerEvent) {
+    if (!press) return;
+    if (!dragId) {
+      if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD) return;
+      dragId = press.id;
+      dragOrder = [...visible];
+    }
+    const under = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-card]");
+    const target = under?.dataset.card;
+    if (!target || !dragOrder) return;
+    // Terug boven de eigen kaart: dan mag dezelfde buurkaart weer wisselen.
+    if (target === dragId) {
+      lastOver = null;
+      return;
+    }
+    if (target === lastOver) return;
+    lastOver = target;
+    dragOrder = moveCard(dragOrder, dragId, target);
   }
 
-  function dragEnd() {
-    if (dragOrder) onsave(dragOrder);
+  function pointerUp() {
+    if (dragId && dragOrder) {
+      onsave(dragOrder);
+      justDragged = true;
+      // Volgt er geen klik, dan mag de volgende klik gewoon weer werken.
+      setTimeout(() => (justDragged = false), 0);
+    }
+    press = null;
     dragId = null;
     dragOrder = null;
     lastOver = null;
+  }
+
+  function swallowClick(event: MouseEvent) {
+    if (!justDragged) return;
+    event.stopPropagation();
+    event.preventDefault();
+    justDragged = false;
   }
 
   // Ook zonder muis: pijltjes verplaatsen de kaart met de focus, Delete haalt hem weg.
@@ -196,6 +227,8 @@
     else onopen(link);
   }
 </script>
+
+<svelte:window onpointermove={pointerMove} onpointerup={pointerUp} />
 
 {#snippet tile(link: Link, size: number)}
   {#if link.icon}
@@ -291,11 +324,9 @@
         style="grid-column: span {size.cols}; grid-row: span {size.rows}"
         role={editing ? "listitem" : undefined}
         tabindex={editing ? 0 : undefined}
-        draggable={editing}
-        ondragstart={(event) => dragStart(event, id)}
-        ondragover={(event) => dragOver(event, id)}
-        ondrop={(event) => event.preventDefault()}
-        ondragend={dragEnd}
+        data-card={id}
+        onpointerdown={(event) => pointerDown(event, id)}
+        onclickcapture={swallowClick}
         onkeydown={(event) => cardKey(event, id)}
       >
         {#if editing}
@@ -591,6 +622,7 @@
     outline: 1.5px dashed var(--field-border);
     outline-offset: -1.5px;
     cursor: grab;
+    user-select: none;
   }
 
   .card.dragging {

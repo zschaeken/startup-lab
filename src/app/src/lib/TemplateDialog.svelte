@@ -163,7 +163,7 @@
       <button type="button" class="text-btn danger" onclick={() => (confirmDelete = true)}>Verwijderen</button>
     {:else if start}
       <!-- Tweede klik: zeggen wat er gebeurt, zodat een misklik geen sjabloon wist. -->
-      <span class="form-line">Geplande activiteiten blijven staan.</span>
+      <span class="form-line">Activiteiten blijven staan.</span>
       <button type="button" class="text-btn danger" onclick={remove}>Echt verwijderen</button>
     {/if}
     <span class="grow"></span>
@@ -173,8 +173,10 @@
 </form>
 
 <style>
+  /* Zelfde maat als in Nieuwe activiteit: met minder opvulling past "22:00" naast het klokje. */
   .time {
-    width: 78px;
+    width: 68px;
+    padding: 0 6px;
   }
 
   .note {

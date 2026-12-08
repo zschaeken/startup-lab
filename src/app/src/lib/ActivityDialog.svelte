@@ -247,7 +247,7 @@
     <div class="form-row">
       <span class="form-label">Wanneer</span>
       <div class="form-field">
-        <div class="form-line">
+        <div class="form-line when-line">
           <span class="date"><DateField bind:value={date} label="Datum" /></span>
           {#if !allDay}
             <input
@@ -435,12 +435,19 @@
     color: var(--accent);
   }
 
+  /* Datum, van, "tot" en tot moeten op een regel passen in een venster van 440 px. */
+  .when-line {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
   .date {
-    width: 132px;
+    width: 120px;
   }
 
   .time {
-    width: 72px;
+    width: 68px;
+    padding: 0 6px;
   }
 
   .note {

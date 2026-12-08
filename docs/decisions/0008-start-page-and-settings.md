@@ -20,6 +20,6 @@ The app had four places in the sidebar: Agenda, Templates, Links and Instellinge
 - A fixed start page without edit mode: less work, but Zjef wants to choose what he sees.
 
 ## Consequences
-- HTML drag and drop needs `dragDropEnabled: false` in the Tauri window config (Windows blocks the events otherwise). Dropping files on the window does nothing now, which the app never used.
+- Dragging cards uses pointer events, not HTML drag and drop. HTML drag and drop did not start in the Windows WebView during the test, and pointer events work the same on Windows and macOS without a Tauri setting.
 - A link can exist without a card on Start. It is still found by the search on Start and inside its folder.
 - Animations are a separate step for Fable (`docs/product/fable-prompt.md`).

@@ -217,6 +217,7 @@ button {
 /* Tekstknop zonder vlak, voor "+ Notitie toevoegen" en "Verwijderen". */
 .text-btn {
   padding: 0;
+  white-space: nowrap;
   border: none;
   background: none;
   color: var(--accent);
