@@ -36,7 +36,7 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - The app is light by default, also when Windows is dark (Zjef's choice). Dark mode only comes back as a setting.
 - Sidebar simplified (2026-12-08): one status line at the bottom instead of a source list, deadlines grouped per day and following the agenda week, flags in the week view day headers.
 - MVP step 7 built (2026-12-08): templates (work, training, match, other) and own activities in `hub-core/src/activities.rs`, schema version 3 (`templates`, `activities`). Templates page, "Nieuwe activiteit" window (+, N, double-click in the grid), edit and delete in the popover. Own Dutch date picker (Monday first) and "Voorrang geven" for overlapping events (schema version 4, table `priorities`), "Gaat niet door" for cancelled lessons (schema version 5, table `cancellations`). Tests (112) and clippy pass, checked in the running app.
-- MVP step 6 built (2026-12-08): Outlook lessons get a clean title and Type, Locatie and Docent rows (`titles::lesson_details`). Tests (114) and clippy pass, checked in the running app.
+- MVP step 6 built (2026-12-08): Outlook lessons get a clean title and Type, Locatie and Docent rows (`titles::lesson_details`), codes removed everywhere in lesson titles (`titles::clean_lesson_title`). Tests (115) and clippy pass, checked in the running app.
 - Next step: MVP step 8 (Figma for the template screens).
 
 ## Founder fit (Zjef's answers, 2026-12-07)

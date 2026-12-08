@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Course codes removed everywhere in lesson titles
+- What: `titles::clean_lesson_title` removes every course code from a lesson title, also in the middle ("Presentatie - Z11111 Vak, Z22222 Vak" becomes "Presentatie - Vak"). Parts that already appear in an earlier part are left out. The colour key does not change.
+- Why: Zjef saw titles like "Presentatie - Z12345 ..." keep their codes after step 6, because that rule only looked at the start of the title.
+- Checked: the dev app rebuilt and shows the clean titles. `cargo test -p hub-core` (115 passed) and `cargo clippy --workspace --all-targets` (no warnings).
+- Files: src/crates/hub-core/src/{titles,week}.rs, CLAUDE.md, REPORT.md
+
 ## 2026-12-08: MVP step 6, Outlook lesson details
 - What: `titles::lesson_details` reads the fixed lines of an Outlook lesson (teacher, room, activity type; only the Dutch part before " / "). A lesson then shows its title without course code ("Voorbeeldvak" instead of "Z12345 Voorbeeldvak (V)"), and the popover shows Type, Locatie and Docent rows instead of the raw description. Outlook events without those lines stay unchanged. The colour key does not change, so chosen colours stay.
 - Why: Zjef picked step 6. The course codes made every lesson title long and the raw description was hard to read.

@@ -252,7 +252,7 @@ fn item(event: &StoredEvent, chosen: &HashMap<String, String>) -> WeekItem {
         _ => titles::LessonDetails::default(),
     };
     let is_lesson = !details.is_empty();
-    let title = if is_lesson { titles::outlook_course(&title) } else { title };
+    let title = if is_lesson { titles::clean_lesson_title(&title) } else { title };
     let description = if is_lesson { None } else { event.description.clone() };
     let location = event.location.clone().or(details.room);
     WeekItem {

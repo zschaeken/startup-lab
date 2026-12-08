@@ -52,14 +52,33 @@ pub fn outlook_course(raw: &str) -> String {
     {
         name = rest.trim();
     }
-    if let Some(open) = name.rfind(" (") {
-        let tag = &name[open + 2..];
-        let letters = tag.strip_suffix(')').unwrap_or_default();
-        if (1..=3).contains(&letters.len()) && letters.chars().all(|c| c.is_ascii_alphabetic()) {
-            name = name[..open].trim_end();
+    strip_short_tag(name).to_string()
+}
+
+/// Titel van een Outlook-les om te tonen: alle vakcodes weg, ook midden in de titel.
+/// "Presentatie - Z11111 Vak, Z22222 Vak" wordt "Presentatie - Vak": stukken die al in
+/// een eerder stuk staan, laten we weg. Blijft er niets over, dan de oude titel.
+pub fn clean_lesson_title(raw: &str) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for part in raw.split(", ") {
+        let words: Vec<&str> = part.split_whitespace().filter(|word| !is_course_code(word)).collect();
+        let cleaned = strip_short_tag(&words.join(" ")).to_string();
+        if !cleaned.is_empty() && !parts.iter().any(|kept| kept.contains(&cleaned)) {
+            parts.push(cleaned);
         }
     }
-    name.to_string()
+    if parts.is_empty() { raw.trim().to_string() } else { parts.join(", ") }
+}
+
+/// "Voorbeeldvak (V)" wordt "Voorbeeldvak". Een langere tekst tussen haken blijft staan.
+fn strip_short_tag(name: &str) -> &str {
+    if let Some(open) = name.rfind(" (") {
+        let letters = name[open + 2..].strip_suffix(')').unwrap_or_default();
+        if (1..=3).contains(&letters.len()) && letters.chars().all(|c| c.is_ascii_alphabetic()) {
+            return name[..open].trim_end();
+        }
+    }
+    name
 }
 
 /// Vaste regels uit de beschrijving van een Outlook-les (MVP stap 6).
@@ -191,6 +210,18 @@ Gesynchroniseerd op : 2026/09/18";
         assert_eq!(details.activity.as_deref(), Some("Hoorcollege"));
         assert!(lesson_details("Gewone afspraak
 Docenten vergadering").is_empty());
+    }
+
+    #[test]
+    fn lesson_title_loses_codes_everywhere() {
+        assert_eq!(clean_lesson_title("Z12345 Voorbeeldvak (V)"), "Voorbeeldvak");
+        assert_eq!(clean_lesson_title("Gesprek - Z12345 Testvak 3 (V)"), "Gesprek - Testvak 3");
+        assert_eq!(
+            clean_lesson_title("Presentatie - Z11111 Testvak 3, Z22222 Testvak 3, Z33333 Testvak 3"),
+            "Presentatie - Testvak 3"
+        );
+        assert_eq!(clean_lesson_title("Z11111 Vak A, Z22222 Vak B"), "Vak A, Vak B");
+        assert_eq!(clean_lesson_title("Z12345"), "Z12345", "niets over: oude titel");
     }
 
     #[test]
