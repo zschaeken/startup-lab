@@ -1,4 +1,11 @@
+<script lang="ts" module>
+  // De kaarten komen alleen de eerste keer na het opstarten een voor een binnen.
+  // Buiten het component, zodat het zo blijft als je naar Agenda gaat en terugkomt.
+  let firstLoad = true;
+</script>
+
 <script lang="ts">
+  import { flip } from "svelte/animate";
   import Icon, { type IconName } from "./Icon.svelte";
   import { dayLabel, dateText, longDay } from "./format.ts";
   import { kindInfo } from "./guide.ts";
@@ -19,7 +26,7 @@
     type CardKind,
     type SearchHit,
   } from "./start.ts";
-  import { drop } from "./motion.ts";
+  import { FAST, MEDIUM, drop, ms, pop } from "./motion.ts";
   import { untrack } from "svelte";
   import type { ColorName, DatedItem, FeedKind, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
@@ -73,6 +80,19 @@
   } = $props();
 
   const visible = $derived(cleanLayout(cards, links));
+
+  // Tijd tussen twee kaarten bij het binnenkomen. Kort, zodat ook twaalf kaarten vlot klaar zijn.
+  const STAGGER_MS = 30;
+
+  function introDelay(index: number): number {
+    return firstLoad ? index * STAGGER_MS : 0;
+  }
+
+  // Zodra de eerste kaarten er staan is het opstarten voorbij: een kaart die je later
+  // toevoegt komt meteen, zonder wachttijd.
+  $effect(() => {
+    if (visible.length > 0 && firstLoad) setTimeout(() => (firstLoad = false), 0);
+  });
   const today = $derived(dateText(now));
 
   const greeting = $derived.by(() => {
@@ -470,7 +490,7 @@
   </header>
 
   <div class="grid" role={editing ? "list" : undefined}>
-    {#each shown as id (id)}
+    {#each shown as id, index (id)}
       {@const kind = cardKind(id)}
       {@const size = cardSize(id)}
       <!-- In de bewerkmodus krijgt een kaart de focus: pijltjes verplaatsen hem, Delete haalt hem weg. -->
@@ -485,6 +505,9 @@
         onpointerdown={(event) => pointerDown(event, id)}
         onclickcapture={swallowClick}
         onkeydown={(event) => cardKey(event, id)}
+        animate:flip={{ duration: ms(MEDIUM) }}
+        in:pop={{ from: 0.97, delay: introDelay(index) }}
+        out:pop={{ from: 0.9, duration: FAST }}
       >
         {#if editing}
           <button class="remove" aria-label="Kaart weghalen" title="Weghalen" onclick={() => remove(id)}>
@@ -919,6 +942,15 @@
     padding: 12px 14px;
     border-radius: 14px;
     background: var(--bg-panel);
+  }
+
+  /* Een link is een knop van een hele kaart: ze komt een klein beetje omhoog onder de muis. */
+  .card.link {
+    transition: transform var(--dur-medium) var(--ease-out);
+  }
+
+  .start:not(.editing) .card.link:hover {
+    transform: translateY(-2px);
   }
 
   /* Bewerkmodus: gestippelde rand, zodat je ziet dat de kaarten nu los liggen. */

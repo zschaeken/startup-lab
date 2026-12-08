@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: job 5, animations group 3 (Start)
+- What: the cards on Start come in one after another, 30 ms apart, only the first time after the app starts (a flag outside the component remembers it). A link card rises 2 px under the mouse. In edit mode the other cards slide to their new place while you drag (`animate:flip`), a removed card shrinks and fades (120 ms), a new or restored card fades in.
+- Why: job 5, group 3. Only `transform` and `opacity`.
+- Check: `npm run check` 0 errors. In the browser with demo data: all cards end at opacity 1, dragging the clock card still changes the order, removing and Ctrl Z work, and no animation is left when it is done.
+- Files: src/app/src/lib/StartPage.svelte, REPORT.md
+- Next: group 4 (moving between Start, Agenda and Instellingen).
+
 ## 2026-12-08: job 5, animations groups 1 and 2 (base, windows and menus)
 - What: new `lib/motion.ts` with the Svelte transitions `fade`, `pop` and `drop`, the durations (120, 200, 320 ms, 0 with "minder beweging") and a `viewTransition` helper. Group 1: buttons give a little when pressed (`transform: scale`), `.btn` gets a hover layer that fades (opacity), the white pill in `.seg` slides to the chosen button (CSS `:has`, no code per switch, old WebViews keep the fixed pill), the switch knob moves with `transform` in place of `left`. Group 2: the backdrop of a window fades, a window grows a little and fades in (200 ms) and closes faster (120 ms), the event popover grows from the side of its block, menus (Kaart toevoegen, search results, "Meer") drop from their button, the date picker fades in.
 - Also fixed: the shortcut N typed the letter n in the title field of the new window.
