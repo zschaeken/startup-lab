@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Figma, calm popovers
+- What: the popovers in section "2. Agenda" of "★ Blok, huidig ontwerp" are redesigned with one shared structure. The header has a colour bar, title, grey subtitle and ×. Below it comes the "when" line, then a short list of details with grey labels (Lokaal, Docent, Locatie), the colour as a detail row with small dots, and one action row at the bottom with quiet grey buttons and a trash icon on the right. Overlap is a soft orange notice with "Voorrang geven". Deleting a repeating activity is a short question in the popover itself. There are 4 frames: les, activiteit, overlapt, verwijderen. The old copies were removed from the current page, and the originals stay in the archive.
+- Why: Zjef found the old popovers too messy: big red buttons, caps headings, buttons spread over several rows.
+- Files: REPORT.md (Figma only otherwise)
+- Next: build the current design in Svelte.
+
 ## 2026-12-08: Figma file cleaned up, one page with the current design
 - What: new first page "★ Blok, huidig ontwerp" with only the newest version of every screen, in 5 sections: 1. Start, 2. Agenda, 3. Activiteiten en sjablonen, 4. Agenda's koppelen, 5. Instellingen. A short text at the top explains the page. All older pages are renamed "Archief · Round N: ..." and nothing was deleted. The components still live on the archive pages.
 - New screens for parts that only had an old version: "Agenda, week" and "Agenda, maand" in the Start v5 style. They have the sidebar Start and Agenda, deadlines per day in the sidebar like the app, favourites, and the status line at the bottom. Also added: a calm popover "Kaart toevoegen" in the edit mode, the screen "Instellingen, Over Blok", and the welcome screen on the same colour background. In all activity dialogs "Template" is now "Sjabloon".
