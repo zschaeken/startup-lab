@@ -287,7 +287,8 @@
   // Bij openen en elke minuut: status vernieuwen en syncen als de data te oud is.
   async function refresh() {
     now = new Date();
-    await loadOverview();
+    // Ook de kaart Agenda's, anders blijft daar "net nu" staan terwijl de zijbalk verder telt.
+    await Promise.all([loadOverview(), loadFeeds()]);
     if (overview?.needs_sync) await syncNow();
   }
 
@@ -410,7 +411,6 @@
     loadDeadlines();
     loadLinks();
     loadTemplates();
-    loadFeeds();
     loadOnboarding();
     refresh();
     const timer = setInterval(refresh, REFRESH_MS);

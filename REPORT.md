@@ -13,6 +13,11 @@ Format:
 
 ---
 
+## 2026-12-08: Agenda's koppelen checked in the dev app, status in the card refreshes
+- What: checked in the running dev app: the Agenda's card shows the imported Canvas and Outlook links with status, the add window, all 4 Outlook guide steps (screenshots and amber markings in the right place) and the error for a wrong link ("Dit is een Canvas-link..."). Fix: the card now refreshes its status every minute like the sidebar (it kept saying "net nu").
+- Not checked yet: the Canvas guide, the edit window, the welcome screen (only shows without agenda's) and a real add with sync.
+- Files: src/app/src/routes/+page.svelte, REPORT.md, CLAUDE.md
+
 ## 2026-12-08: Agenda's koppelen in the app (guide, Instellingen, welcome screen)
 - What: agenda links moved from `settings.toml` to a table `feeds` in the database (schema version 8, decision 0007). New `hub-core/src/feeds.rs` checks names and links (https only, webcal becomes https, Outlook HTML link becomes ICS, a clear message for a link of the wrong kind, never the link itself in an error). The store can add, rename (events, status and choices move along), delete and import old links once. Old links in `settings.toml` are copied on the first start, the file now only holds the sync interval. The sync and `hub-sync` read the database.
 - App: Instellingen has a card "Agenda's" (one row per agenda with status, Wijzigen, + Agenda toevoegen). The add window lets you choose Canvas, Outlook or Andere agenda and then shows the guide: the blurred screenshots from Figma round 4 with amber markings, the step texts and a paste field on the last step. Outlook step 1 has a button to the Outlook settings page. The edit window hides the link (Toon on request), has "Hoe vind ik deze link?" and Verwijderen with a confirmation. On the first start without agenda's a welcome screen shows the guides one after the other ("Later" skips it). After every change the app syncs at once, so you see if the link works.
