@@ -16,7 +16,7 @@ Format:
 ## 2026-12-08: Background task follows the settings interval, guide for the Mac tester
 - What: the task now uses `sync_interval_minutes` from settings.toml instead of a fixed hour (Windows `PT30M`-style interval, macOS `StartInterval` in seconds). The app stores path and interval together (`sync_registration`) and registers again on start when either changed. Switch renamed to "Op de achtergrond bijwerken", because the interval is not always an hour. New Dutch guide `docs/product/mac-tester-guide.md`: install, allow the unsigned app, paste feed links, test list, what to send back.
 - Why: the settings file already promised a choice between 15 and 1440 minutes, but the task ignored it. The Mac tester needs clear steps, because the app is not notarized and links are still pasted in a text file.
-- Checked: the running `tauri dev` rebuilt the app on Windows without errors. Tests and clippy run on macOS in the Mac build after this push. Local `cargo test` not run this time (laptop rule: ask first).
+- Checked: the running `tauri dev` rebuilt the app on Windows without errors. Mac build after this push passed (132 tests, clippy with `-D warnings`, dmg built, 6 minutes thanks to the cache). Local `cargo test` not run this time (laptop rule: ask first).
 - Files: src/crates/hub-core/src/{schedule,store,settings}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/SettingsPage.svelte, docs/product/mac-tester-guide.md, docs/product/hub-foundation.md, docs/decisions/0005-app-syncs-itself.md, src/README.md, CLAUDE.md, REPORT.md
 - Next: Zjef designs the template screens (step 8), then the Mac tester gets the dmg.
 
