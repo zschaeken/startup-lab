@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Figma round 5b, Hub v4 as the start page
+- What: frame "Hub v4 (light)" on page "Round 5: links". The Links page becomes the start page "Start": a glass card "Vandaag" (greeting, date, search with Ctrl K, next lesson, next deadline, work shift), favourites as a colourful bento grid (first one big, cards show agenda info like "3 taken deze week", keys 1 to 6), a dashed card to add a link, and groups as folders with app icons like on a phone. Everything sits in glass cards over the own photo or a colour gradient, no text directly on the background (decision 0004). A note lists the places for animations later (entrance, hover tilt and shine, live countdown, folder zoom).
+- Why: Zjef found v3 too clean and boring. The page must be the hub you keep open, with cards, and exciting to use. Animations follow later with Fable.
+- Files: REPORT.md, CLAUDE.md (Figma only otherwise)
+- Next: Zjef approves, then the build in Svelte.
+
 ## 2026-12-08: Figma round 5, Links page redesign
 - What: new Figma page "Round 5: links" with "Links v3 (light)": favourites as big coloured tiles at the top (keys 1 to 5 open them), one big search bar (Ctrl K, paste an address to add it), filter pills per group with counts, each group as a card with its colour and a + button, links as compact rows (logo, name, site, star, arrow). Built with the file's variables and text styles, made-up demo data.
 - Why: Zjef found the Links page plain and wants it more interesting before the MVP is finished.
