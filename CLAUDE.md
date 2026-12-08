@@ -43,6 +43,9 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 
 - Blok rename, title bar and link logos (2026-12-08): own acrylic title bar on Windows (`TitleBar.svelte`, `tauri.windows.conf.json` with `decorations: false`), new logo (`Logo.svelte`, `src-tauri/icons/logo.svg`, icons made with `npm run tauri icon`, android and ios folders removed). Links get the website logo automatically (`hub-core/src/favicon.rs`, command `fetch_link_icons`, schema version 7 with `icon`, `icon_type`, `icon_checked` on `links`). Task Scheduler task is now "Blok bijwerken". Checked in the running app.
 
+- Blok is installed on Zjef's laptop (2026-12-08): `%LOCALAPPDATA%\Blok\hub-app.exe`, desktop shortcut, task "Blok bijwerken" points there. Dev builds do not touch the task on start. To update the installed app: build with `npm run tauri build -- --bundles nsis` (ask first, heavy) and start the setup through `explorer.exe`, never directly from Claude (MSIX would hide the install). Never call `open_application` on an installer: it starts a second copy.
+- Figma round 4 (2026-12-08, page "Round 4: agenda's koppelen"): guide windows with blurred real screenshots for Canvas and Outlook, Instellingen "Agenda's" card, add and edit dialogs, first-start screen. Waiting for Zjef's review, then build.
+
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
 - Customer: no preference (B2B or B2C).

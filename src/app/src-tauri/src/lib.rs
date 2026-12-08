@@ -267,6 +267,11 @@ fn current_registration() -> Result<(PathBuf, u32), String> {
 /// of veranderde het interval in het instellingenbestand, dan klopt de taak niet meer.
 /// Bij elke start nakijken.
 fn refresh_background_sync() -> Result<(), String> {
+    // Een dev-build (tauri dev) laat de taak met rust. Anders "steelt" hij de taak van de
+    // geinstalleerde app: het pad is anders, dus hij zou zichzelf opnieuw aanmelden.
+    if cfg!(debug_assertions) {
+        return Ok(());
+    }
     let (exe, minutes) = current_registration()?;
     let registered = open_store()?.sync_registration()?;
     if registered.as_deref() == Some(schedule::registration_key(&exe, minutes).as_str()) || !schedule::is_enabled()? {

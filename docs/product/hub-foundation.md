@@ -254,6 +254,14 @@ Sources: [window-vibrancy](https://www.github.com/tauri-apps/window-vibrancy), [
 - Not in this round: dark mode with glass, and the system effect (Mica or Liquid Glass) as an extra choice.
 - Changed after round 3b (Zjef, 2026-12-08): the glass gets the Windows Acrylic look (tint plus fine noise) instead of plain frosted glass. Still over the own photo, see decision 0004. Later the same day: the Leesbaarheid slider is removed and the layers are fixed (photo, window acrylic, content layer, cards), because text directly on a busy photo was not readable. Then a fixed choice Zacht or Duidelijk was added, so you can still recognize your photo (decision 0004).
 
+## Figma round 4: agenda's koppelen (page "Round 4: agenda's koppelen", 2026-12-08)
+- Why: users must find their agenda links (ICS) themselves, and until now they had to paste them in `settings.toml`. Zjef wants a professional guide with real screens, and a place in Instellingen to change links and add more.
+- Screens: real screenshots of Canvas (Thomas More) and Outlook on the web, taken in Zjef's Chrome on 2026-12-08. Names, courses, events and both feed links were blurred on the page itself before the screenshot. The images live only in the Figma file, not in the repo yet.
+- Guide windows: Canvas 2 steps (Kalender, Kalenderfeed, copy the link), Outlook 4 steps (Gedeelde agenda's, choose the agenda, "Kan alle details weergeven" and Publiceren, copy the ICS link), Andere agenda 1 step (text only, any ICS link). Every window has the screenshot with an amber marking, a short explanation, step dots, and on the last step a paste field. Outlook step 1 has a button that opens the Outlook settings page directly (checked: `outlook.office.com/calendar/options/calendar/SharedCalendars` opens it). A pasted Outlook HTML link is converted to the ICS link automatically.
+- Instellingen: a card "Agenda's" above Achtergrond with one row per agenda (tile, name, kind, status) and "Wijzigen", plus "+ Agenda toevoegen". Dialogs: choose the kind (Canvas, Outlook, Andere agenda), and edit (name, hidden link with "Toon", "Hoe vind ik deze link?", Verwijderen).
+- First start: "Welkom bij Blok" with the logo and checkboxes for Canvas, Outlook and Andere agenda, then the guides one after the other. "Later" goes to the app.
+- Not verified: the steps for other agenda apps (Google, iCloud) are kept general on purpose, there are no screenshots of them.
+
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.
 - Per feed all events are replaced in one transaction. A feed that fails keeps its old events and only gets an error status. One failing feed does not stop the others.

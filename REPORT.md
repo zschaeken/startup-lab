@@ -13,6 +13,20 @@ Format:
 
 ---
 
+## 2026-12-08: Blok installed on Zjef's laptop, dev builds leave the task alone
+- What: release installer built (`npm run tauri build -- --bundles nsis`, `Blok_0.1.0_x64-setup.exe`, 2.6 MB) and installed per user in `%LOCALAPPDATA%\Blok`, with a desktop shortcut `Blok.lnk` and a Start menu entry. On its first start the installed app moved the task "Blok bijwerken" to its own exe. A dev build (`debug_assertions`) no longer re-registers the task on start, so `tauri dev` cannot take it back to `target\debug`.
+- Why: Zjef wants to start Blok from the desktop. The dev version only works while `tauri dev` runs.
+- How: the installer was started through `explorer.exe`, because a program started from Claude (MSIX) would install into the hidden Claude folder.
+- Checked: the shortcut points to `%LOCALAPPDATA%\Blok\hub-app.exe` and the file exists, Blok runs from there, the task XML points to the same exe. The dev-build change is not compiled locally: the Mac build checks it.
+- Files: src/app/src-tauri/src/lib.rs, CLAUDE.md, REPORT.md
+
+## 2026-12-08: Figma round 4, guide to find agenda links and Instellingen > Agenda's
+- What: new Figma page "Round 4: agenda's koppelen" with 7 guide windows (Canvas 2 steps, Outlook 4 steps, Andere agenda 1 step) built on real, blurred screenshots, an Instellingen screen with an "Agenda's" card, dialogs to add (choose the kind) and change a link, and a first-start screen "Welkom bij Blok". Details in `docs/product/hub-foundation.md`.
+- Why: Zjef wants users to find their ICS links without help, and to change or add agenda links in the app instead of in `settings.toml`.
+- Privacy: the screenshots were taken in Zjef's Chrome. Names, courses, events and both feed links were blurred on the page before each screenshot, the unblurred temporary images were deleted. Nothing was published or changed in Canvas or Outlook. The images are only in Figma, not in the repo.
+- Files: docs/product/hub-foundation.md, REPORT.md
+- Next: Zjef checks the design, then the build in Svelte and Rust.
+
 ## 2026-12-08: Clippy fix in favicon.rs
 - What: the icon ranking uses `sort_by_key` with `Reverse` instead of `sort_by`. Same order, still stable.
 - Why: the Mac build after the Blok commit failed on clippy (`unnecessary_sort_by`, warnings are errors there). The 139 tests in that build passed.
