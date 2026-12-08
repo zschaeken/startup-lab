@@ -143,6 +143,9 @@ CREATE TABLE feeds (
 /// Na zoveel dagen proberen we een ontbrekend logo opnieuw (de site kan er intussen een hebben).
 const ICON_RETRY_DAYS: i64 = 7;
 
+/// Grootste indeling van de startpagina die we bewaren, in bytes.
+const MAX_START_LAYOUT: usize = 20_000;
+
 /// Sleutel van een gesynct event voor de voorrang. De UID uit de feed blijft gelijk
 /// tussen syncs, dus de keuze blijft bewaard.
 pub fn feed_item_key(source: &str, key: &str) -> String {
@@ -490,6 +493,44 @@ impl Store {
             return Err("die link bestaat niet meer".to_string());
         }
         Ok(())
+    }
+
+    /// Past naam, link en groep aan. Bij een andere link vergeten we het logo,
+    /// zodat het logo van de nieuwe site opgehaald wordt.
+    pub fn update_link(&self, id: i64, name: &str, url: &str, group: &str) -> Result<(), String> {
+        let name = links::clean_name(name)?;
+        let url = links::normalize_url(url)?;
+        let group = links::clean_group(group);
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE links SET name = ?2, grp = ?4,
+                     icon = CASE WHEN url = ?3 THEN icon ELSE NULL END,
+                     icon_type = CASE WHEN url = ?3 THEN icon_type ELSE NULL END,
+                     icon_checked = CASE WHEN url = ?3 THEN icon_checked ELSE NULL END,
+                     url = ?3
+                 WHERE id = ?1",
+                params![id, name, url, group],
+            )
+            .map_err(db_error)?;
+        if changed == 0 {
+            return Err("die link bestaat niet meer".to_string());
+        }
+        Ok(())
+    }
+
+    /// Volgorde van de kaarten op de startpagina, als JSON van de app. Leeg = de standaard.
+    /// De app kent de vorm, de database bewaart alleen de tekst.
+    pub fn start_layout(&self) -> Result<Option<String>, String> {
+        self.preference("start_layout")
+    }
+
+    pub fn set_start_layout(&self, json: &str) -> Result<(), String> {
+        // Een paar honderd kaarten passen ruim in 20 kB. Groter is een fout in de app.
+        if json.len() > MAX_START_LAYOUT {
+            return Err("de indeling van de startpagina is te groot".to_string());
+        }
+        set_preference(&self.conn, "start_layout", json)
     }
 
     pub fn set_link_favorite(&self, id: i64, favorite: bool) -> Result<(), String> {
@@ -1269,6 +1310,37 @@ mod tests {
         store.delete_link(link.id).unwrap();
         assert!(store.links().unwrap().is_empty());
         assert!(store.delete_link(link.id).is_err());
+    }
+
+    #[test]
+    fn links_can_be_renamed_and_moved() {
+        let store = Store::open_in_memory().unwrap();
+        let link = store.add_link("Site", "voorbeeld.be", "School", false).unwrap();
+        let icon = Icon { bytes: vec![1, 2, 3], mime: "image/png" };
+        store.set_link_icon(link.id, Some(&icon)).unwrap();
+
+        // Zelfde link: het logo blijft.
+        store.update_link(link.id, "Nieuwe naam", "voorbeeld.be", "Werk").unwrap();
+        let saved = &store.links().unwrap()[0];
+        assert_eq!((saved.name.as_str(), saved.group.as_str()), ("Nieuwe naam", "Werk"));
+        assert!(saved.icon.is_some());
+
+        // Andere link: het logo moet opnieuw opgehaald worden.
+        store.update_link(link.id, "Nieuwe naam", "ander.be", "Werk").unwrap();
+        assert!(store.links().unwrap()[0].icon.is_none());
+        assert_eq!(store.links_needing_icon().unwrap().len(), 1);
+
+        assert!(store.update_link(link.id, "", "ander.be", "Werk").is_err());
+        assert!(store.update_link(999, "Naam", "ander.be", "Werk").is_err());
+    }
+
+    #[test]
+    fn start_layout_is_remembered_and_limited() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.start_layout().unwrap(), None);
+        store.set_start_layout(r#"["clock","link:1"]"#).unwrap();
+        assert_eq!(store.start_layout().unwrap().as_deref(), Some(r#"["clock","link:1"]"#));
+        assert!(store.set_start_layout(&"x".repeat(MAX_START_LAYOUT + 1)).is_err());
     }
 
     #[test]

@@ -37,11 +37,11 @@
     onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
   } = $props();
 
-  // Alleen schermen die al bestaan. Vandaag en Instellingen komen later.
+  // Alleen plekken waar je naar kijkt (Figma "★ Blok, huidig ontwerp"). Wat je een keer
+  // instelt, staat in Instellingen onderaan. Een nieuwe functie krijgt geen eigen tab.
   const places: { id: Place; label: string; icon: IconName }[] = [
+    { id: "start", label: "Start", icon: "home" },
     { id: "agenda", label: "Agenda", icon: "calendar" },
-    { id: "templates", label: "Templates", icon: "layers" },
-    { id: "links", label: "Links", icon: "globe" },
   ];
 
   // Deadlines per dag, in de volgorde van de week.
@@ -76,6 +76,8 @@
     </button>
   {/each}
 
+  <!-- Deadlines alleen bij de agenda: Start toont ze al in de kaart Canvas. -->
+  {#if place === "agenda"}
   <div class="section-head">
     <h2>Deadlines</h2>
     <div class="week-nav">
@@ -106,6 +108,9 @@
       <p class="none">Geen deadlines</p>
     {/each}
   </div>
+  {:else}
+    <div class="spacer"></div>
+  {/if}
 
   {#if favorites.length > 0}
     <h2>Favorieten</h2>
@@ -236,6 +241,11 @@
 
   .week-nav button:hover {
     background: var(--bg-sidebar-selected);
+  }
+
+  /* Zonder deadlines duwt deze lege ruimte Instellingen en de status naar onder. */
+  .spacer {
+    flex: 1;
   }
 
   /* De deadlines krijgen alle vrije hoogte en scrollen zelf als er veel zijn. */

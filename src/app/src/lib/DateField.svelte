@@ -164,11 +164,12 @@
     gap: 8px;
     box-sizing: border-box;
     width: 100%;
-    min-height: 30px;
-    padding: 4px 8px;
-    border: 1px solid var(--separator);
-    border-radius: 8px;
-    background: var(--bg-window);
+    height: 30px;
+    padding: 0 10px;
+    /* Zelfde wit veld met dunne rand als .input in theme.css. */
+    border: 1px solid var(--field-border);
+    border-radius: 6px;
+    background: var(--bg-card);
     color: var(--label);
     text-align: left;
   }

@@ -61,6 +61,10 @@
     return item.is_deadline ? "einde van de dag" : "hele dag";
   });
 
+  // Grijze regel onder de titel: het vak als we het kennen, anders de bron.
+  const subtitle = $derived(item.course_name ?? (isActivity ? "Eigen activiteit" : item.source));
+  const day = $derived(longDay(parseDate(selection.date)));
+
   // Canvas begint de beschrijving met de kop "Assignment content": die zegt niets extra.
   const description = $derived(item.description?.replace(/^\s*Assignment content\s*/i, "").trim() || null);
 
@@ -74,6 +78,7 @@
 <!-- Klik naast de popover sluit hem. Het toetsenbord heeft Escape. -->
 <div class="backdrop" role="presentation" onclick={onclose}></div>
 
+<!-- Rustige popover (Figma "2. Agenda"): kop, wanneer, details, voet. Geen kaders in kaders. -->
 <div
   class="popover"
   role="dialog"
@@ -85,106 +90,100 @@
   <div class="head">
     <span class="bar"></span>
     <div class="titles">
-      {#if item.course_name}<p class="course">{item.course_name}</p>{/if}
-      <h2>{item.title}</h2>
+      <h2 class:cancelled={item.cancelled}>{item.title}</h2>
+      <p class="subtitle">{subtitle}</p>
     </div>
-    <button class="close" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
+    <button class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
   </div>
 
   <div class="when">
-    <span class="when-label">
-      {#if item.is_deadline}<Icon name="flag" size={11} /> Inleveren{:else}Wanneer{/if}
+    <span class="day">
+      {#if item.is_deadline}<Icon name="flag" size={12} />{/if}
+      {day}
     </span>
-    <strong>{longDay(parseDate(selection.date))}</strong>
-    <span class="when-time">{when}</span>
+    <span class="time">{when}</span>
+    {#if item.cancelled}<span class="time">Gaat niet door. Het blijft staan tot de bron het weghaalt.</span>{/if}
   </div>
 
-  {#if item.cancelled}
-    <div class="cancelled-note">
-      <span class="when-label">Gaat niet door</span>
-      <p>Je duidde aan dat dit niet doorgaat. Het staat nog in de agenda tot de bron het weghaalt.</p>
-    </div>
-  {/if}
-
   {#if item.overlaps.length > 0}
-    <div class="overlap" class:yielded={item.yielded}>
-      <span class="when-label">Overlapt</span>
-      <p>{overlapText}</p>
-      <button class="action" onclick={() => onpriority(item, !item.priority)}>
+    <div class="overlap" class:quiet={item.yielded}>
+      <span>{overlapText}</span>
+      <button class="text-btn" onclick={() => onpriority(item, !item.priority)}>
         {item.priority ? "Voorrang weghalen" : "Voorrang geven"}
       </button>
     </div>
   {/if}
 
-  {#if item.activity}
-    <div class="row"><span class="label">Type</span><span class="value">{item.activity}</span></div>
-  {/if}
-  {#if item.location}
-    <div class="row"><span class="label">Locatie</span><span class="value">{item.location}</span></div>
-  {/if}
-  {#if item.teacher}
-    <div class="row"><span class="label">Docent</span><span class="value">{item.teacher}</span></div>
-  {/if}
-  {#if description}
-    <div class="description">{description}</div>
-  {/if}
-  {#if isActivity && item.repeats}
-    <p class="repeats"><Icon name="repeat" size={12} /> Elke week, tot je hem schrapt</p>
-  {/if}
-  {#if item.url}
-    <button class="open" onclick={() => openUrl(item.url!)}>
-      {item.kind === "canvas" ? "Open in Canvas" : "Link openen"}
-      <Icon name="arrowUpRight" size={13} />
-    </button>
-  {/if}
-
-  <!-- Een deadline gaat niet "niet door": die lever je in of niet. -->
-  {#if !item.is_deadline}
-    <div class="actions">
-      <button class="action" onclick={() => oncancel(item, !item.cancelled)}>
-        {item.cancelled ? "Gaat toch door" : "Gaat niet door"}
-      </button>
+  <div class="details">
+    {#if item.activity}
+      <div class="row"><span class="label">Type</span><span class="value">{item.activity}</span></div>
+    {/if}
+    {#if item.location}
+      <div class="row"><span class="label">Locatie</span><span class="value">{item.location}</span></div>
+    {/if}
+    {#if item.teacher}
+      <div class="row"><span class="label">Docent</span><span class="value">{item.teacher}</span></div>
+    {/if}
+    {#if isActivity && item.repeats}
+      <div class="row"><span class="label">Herhaalt</span><span class="value">Elke week</span></div>
+    {/if}
+    {#if description}
+      <div class="row"><span class="label">Notitie</span><span class="value description">{description}</span></div>
+    {/if}
+    <div class="row">
+      <span class="label">{isActivity ? "Kleur" : "Vakkleur"}</span>
+      <span class="dots" style="--dot-size: 12px">
+        {#each COLORS as color (color)}
+          <button
+            class="dot-btn"
+            class:chosen={color === item.color}
+            data-color={color}
+            aria-label={COLOR_NAMES[color]}
+            aria-pressed={color === item.color}
+            title="{COLOR_NAMES[color]}, voor alles van {item.course}"
+            onclick={() => oncolor(item.course, color)}
+          ></button>
+        {/each}
+        <button class="text-btn reset" title="Standaardkleur" onclick={() => oncolor(item.course, null)}>Standaard</button>
+      </span>
     </div>
-  {/if}
-
-  {#if isActivity}
-    <div class="actions">
-      <button class="action" onclick={() => onedit(item, selection.date)}>
-        <Icon name="pencil" size={13} /> Aanpassen
-      </button>
-      {#if !confirmDelete}
-        <button class="action" onclick={() => (confirmDelete = true)}><Icon name="trash" size={13} /> Verwijderen</button>
-      {:else if item.repeats}
-        <button class="danger" onclick={() => ondelete(item, false)}>Alleen deze</button>
-        <button class="danger" onclick={() => ondelete(item, true)}>Deze en volgende</button>
-      {:else}
-        <button class="danger" onclick={() => ondelete(item, false)}>Echt verwijderen</button>
-      {/if}
-    </div>
-  {/if}
-
-  <div class="colors">
-    <span class="label">Kleur</span>
-    <div class="swatches">
-      {#each COLORS as color (color)}
-        <button
-          class="swatch"
-          class:chosen={color === item.color}
-          data-color={color}
-          aria-label={COLOR_NAMES[color]}
-          aria-pressed={color === item.color}
-          title={COLOR_NAMES[color]}
-          onclick={() => oncolor(item.course, color)}
-        ></button>
-      {/each}
-    </div>
-    <p class="hint">
-      {isActivity ? "Voor alle activiteiten van" : "Voor alle lessen en deadlines van"} {item.course}.
-      <button class="link" onclick={() => oncolor(item.course, null)}>Standaardkleur</button>
-    </p>
   </div>
 
-  <p class="source">Bron: {item.source}</p>
+  <footer>
+    {#if confirmDelete}
+      {#if item.repeats}
+        <button class="btn small" onclick={() => ondelete(item, false)}>Alleen deze</button>
+        <button class="btn small danger" onclick={() => ondelete(item, true)}>Deze en volgende</button>
+      {:else}
+        <button class="btn small danger" onclick={() => ondelete(item, false)}>Verwijderen</button>
+      {/if}
+      <span class="grow"></span>
+      <button class="btn small" onclick={() => (confirmDelete = false)}>Annuleren</button>
+    {:else}
+      {#if isActivity}
+        <button class="btn small" onclick={() => onedit(item, selection.date)}><Icon name="pencil" size={12} /> Aanpassen</button>
+      {/if}
+      {#if item.url}
+        <button class="btn small" onclick={() => openUrl(item.url!)}>
+          {item.kind === "canvas" ? "Open in Canvas" : "Link openen"} <Icon name="arrowUpRight" size={12} />
+        </button>
+      {/if}
+      <!-- Een deadline gaat niet "niet door": die lever je in of niet. -->
+      {#if !item.is_deadline}
+        <button class="btn small" onclick={() => oncancel(item, !item.cancelled)}>
+          {item.cancelled ? "Gaat toch door" : "Gaat niet door"}
+        </button>
+      {/if}
+      <span class="grow"></span>
+      {#if isActivity}
+        <button class="btn small icon-only" aria-label="Verwijderen" title="Verwijderen" onclick={() => (confirmDelete = true)}>
+          <Icon name="trash" size={13} />
+        </button>
+      {:else}
+        <span class="source">{item.source}</span>
+      {/if}
+    {/if}
+  </footer>
 </div>
 
 <style>
@@ -203,7 +202,7 @@
     box-sizing: border-box;
     max-height: calc(100vh - 24px);
     overflow-y: auto;
-    padding: 16px;
+    padding: 14px 16px;
     border-radius: 14px;
     background: var(--bg-card);
     box-shadow: var(--shadow-popover);
@@ -229,31 +228,24 @@
   /* In de popover altijd de volledige titel, ook als hij lang is. */
   h2 {
     margin: 0;
-    font-size: 17px;
+    font-size: 15px;
     font-weight: 600;
     overflow-wrap: anywhere;
   }
 
-  /* Het vak in de kleur van het vak: zo zie je meteen waar de opdracht bij hoort. */
-  .course {
-    margin: 0 0 2px;
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
-  }
-
-  .close {
-    align-self: flex-start;
-    display: flex;
-    padding: 4px;
-    border: none;
-    border-radius: 6px;
-    background: none;
+  h2.cancelled {
+    text-decoration: line-through;
     color: var(--label-2);
   }
 
-  .close:hover {
-    background: var(--bg-control);
+  .subtitle {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
+  .close-btn {
+    align-self: flex-start;
   }
 
   .when {
@@ -262,185 +254,98 @@
     gap: 2px;
   }
 
-  .when-label {
+  .day {
     display: flex;
     align-items: center;
-    gap: 4px;
-    font-size: 11px;
+    gap: 5px;
     font-weight: 600;
+  }
+
+  /* Maandag, dinsdag... met hoofdletter. */
+  .day::first-letter {
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+  }
+
+  .time {
+    font-size: 12px;
     color: var(--label-2);
   }
 
-  .when-time {
-    color: var(--label-2);
+  /* Zachte oranje melding: opvallen zonder alarm. */
+  .overlap {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: rgb(255 149 0 / 0.12);
     font-size: 12px;
+  }
+
+  .overlap.quiet {
+    background: var(--bg-window);
+  }
+
+  .details {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
   }
 
   .row {
     display: flex;
+    align-items: baseline;
     gap: 8px;
-    padding-top: 10px;
-    border-top: 1px solid var(--separator);
   }
 
   .label {
-    width: 64px;
+    width: 80px;
     flex-shrink: 0;
     font-size: 12px;
     color: var(--label-2);
   }
 
   .value {
+    flex: 1;
+    min-width: 0;
     overflow-wrap: anywhere;
   }
 
-  /* Lange beschrijvingen: een flink stuk tonen en dan scrollen. */
+  /* Lange Canvas-teksten: een paar regels, de rest via scrollen. */
   .description {
-    max-height: 200px;
+    max-height: 96px;
     overflow-y: auto;
-    padding-top: 10px;
-    border-top: 1px solid var(--separator);
     white-space: pre-line;
-    overflow-wrap: anywhere;
-    font-size: 13px;
-    line-height: 1.45;
-    color: var(--label);
+    font-size: 12px;
   }
 
-  .open {
+  .dots {
+    min-height: 0;
+    gap: 7px;
+  }
+
+  .reset {
+    margin-left: 2px;
+    color: var(--label-2);
+    font-size: 11px;
+  }
+
+  footer {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 7px 12px;
-    border: none;
-    border-radius: 8px;
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-  }
-
-  .cancelled-note {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .cancelled-note p {
-    margin: 0;
-    font-size: 12px;
-    color: var(--label-2);
-  }
-
-  .overlap {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-    padding-top: 10px;
-    border-top: 1px solid var(--separator);
-  }
-
-  .overlap p {
-    margin: 0;
-    font-size: 13px;
-    overflow-wrap: anywhere;
-  }
-
-  .overlap.yielded p {
-    color: var(--label-2);
-  }
-
-  .repeats {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    margin: 0;
-    font-size: 12px;
-    color: var(--label-2);
-  }
-
-  .actions {
-    display: flex;
     flex-wrap: wrap;
     gap: 6px;
-  }
-
-  .action,
-  .danger {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    height: 28px;
-    padding: 0 10px;
-    border: none;
-    border-radius: 8px;
-    font-size: 12px;
-    font-weight: 600;
-  }
-
-  .action {
-    background: var(--bg-control);
-  }
-
-  .action:hover {
-    filter: brightness(0.96);
-  }
-
-  .danger {
-    background: var(--status-failed);
-    color: #fff;
-  }
-
-  .colors {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
     padding-top: 10px;
     border-top: 1px solid var(--separator);
   }
 
-  .swatches {
-    display: flex;
-    gap: 6px;
-  }
-
-  .swatch {
-    width: 24px;
-    height: 24px;
-    padding: 0;
-    border: 2px solid transparent;
-    border-radius: 50%;
-    background: var(--solid);
-    background-clip: content-box;
-    box-sizing: border-box;
-  }
-
-  /* Gekozen kleur: een ring rond het bolletje, met een witte rand ertussen. */
-  .swatch.chosen {
-    border-color: var(--solid);
-    padding: 2px;
-  }
-
-  .hint {
-    margin: 0;
-    font-size: 12px;
-    color: var(--label-2);
-    overflow-wrap: anywhere;
+  .grow {
+    flex: 1;
   }
 
   .source {
-    margin: 0;
     font-size: 11px;
-    color: var(--label-2);
-  }
-
-  .link {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent);
+    color: var(--label-3);
   }
 </style>

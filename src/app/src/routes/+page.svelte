@@ -8,15 +8,17 @@
   import FeedDialog from "#lib/FeedDialog.svelte";
   import GuideDialog from "#lib/GuideDialog.svelte";
   import Icon from "#lib/Icon.svelte";
-  import LinksPage from "#lib/LinksPage.svelte";
+  import LinkDialog from "#lib/LinkDialog.svelte";
   import MonthGrid from "#lib/MonthGrid.svelte";
   import SettingsPage from "#lib/SettingsPage.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
-  import TemplatesPage from "#lib/TemplatesPage.svelte";
+  import StartPage from "#lib/StartPage.svelte";
+  import TemplateDialog from "#lib/TemplateDialog.svelte";
   import TitleBar from "#lib/TitleBar.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
   import WelcomeScreen from "#lib/WelcomeScreen.svelte";
   import { dateText, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
+  import { defaultLayout, groupNames, layoutJson, parseLayout } from "#lib/start.ts";
   import type {
     ActivityDraft,
     ActivityEditTarget,
@@ -31,6 +33,8 @@
     Overview,
     Place,
     Selection,
+    SettingsCategory,
+    StartCardId,
     Template,
     WeekItem,
     WeekView,
@@ -39,7 +43,10 @@
   // Hoe vaak de statusteksten en de rode "nu"-lijn vernieuwd worden zolang het venster open is.
   const REFRESH_MS = 60_000;
 
-  let place = $state<Place>("agenda");
+  // Start is de eerste plek. Instellingen onthoudt waar je vandaan kwam, voor "Terug".
+  let place = $state<Place>("start");
+  let placeBeforeSettings = $state<Place>("start");
+  let settingsCategory = $state<SettingsCategory>("algemeen");
   let view = $state<CalendarView>("week");
   let weekOffset = $state(0);
   let monthOffset = $state(0);
@@ -48,6 +55,12 @@
   let overview = $state<Overview | null>(null);
   let links = $state<Link[]>([]);
   let templates = $state<Template[]>([]);
+  // Start: de kaarten in hun volgorde, en deze en volgende week voor Canvas en Outlook.
+  let startCards = $state<StartCardId[]>([]);
+  let startWeeks = $state<WeekView[]>([]);
+  // Open venster voor een link of een sjabloon. Binnenin null = een nieuwe.
+  let linkEdit = $state<{ link: Link | null; group: string } | null>(null);
+  let templateEdit = $state<{ template: Template | null } | null>(null);
   // Open venster voor een nieuwe activiteit (draft) of om er een aan te passen (editing).
   let draft = $state<ActivityDraft | null>(null);
   let editing = $state<ActivityEditTarget | null>(null);
@@ -230,7 +243,36 @@
   }
 
   function reloadAgenda() {
-    return Promise.all([loadCalendar(), loadDeadlines()]);
+    return Promise.all([loadCalendar(), loadDeadlines(), loadStartWeeks()]);
+  }
+
+  async function loadStartWeeks() {
+    const loaded = await Promise.all([0, 1].map((offset) => call<WeekView>("load_week", { offsetWeeks: offset })));
+    if (loaded.every((week) => week !== null)) startWeeks = loaded as WeekView[];
+  }
+
+  // Zolang de gebruiker niets verplaatste, volgt Start de standaardindeling (met nieuwe favorieten).
+  async function loadStartLayout() {
+    const json = await call<string | null>("load_start_layout");
+    startCards = parseLayout(json) ?? defaultLayout(links, photoUrl !== null);
+  }
+
+  function saveStartLayout(cards: StartCardId[]) {
+    startCards = cards;
+    call("save_start_layout", { json: layoutJson(cards) });
+  }
+
+  // Een nieuwe link krijgt meteen een kaart op Start, anders zou je hem niet terugvinden.
+  async function linkSaved(saved: Link | null) {
+    await loadLinks();
+    if (saved && !startCards.includes(`link:${saved.id}`)) saveStartLayout([...startCards, `link:${saved.id}`]);
+  }
+
+  function openSettings(category: SettingsCategory | null = null) {
+    selection = null;
+    if (place !== "settings") placeBeforeSettings = place;
+    if (category) settingsCategory = category;
+    place = "settings";
   }
 
   // Nieuwe activiteit: vandaag als je deze week of maand bekijkt, anders de eerste dag die je ziet.
@@ -264,7 +306,7 @@
     editing = null;
   }
 
-  // Na bewaren: toon de agenda op de dag van de activiteit, ook als je vanuit Templates kwam.
+  // Na bewaren: toon de agenda op de dag van de activiteit.
   async function afterSave(date: string) {
     place = "agenda";
     if (view === "week") {
@@ -281,7 +323,7 @@
     syncing = true;
     await call("sync_now");
     syncing = false;
-    await Promise.all([loadOverview(), loadCalendar(), loadDeadlines(), loadFeeds()]);
+    await Promise.all([loadOverview(), loadCalendar(), loadDeadlines(), loadStartWeeks(), loadFeeds()]);
   }
 
   // Bij openen en elke minuut: status vernieuwen en syncen als de data te oud is.
@@ -347,7 +389,7 @@
   function refreshSelection() {
     if (!selection) return;
     const key = selection.item.item_key;
-    const loaded = [week, deadlineWeek].flatMap((shown) => shown?.days ?? []);
+    const loaded = [week, deadlineWeek, ...startWeeks].flatMap((shown) => shown?.days ?? []);
     const updated = loaded.flatMap((day) => [...day.top, ...day.timed]).find((item) => item.item_key === key);
     if (updated) selection = { ...selection, item: updated };
   }
@@ -370,7 +412,7 @@
     // Een template deelt zijn kleur met zijn activiteiten: ook die lijst vernieuwen.
     await Promise.all([reloadAgenda(), loadTemplates()]);
     // De popover blijft open en toont meteen de nieuwe kleur.
-    const loaded = [week, deadlineWeek].flatMap((view) => view?.days ?? []);
+    const loaded = [week, deadlineWeek, ...startWeeks].flatMap((view) => view?.days ?? []);
     const updated = loaded.flatMap((day) => [...day.top, ...day.timed]).find((item) => item.course === course);
     if (selection && updated) selection = { ...selection, item: { ...selection.item, color: updated.color } };
   }
@@ -383,7 +425,7 @@
   function onkeydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
     if (place !== "agenda" || selection || draft || editing || target.closest("input, textarea")) return;
-    if (guide || editingFeed || onboarding) return;
+    if (guide || editingFeed || onboarding || linkEdit || templateEdit) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "ArrowLeft") move(-1);
     else if (event.key === "ArrowRight") move(1);
@@ -406,10 +448,11 @@
   }
 
   onMount(() => {
-    loadAppearance();
+    // De standaardindeling van Start heeft de links en de foto nodig.
+    Promise.all([loadAppearance(), loadLinks()]).then(loadStartLayout);
     loadCalendar();
     loadDeadlines();
-    loadLinks();
+    loadStartWeeks();
     loadTemplates();
     loadOnboarding();
     refresh();
@@ -429,6 +472,19 @@
   <div class="body">
     {#if onboarding}
       <WelcomeScreen onstart={startOnboarding} onlater={finishOnboarding} />
+    {:else if place === "settings"}
+      <SettingsPage
+        bind:category={settingsCategory}
+        {feeds}
+        {templates}
+        {appearance}
+        {photoUrl}
+        onback={() => (place = placeBeforeSettings)}
+        onaddfeed={() => (guide = { kind: null, feed: null })}
+        oneditfeed={(feed) => (editingFeed = feed)}
+        onedittemplate={(template) => (templateEdit = { template })}
+        onchange={loadAppearance}
+      />
     {:else}
       <Sidebar
         {place}
@@ -440,6 +496,10 @@
         {deadlineLabel}
         today={todayText}
         onplace={(next) => {
+          if (next === "settings") {
+            openSettings();
+            return;
+          }
           selection = null;
           place = next;
         }}
@@ -455,14 +515,27 @@
         {/if}
         {#if overview?.problem}
           <p class="problem">{overview.problem}<br /><code>{overview.settings_path}</code></p>
-        {:else if overview && overview.feeds.length === 0 && place === "agenda"}
+        {:else if overview && overview.feeds.length === 0}
           <p class="notice">
             Nog geen agenda's gekoppeld.
             <button onclick={() => (guide = { kind: null, feed: null })}>Agenda koppelen</button>
           </p>
         {/if}
 
-        {#if place === "agenda"}
+        {#if place === "start"}
+          <StartPage
+            cards={startCards}
+            {links}
+            weeks={startWeeks}
+            {now}
+            {photoUrl}
+            onsave={saveStartLayout}
+            onopen={openLink}
+            onlink={(link, group = "") => (linkEdit = { link, group })}
+            onselect={select}
+            onphoto={() => openSettings("weergave")}
+          />
+        {:else}
           <header class="toolbar">
             <div>
               <h1>{title}</h1>
@@ -500,26 +573,6 @@
           {:else if view === "month" && month}
             <MonthGrid {month} onday={openDay} />
           {/if}
-        {:else if place === "templates"}
-          <TemplatesPage
-            {templates}
-            onchange={async () => {
-              await loadTemplates();
-              await reloadAgenda();
-            }}
-            onplan={(template) => openNew(template.id)}
-          />
-        {:else if place === "settings"}
-          <SettingsPage
-            {feeds}
-            onaddfeed={() => (guide = { kind: null, feed: null })}
-            oneditfeed={(feed) => (editingFeed = feed)}
-            {appearance}
-            {photoUrl}
-            onchange={loadAppearance}
-          />
-        {:else}
-          <LinksPage {links} onchange={loadLinks} onopen={openLink} />
         {/if}
       </main>
     {/if}
@@ -573,7 +626,34 @@
     onsaved={afterSave}
     onmanage={() => {
       closeDialog();
-      place = "templates";
+      openSettings("sjablonen");
+    }}
+    ondelete={(item, following) => {
+      closeDialog();
+      deleteActivity(item, following);
+    }}
+  />
+{/if}
+
+{#if linkEdit}
+  <LinkDialog
+    link={linkEdit.link}
+    group={linkEdit.group}
+    groups={groupNames(links)}
+    onclose={() => (linkEdit = null)}
+    onsaved={linkSaved}
+  />
+{/if}
+
+{#if templateEdit}
+  <TemplateDialog
+    template={templateEdit.template}
+    {templates}
+    onclose={() => (templateEdit = null)}
+    onsaved={async () => {
+      // Een sjabloon deelt zijn kleur en naam met zijn activiteiten: ook de agenda vernieuwen.
+      await loadTemplates();
+      await reloadAgenda();
     }}
   />
 {/if}

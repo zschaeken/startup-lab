@@ -1,36 +1,165 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { getVersion } from "@tauri-apps/api/app";
+  import Icon, { type IconName } from "./Icon.svelte";
+  import Logo from "./Logo.svelte";
   import { APP_NAME } from "./brand.ts";
+  import { KIND_LABELS } from "./format.ts";
   import { kindInfo } from "./guide.ts";
-  import type { Appearance, FeedRow } from "./types.ts";
+  import type { Appearance, FeedRow, SettingsCategory, Template } from "./types.ts";
 
+  // Instellingen v2 (Figma "5. Instellingen"): een eigen navigatie in plaats van de zijbalk,
+  // met zoeken en vaste categorieen. Een nieuwe instelling wordt een rij in een bestaande
+  // categorie. Een nieuwe categorie alleen als er echt geen past.
   let {
+    category = $bindable(),
     feeds,
-    onaddfeed,
-    oneditfeed,
+    templates,
     appearance,
     photoUrl,
+    onback,
+    onaddfeed,
+    oneditfeed,
+    onedittemplate,
     onchange,
   }: {
+    category: SettingsCategory;
     feeds: FeedRow[];
-    onaddfeed: () => void;
-    oneditfeed: (feed: FeedRow) => void;
+    templates: Template[];
     appearance: Appearance;
     /** De bewaarde foto als blob-URL, of leeg als er geen is. */
     photoUrl: string | null;
+    onback: () => void;
+    onaddfeed: () => void;
+    oneditfeed: (feed: FeedRow) => void;
+    /** Leeg = een nieuw sjabloon. */
+    onedittemplate: (template: Template | null) => void;
     /** Na bewaren: de pagina laadt de keuze en de foto opnieuw. */
     onchange: () => Promise<void>;
   } = $props();
 
-  let fileInput = $state<HTMLInputElement | null>(null);
-  let busy = $state(false);
-  let problem = $state<string | null>(null);
+  const CATEGORIES: { id: SettingsCategory; label: string; icon: IconName }[] = [
+    { id: "algemeen", label: "Algemeen", icon: "settings" },
+    { id: "weergave", label: "Weergave", icon: "image" },
+    { id: "agendas", label: "Agenda's", icon: "calendar" },
+    { id: "sjablonen", label: "Sjablonen", icon: "layers" },
+  ];
 
+  const TITLES: Record<SettingsCategory, string> = {
+    algemeen: "Algemeen",
+    weergave: "Weergave",
+    agendas: "Agenda's",
+    sjablonen: "Sjablonen",
+    over: `Over ${APP_NAME}`,
+  };
+
+  // ---- Zoeken ----
+  // Elke rij met zijn titel en uitleg. Zoeken toont de treffers en dimt de categorieen zonder.
+  type SearchRow = { category: SettingsCategory; title: string; hint: string };
+
+  const FIXED_ROWS: SearchRow[] = [
+    { category: "algemeen", title: `${APP_NAME} openen als je je aanmeldt`, hint: "Opstarten met Windows of macOS" },
+    { category: "algemeen", title: "Op de achtergrond bijwerken", hint: "Elk uur je agenda's ophalen, ook als de app dicht is" },
+    { category: "weergave", title: "Achtergrond", hint: "Effen of een eigen foto" },
+    { category: "weergave", title: "Foto", hint: "Andere foto kiezen of weghalen" },
+    { category: "weergave", title: "Stijl van de foto", hint: "Zacht of duidelijk" },
+    { category: "agendas", title: "Agenda toevoegen", hint: "Canvas, Outlook of een andere agenda" },
+    { category: "sjablonen", title: "Nieuw sjabloon", hint: "Voor wat vaak terugkomt, zoals je job of training" },
+    { category: "over", title: "Versie", hint: `Welke versie van ${APP_NAME} je hebt` },
+    { category: "over", title: "Privacy", hint: "Alles blijft op deze computer" },
+  ];
+
+  let query = $state("");
+  const searching = $derived(query.trim().length > 0);
+
+  const allRows = $derived<SearchRow[]>([
+    ...FIXED_ROWS,
+    ...feeds.map((feed) => ({ category: "agendas" as const, title: feed.name, hint: kindInfo(feed.kind).label })),
+    ...templates.map((template) => ({
+      category: "sjablonen" as const,
+      title: template.name,
+      hint: KIND_LABELS[template.kind],
+    })),
+  ]);
+
+  const results = $derived.by(() => {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    return allRows.filter((row) => `${row.title} ${row.hint}`.toLowerCase().includes(needle));
+  });
+
+  // Treffers per categorie, in de volgorde van de navigatie.
+  const resultGroups = $derived(
+    [...CATEGORIES.map((entry) => entry.id), "over" as const]
+      .map((id) => ({ id, rows: results.filter((row) => row.category === id) }))
+      .filter((group) => group.rows.length > 0),
+  );
+
+  function hasResults(id: SettingsCategory): boolean {
+    return results.some((row) => row.category === id);
+  }
+
+  // Het stuk van de titel dat overeenkomt, apart, zodat het in de accentkleur kan.
+  function split(text: string): [string, string, string] {
+    const needle = query.trim().toLowerCase();
+    const at = text.toLowerCase().indexOf(needle);
+    if (!needle || at < 0) return [text, "", ""];
+    return [text.slice(0, at), text.slice(at, at + needle.length), text.slice(at + needle.length)];
+  }
+
+  function open(id: SettingsCategory) {
+    query = "";
+    category = id;
+  }
+
+  // ---- Algemeen ----
   // Rust geeft fouten in kleine letters ("kies eerst een foto"): als zin tonen.
   function sentence(text: string): string {
     return text.charAt(0).toUpperCase() + text.slice(1) + ".";
   }
+
+  // Null zolang we het systeem nog niet gevraagd hebben: dan staat de schakelaar grijs.
+  let backgroundSync = $state<boolean | null>(null);
+  let openAtLogin = $state<boolean | null>(null);
+  let switchBusy = $state(false);
+  let switchProblem = $state<string | null>(null);
+  let version = $state("");
+
+  onMount(async () => {
+    try {
+      [backgroundSync, openAtLogin] = await Promise.all([
+        invoke<boolean>("load_background_sync"),
+        invoke<boolean>("load_open_at_login"),
+      ]);
+    } catch (err) {
+      switchProblem = sentence(String(err));
+    }
+    version = await getVersion().catch(() => "");
+  });
+
+  // Een schakelaar die een taak in Windows of macOS maakt. Mislukt het, dan springt
+  // hij terug, zodat hij toont wat echt zo is.
+  async function toggle(event: Event, command: string, apply: (value: boolean) => void, current: boolean | null) {
+    const input = event.currentTarget as HTMLInputElement;
+    const wanted = input.checked;
+    switchBusy = true;
+    try {
+      await invoke(command, { enabled: wanted });
+      apply(wanted);
+      switchProblem = null;
+    } catch (err) {
+      input.checked = current === true;
+      switchProblem = sentence(String(err));
+    } finally {
+      switchBusy = false;
+    }
+  }
+
+  // ---- Weergave ----
+  let fileInput = $state<HTMLInputElement | null>(null);
+  let busy = $state(false);
+  let problem = $state<string | null>(null);
 
   async function run(action: () => Promise<unknown>) {
     if (busy) return;
@@ -46,17 +175,13 @@
     }
   }
 
-  function choosePlain() {
-    run(() => invoke("save_appearance", { appearance: { ...appearance, background: "plain" } }));
-  }
-
-  // Zonder foto opent "Eigen foto" meteen de bestandskeuze.
-  function choosePhoto() {
-    if (!photoUrl) {
+  function chooseBackground(background: Appearance["background"]) {
+    // Zonder foto opent "Eigen foto" meteen de bestandskeuze.
+    if (background === "photo" && !photoUrl) {
       fileInput?.click();
       return;
     }
-    run(() => invoke("save_appearance", { appearance: { ...appearance, background: "photo" } }));
+    run(() => invoke("save_appearance", { appearance: { ...appearance, background } }));
   }
 
   // Het gewone bestandsvenster van de WebView: geen extra plugin nodig.
@@ -74,329 +199,474 @@
     run(() => invoke("save_appearance", { appearance: { ...appearance, photo_style } }));
   }
 
-  function removePhoto() {
-    run(() => invoke("remove_background_photo"));
+  function hours(template: Template): string {
+    const kind = KIND_LABELS[template.kind];
+    if (!template.start_time || !template.end_time) return kind;
+    return `${kind} · ${template.start_time} - ${template.end_time}`;
   }
-
-  // Null zolang we het systeem nog niet gevraagd hebben: dan staat de schakelaar grijs.
-  let backgroundSync = $state<boolean | null>(null);
-  let syncBusy = $state(false);
-  let syncProblem = $state<string | null>(null);
-
-  onMount(async () => {
-    try {
-      backgroundSync = await invoke<boolean>("load_background_sync");
-    } catch (err) {
-      syncProblem = sentence(String(err));
-    }
-  });
-
-  // Zelfde werkwijze als hierboven: null = nog niet gevraagd, de schakelaar staat grijs.
-  let openAtLogin = $state<boolean | null>(null);
-  let loginBusy = $state(false);
-  let loginProblem = $state<string | null>(null);
-
-  onMount(async () => {
-    try {
-      openAtLogin = await invoke<boolean>("load_open_at_login");
-    } catch (err) {
-      loginProblem = sentence(String(err));
-    }
-  });
-
-  async function toggleOpenAtLogin(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    const wanted = input.checked;
-    loginBusy = true;
-    try {
-      await invoke("set_open_at_login", { enabled: wanted });
-      openAtLogin = wanted;
-      loginProblem = null;
-    } catch (err) {
-      input.checked = openAtLogin === true;
-      loginProblem = sentence(String(err));
-    } finally {
-      loginBusy = false;
-    }
-  }
-
-  async function toggleBackgroundSync(event: Event) {
-    const input = event.currentTarget as HTMLInputElement;
-    const wanted = input.checked;
-    syncBusy = true;
-    try {
-      await invoke("set_background_sync", { enabled: wanted });
-      backgroundSync = wanted;
-      syncProblem = null;
-    } catch (err) {
-      // Mislukt: de schakelaar terugzetten, zodat hij toont wat echt zo is.
-      input.checked = backgroundSync === true;
-      syncProblem = sentence(String(err));
-    } finally {
-      syncBusy = false;
-    }
-  }
-
 </script>
 
-<div class="page">
-  <header>
+<div class="settings">
+  <nav class="side" aria-label="Instellingen">
+    <button class="back" onclick={onback}><Icon name="chevronLeft" size={14} /> Terug</button>
     <h1>Instellingen</h1>
-    <p class="subtitle">Alles blijft op deze computer</p>
-  </header>
 
-  <section class="card">
-    <div>
-      <h2>Agenda's</h2>
-      <p class="hint">{APP_NAME} haalt je lessen en deadlines uit deze links. Je kan er zoveel toevoegen als je wil.</p>
-    </div>
-    {#if feeds.length > 0}
-      <ul class="feeds">
-        {#each feeds as feed (feed.id)}
-          <li>
-            <span class="tile" data-color={kindInfo(feed.kind).color}>{kindInfo(feed.kind).letter}</span>
-            <span class="feed-text">
-              <strong>{feed.name}</strong>
-              <span class="feed-status {feed.status.state}">
-                {kindInfo(feed.kind).label} · <span class="dot"></span>{feed.status.label}
+    <label class="search">
+      <Icon name="search" size={13} />
+      <input type="search" placeholder="Zoek in instellingen" bind:value={query} aria-label="Zoek in instellingen" />
+    </label>
+
+    {#each CATEGORIES as entry (entry.id)}
+      <button
+        class="item"
+        class:selected={!searching && category === entry.id}
+        class:dim={searching && !hasResults(entry.id)}
+        aria-current={category === entry.id ? "page" : undefined}
+        onclick={() => open(entry.id)}
+      >
+        <span class="icon"><Icon name={entry.icon} size={15} /></span>
+        {entry.label}
+      </button>
+    {/each}
+
+    <div class="spacer"></div>
+
+    <button
+      class="item"
+      class:selected={!searching && category === "over"}
+      class:dim={searching && !hasResults("over")}
+      onclick={() => open("over")}
+    >
+      <span class="icon"><Icon name="info" size={15} /></span>
+      Over {APP_NAME}
+    </button>
+  </nav>
+
+  <section class="content">
+    {#if searching}
+      <h2 class="title">Zoeken</h2>
+      {#each resultGroups as group (group.id)}
+        <h3>{TITLES[group.id]}</h3>
+        <div class="group">
+          {#each group.rows as row, index (index)}
+            {@const [before, hit, after] = split(row.title)}
+            <button class="row link" onclick={() => open(row.category)}>
+              <span class="text">
+                <span class="row-title">{before}<mark>{hit}</mark>{after}</span>
+                <span class="hint">{row.hint}</span>
+              </span>
+              <Icon name="chevronRight" size={13} />
+            </button>
+          {/each}
+        </div>
+      {:else}
+        <p class="empty">Niets gevonden voor "{query.trim()}".</p>
+      {/each}
+    {:else}
+      <h2 class="title">{TITLES[category]}</h2>
+
+      {#if category === "algemeen"}
+        <h3>Opstarten</h3>
+        <div class="group">
+          <label class="row">
+            <span class="text">
+              <span class="row-title">{APP_NAME} openen als je je aanmeldt</span>
+              <span class="hint">Het venster opent een halve minuut na het aanmelden. Zo staat je week meteen klaar.</span>
+            </span>
+            <input
+              class="switch"
+              type="checkbox"
+              role="switch"
+              checked={openAtLogin === true}
+              disabled={openAtLogin === null || switchBusy}
+              onchange={(event) => toggle(event, "set_open_at_login", (value) => (openAtLogin = value), openAtLogin)}
+            />
+          </label>
+        </div>
+
+        <h3>Bijwerken</h3>
+        <div class="group">
+          <label class="row">
+            <span class="text">
+              <span class="row-title">Op de achtergrond bijwerken</span>
+              <span class="hint">
+                Elk uur je agenda's ophalen, een paar seconden zonder venster. Ook als de app dicht is.
               </span>
             </span>
-            <button class="plain" onclick={() => oneditfeed(feed)}>Wijzigen</button>
-          </li>
-        {/each}
-      </ul>
-    {/if}
-    <button class="add" onclick={onaddfeed}>+ Agenda toevoegen</button>
-  </section>
-
-  <section class="card">
-    <h2>Achtergrond</h2>
-    <div class="segmented" role="group" aria-label="Achtergrond">
-      <button class:selected={appearance.background === "plain"} aria-pressed={appearance.background === "plain"} onclick={choosePlain} disabled={busy}>
-        Effen
-      </button>
-      <button class:selected={appearance.background === "photo"} aria-pressed={appearance.background === "photo"} onclick={choosePhoto} disabled={busy}>
-        Eigen foto
-      </button>
-    </div>
-
-    <input bind:this={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={photoPicked} />
-
-    {#if appearance.background === "photo" && photoUrl}
-      <div class="photo">
-        <div class="thumb" style="background-image: url({photoUrl})" role="img" aria-label="Gekozen foto"></div>
-        <div class="buttons">
-          <button class="plain" onclick={() => fileInput?.click()} disabled={busy}>Andere foto</button>
-          <button class="plain" onclick={removePhoto} disabled={busy}>Weghalen</button>
+            <input
+              class="switch"
+              type="checkbox"
+              role="switch"
+              checked={backgroundSync === true}
+              disabled={backgroundSync === null || switchBusy}
+              onchange={(event) =>
+                toggle(event, "set_background_sync", (value) => (backgroundSync = value), backgroundSync)}
+            />
+          </label>
         </div>
-      </div>
+        {#if switchProblem}<p class="problem">{switchProblem}</p>{/if}
+      {:else if category === "weergave"}
+        <input bind:this={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={photoPicked} />
 
-      <div class="segmented" role="group" aria-label="Foto">
-        <button
-          class:selected={appearance.photo_style === "soft"}
-          aria-pressed={appearance.photo_style === "soft"}
-          onclick={() => chooseStyle("soft")}
-          disabled={busy}
-        >
-          Zacht
-        </button>
-        <button
-          class:selected={appearance.photo_style === "clear"}
-          aria-pressed={appearance.photo_style === "clear"}
-          onclick={() => chooseStyle("clear")}
-          disabled={busy}
-        >
-          Duidelijk
-        </button>
-      </div>
-      <p class="hint">
-        De zijbalk en de inhoud worden acrylic. Zacht maakt je foto wazig en rustig. Bij Duidelijk herken je wat er
-        op je foto staat. Kies Zacht als de tekst moeilijk leesbaar is. De foto wordt naar de map van de app gekopieerd
-        en gaat nergens anders heen.
-      </p>
-    {:else}
-      <p class="hint">Kies Eigen foto om een foto achter de agenda te zetten. JPG, PNG of WebP, tot 15 MB.</p>
+        <h3>Achtergrond</h3>
+        <div class="group">
+          <div class="row">
+            <span class="text">
+              <span class="row-title">Achtergrond</span>
+              <span class="hint">Een eigen foto maakt de app acrylic. De foto blijft op deze computer.</span>
+            </span>
+            <div class="seg" role="group" aria-label="Achtergrond">
+              <button
+                class:selected={appearance.background === "plain"}
+                aria-pressed={appearance.background === "plain"}
+                disabled={busy}
+                onclick={() => chooseBackground("plain")}>Effen</button
+              >
+              <button
+                class:selected={appearance.background === "photo"}
+                aria-pressed={appearance.background === "photo"}
+                disabled={busy}
+                onclick={() => chooseBackground("photo")}>Eigen foto</button
+              >
+            </div>
+          </div>
+
+          {#if appearance.background === "photo" && photoUrl}
+            <div class="row">
+              <span class="thumb" style="background-image: url({photoUrl})" role="img" aria-label="Gekozen foto"></span>
+              <span class="text">
+                <span class="row-title">Foto</span>
+                <span class="hint">JPG, PNG of WebP, tot 15 MB</span>
+              </span>
+              <div class="buttons">
+                <button class="btn small" disabled={busy} onclick={() => fileInput?.click()}>Andere foto</button>
+                <button class="btn small" disabled={busy} onclick={() => run(() => invoke("remove_background_photo"))}>
+                  Weghalen
+                </button>
+              </div>
+            </div>
+            <div class="row">
+              <span class="text">
+                <span class="row-title">Stijl van de foto</span>
+                <span class="hint">Zacht maakt je foto wazig en rustig. Bij Duidelijk herken je wat erop staat.</span>
+              </span>
+              <div class="seg" role="group" aria-label="Stijl van de foto">
+                <button
+                  class:selected={appearance.photo_style === "soft"}
+                  aria-pressed={appearance.photo_style === "soft"}
+                  disabled={busy}
+                  onclick={() => chooseStyle("soft")}>Zacht</button
+                >
+                <button
+                  class:selected={appearance.photo_style === "clear"}
+                  aria-pressed={appearance.photo_style === "clear"}
+                  disabled={busy}
+                  onclick={() => chooseStyle("clear")}>Duidelijk</button
+                >
+              </div>
+            </div>
+          {/if}
+        </div>
+        {#if busy}<p class="note">Bezig...</p>{/if}
+        {#if problem}<p class="problem">{problem}</p>{/if}
+      {:else if category === "agendas"}
+        <p class="intro">{APP_NAME} haalt je lessen en deadlines uit deze links. Je kan er zoveel toevoegen als je wil.</p>
+        <div class="group">
+          {#each feeds as feed (feed.id)}
+            <div class="row">
+              <span class="tile" data-color={kindInfo(feed.kind).color}>{kindInfo(feed.kind).letter}</span>
+              <span class="text">
+                <span class="row-title">{feed.name}</span>
+                <span class="hint status {feed.status.state}">
+                  {kindInfo(feed.kind).label} · <span class="dot"></span>{feed.status.label}
+                </span>
+              </span>
+              <button class="btn small" onclick={() => oneditfeed(feed)}>Wijzigen</button>
+            </div>
+          {/each}
+          <button class="row add" onclick={onaddfeed}><Icon name="plus" size={13} /> Agenda toevoegen</button>
+        </div>
+      {:else if category === "sjablonen"}
+        <p class="intro">
+          Een sjabloon onthoudt wat vaak terugkomt. Je maakt er een met "Bewaar als sjabloon" als je een activiteit
+          toevoegt.
+        </p>
+        <div class="group">
+          {#each templates as template (template.id)}
+            <button class="row link" data-color={template.color} onclick={() => onedittemplate(template)}>
+              <span class="color-dot"></span>
+              <span class="text">
+                <span class="row-title">{template.name}</span>
+                <span class="hint">{hours(template)}{template.location ? ` · ${template.location}` : ""}</span>
+              </span>
+              <Icon name="chevronRight" size={13} />
+            </button>
+          {/each}
+          <button class="row add" onclick={() => onedittemplate(null)}><Icon name="plus" size={13} /> Nieuw sjabloon</button>
+        </div>
+      {:else}
+        <div class="group">
+          <div class="row">
+            <Logo size={32} />
+            <span class="text">
+              <span class="row-title">{APP_NAME}</span>
+              <span class="hint">Versie {version || "onbekend"}</span>
+            </span>
+          </div>
+          <div class="row">
+            <span class="text">
+              <span class="row-title">Privacy</span>
+              <span class="hint">
+                Alles blijft op deze computer. Er is geen account en je agenda-links gaan nergens anders heen.
+              </span>
+            </span>
+          </div>
+        </div>
+      {/if}
     {/if}
-
-    {#if busy}<p class="hint">Bezig...</p>{/if}
-    {#if problem}<p class="problem">{problem}</p>{/if}
-  </section>
-
-  <section class="card">
-    <h2>Opstarten</h2>
-    <label class="switch-row">
-      <input
-        type="checkbox"
-        role="switch"
-        checked={openAtLogin === true}
-        disabled={openAtLogin === null || loginBusy}
-        onchange={toggleOpenAtLogin}
-      />
-      <span>{APP_NAME} openen als je je aanmeldt op deze computer</span>
-    </label>
-    <p class="hint">
-      Het venster opent dan vanzelf, een halve minuut na het aanmelden. Zo staat je week meteen klaar.
-    </p>
-    {#if loginProblem}<p class="problem">{loginProblem}</p>{/if}
-  </section>
-
-  <section class="card">
-    <h2>Bijwerken</h2>
-    <label class="switch-row">
-      <input
-        type="checkbox"
-        role="switch"
-        checked={backgroundSync === true}
-        disabled={backgroundSync === null || syncBusy}
-        onchange={toggleBackgroundSync}
-      />
-      <span>Op de achtergrond bijwerken, ook als de app dicht is</span>
-    </label>
-    <p class="hint">
-      Je computer start Blok dan elk uur een paar seconden zonder venster om je agenda's op te halen. Zo
-      staat alles al klaar als je de app opent. Hoe vaak, staat in het instellingenbestand. Uitzetten haalt die taak
-      weer weg.
-    </p>
-    {#if syncProblem}<p class="problem">{syncProblem}</p>{/if}
   </section>
 </div>
 
 <style>
-  .page {
+  .settings {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Zelfde plek en vlak als de zijbalk, zodat je voelt dat je in een ander deel van de app zit. */
+  .side {
     display: flex;
     flex-direction: column;
-    gap: 18px;
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
+    gap: 2px;
+    width: 240px;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    padding: 14px 12px 12px;
+    background: var(--bg-sidebar);
+    border-right: var(--sidebar-border);
+  }
+
+  .back {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    align-self: flex-start;
+    padding: 4px 6px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--accent);
+  }
+
+  .back:hover {
+    background: var(--bg-sidebar-selected);
   }
 
   h1 {
     margin: 0;
-    font-size: 28px;
+    padding: 8px 10px 10px;
+    font-size: 22px;
     font-weight: 700;
   }
 
-  .subtitle {
-    margin: 2px 0 0;
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    margin: 0 4px 10px;
+    padding: 0 8px;
+    border-radius: 7px;
+    background: var(--bg-control);
+    color: var(--label-2);
+  }
+
+  .search input {
+    flex: 1;
+    min-width: 0;
+    border: none;
+    outline: none;
+    background: none;
+    color: var(--label);
+    font-size: 12px;
+  }
+
+  .item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 32px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: none;
+    text-align: left;
+    transition: opacity var(--dur-fast);
+  }
+
+  .item:hover {
+    background: color-mix(in srgb, var(--bg-sidebar-selected) 60%, transparent);
+  }
+
+  .item.selected {
+    background: var(--bg-sidebar-selected);
+    font-weight: 600;
+  }
+
+  /* Tijdens het zoeken: categorieen zonder treffer worden vaag. */
+  .item.dim {
+    opacity: 0.4;
+  }
+
+  .icon {
+    display: flex;
+    color: var(--accent);
+  }
+
+  .spacer {
+    flex: 1;
+  }
+
+  .content {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    box-sizing: border-box;
+    padding: 24px 32px;
+    background: var(--bg-content);
+    border-top-left-radius: var(--content-radius);
+  }
+
+  .title {
+    margin: 0 0 14px;
+    font-size: 22px;
+    font-weight: 700;
+  }
+
+  h3 {
+    margin: 14px 0 6px;
+    padding-left: 12px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--label-2);
+  }
+
+  .intro,
+  .empty,
+  .note {
+    max-width: 560px;
+    margin: 0 0 12px;
     font-size: 12px;
     color: var(--label-2);
   }
 
-  .card {
+  /* Gegroepeerde lijst zoals in de instellingen van iOS en Windows 11. */
+  .group {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
-    gap: 14px;
     max-width: 620px;
-    padding: 16px;
-    border-radius: 14px;
+    border-radius: 10px;
     background: var(--bg-panel);
+    overflow: hidden;
   }
 
-  h2 {
-    margin: 0;
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  .segmented {
-    display: flex;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--bg-control);
-  }
-
-  .segmented button {
-    min-width: 96px;
-    height: 26px;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--label-2);
-  }
-
-  .segmented button.selected {
-    background: var(--bg-card);
-    color: var(--label);
-    font-weight: 600;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
-  }
-
-  .photo {
+  .row {
     display: flex;
     align-items: center;
-    gap: 14px;
+    gap: 12px;
+    min-height: 48px;
+    box-sizing: border-box;
+    padding: 8px 14px;
+    border: none;
+    background: none;
+    text-align: left;
   }
 
-  .thumb {
-    width: 144px;
-    height: 96px;
-    border-radius: 10px;
-    background-size: cover;
-    background-position: center;
+  /* Dunne lijn tussen rijen, niet boven de eerste. */
+  .row + .row {
+    border-top: 1px solid var(--separator);
+  }
+
+  .row.link {
+    color: var(--label-3);
+  }
+
+  .row.link:hover,
+  .row.add:hover {
+    background: color-mix(in srgb, var(--bg-control) 50%, transparent);
+  }
+
+  .row.add {
+    min-height: 40px;
+    gap: 6px;
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .row-title {
+    color: var(--label);
+  }
+
+  mark {
+    background: none;
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .hint {
+    font-size: 12px;
+    color: var(--label-2);
   }
 
   .buttons {
     display: flex;
-    gap: 8px;
+    gap: 6px;
   }
 
-  .plain {
-    height: 30px;
-    padding: 0 14px;
-    border: none;
-    border-radius: 8px;
-    background: var(--bg-control);
-  }
-
-  .feeds {
-    display: flex;
-    flex-direction: column;
-    align-self: stretch;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .feeds li {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    padding: 8px 0;
-    border-bottom: 1px solid var(--separator);
-  }
-
-  .feeds li:first-child {
-    padding-top: 0;
+  .thumb {
+    width: 56px;
+    height: 38px;
+    flex-shrink: 0;
+    border-radius: 6px;
+    background-size: cover;
+    background-position: center;
   }
 
   .tile {
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: 28px;
+    height: 28px;
     flex-shrink: 0;
-    border-radius: 8px;
+    border-radius: 7px;
     background: var(--solid);
     color: #fff;
     font-weight: 700;
   }
 
-  .feed-text {
-    display: flex;
-    flex-direction: column;
-    flex: 1;
-    min-width: 0;
-    gap: 2px;
+  .color-dot {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: var(--solid);
   }
 
-  .feed-status {
+  .status {
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
-    color: var(--label-2);
   }
 
   /* Zelfde kleuren als de statusregel onderaan de zijbalk. */
@@ -407,90 +677,24 @@
     background: var(--status-ok);
   }
 
-  .feed-status.never .dot {
+  .status.never .dot {
     background: var(--status-never);
   }
 
-  .feed-status.old .dot {
+  .status.old .dot {
     background: var(--status-old);
   }
 
-  .feed-status.failed {
+  .status.failed {
     color: var(--status-failed);
   }
 
-  .feed-status.failed .dot {
+  .status.failed .dot {
     background: var(--status-failed);
   }
 
-  .add {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent);
-    font-weight: 600;
-  }
-
-  .switch-row {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-
-  /* Een gewone checkbox als iOS-schakelaar: toetsenbord en schermlezer blijven werken. */
-  input[role="switch"] {
-    appearance: none;
-    position: relative;
-    width: 38px;
-    height: 22px;
-    margin: 0;
-    flex-shrink: 0;
-    border-radius: 11px;
-    background: var(--bg-control);
-    transition: background 0.15s;
-  }
-
-  input[role="switch"]::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 18px;
-    height: 18px;
-    border-radius: 50%;
-    background: #fff;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
-    transition: left 0.15s;
-  }
-
-  input[role="switch"]:checked {
-    background: var(--status-ok);
-  }
-
-  input[role="switch"]:checked::after {
-    left: 18px;
-  }
-
-  input[role="switch"]:disabled {
-    opacity: 0.5;
-  }
-
-  input[role="switch"]:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-
-  .hint {
-    margin: 0;
-    font-size: 12px;
-    color: var(--label-2);
-  }
-
   .problem {
-    margin: 0;
-    padding: 6px 10px;
-    border-left: 3px solid var(--status-failed);
-    border-radius: 4px;
-    background: var(--bg-window);
+    max-width: 600px;
+    margin-top: 10px;
   }
 </style>

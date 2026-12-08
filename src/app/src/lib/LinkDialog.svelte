@@ -1,0 +1,130 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import { untrack } from "svelte";
+  import Icon from "./Icon.svelte";
+  import type { Link } from "./types.ts";
+
+  // Link toevoegen of aanpassen, vanuit Start. Vervangt het formulier van de oude pagina Links.
+  let {
+    link,
+    group: presetGroup = "",
+    groups,
+    onclose,
+    onsaved,
+  }: {
+    /** Leeg = een nieuwe link. */
+    link: Link | null;
+    /** Groep die al ingevuld staat, bv. als je vanuit een map toevoegt. */
+    group?: string;
+    /** Groepen die al bestaan, als voorstel in het veld Map. */
+    groups: string[];
+    onclose: () => void;
+    /** Krijgt de nieuwe link mee (of null na verwijderen), zodat Start er een kaart van kan maken. */
+    onsaved: (saved: Link | null) => Promise<void>;
+  } = $props();
+
+  // Voorstellen voor mappen, naast de mappen die de gebruiker zelf al maakte.
+  const SUGGESTED_GROUPS = ["School", "Werk", "Tools"];
+
+  const start = untrack(() => ({ link, presetGroup }));
+  const options = untrack(() => [...new Set([...groups, ...SUGGESTED_GROUPS])]);
+
+  let name = $state(start.link?.name ?? "");
+  let url = $state(start.link?.url ?? "");
+  let group = $state(start.link?.group ?? start.presetGroup);
+  let favorite = $state(start.link?.favorite ?? false);
+  let saving = $state(false);
+  let confirmDelete = $state(false);
+  let formError = $state<string | null>(null);
+
+  async function act(action: () => Promise<Link | null>) {
+    if (saving) return;
+    saving = true;
+    try {
+      const saved = await action();
+      onclose();
+      await onsaved(saved);
+    } catch (err) {
+      // Rust controleert de naam en de link (alleen http en https). Zijn fouttekst tonen we hier.
+      formError = String(err);
+    } finally {
+      saving = false;
+    }
+  }
+
+  function save(event: SubmitEvent) {
+    event.preventDefault();
+    const old = start.link;
+    if (!old) {
+      act(() => invoke<Link>("add_link", { name, url, group, favorite }));
+      return;
+    }
+    act(async () => {
+      await invoke("update_link", { id: old.id, name, url, group });
+      if (favorite !== old.favorite) await invoke("set_link_favorite", { id: old.id, favorite });
+      return null;
+    });
+  }
+
+  function remove() {
+    const old = start.link;
+    if (old)
+      act(async () => {
+        await invoke("delete_link", { id: old.id });
+        return null;
+      });
+  }
+
+  function onkeydown(event: KeyboardEvent) {
+    if (event.key === "Escape") onclose();
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+<div class="dialog-backdrop" role="presentation" onclick={onclose}></div>
+
+<form class="dialog" onsubmit={save} aria-label={start.link ? "Link aanpassen" : "Link toevoegen"}>
+  <header class="dialog-head">
+    <h2>{start.link ? "Link aanpassen" : "Link toevoegen"}</h2>
+    <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
+  </header>
+
+  <div class="form">
+    <label class="form-row">
+      <span class="form-label">Naam</span>
+      <!-- svelte-ignore a11y_autofocus -->
+      <input class="input" bind:value={name} placeholder="Bv. Canvas" required maxlength="60" autofocus />
+    </label>
+    <label class="form-row">
+      <span class="form-label">Link</span>
+      <input class="input" bind:value={url} placeholder="canvas.school.be" required />
+    </label>
+    <label class="form-row">
+      <span class="form-label">Map</span>
+      <input class="input" bind:value={group} placeholder="Overig" list="link-groups" maxlength="30" />
+      <datalist id="link-groups">
+        {#each options as option (option)}<option value={option}></option>{/each}
+      </datalist>
+    </label>
+    <div class="form-row">
+      <span class="form-label"></span>
+      <label class="check"><input type="checkbox" bind:checked={favorite} /> Ook in de zijbalk tonen</label>
+    </div>
+  </div>
+
+  {#if formError}<p class="problem">{formError}</p>{/if}
+
+  <footer class="dialog-foot">
+    {#if start.link && !confirmDelete}
+      <button type="button" class="text-btn danger" onclick={() => (confirmDelete = true)}>Verwijderen</button>
+    {:else if start.link}
+      <button type="button" class="text-btn danger" onclick={remove}>Echt verwijderen</button>
+    {/if}
+    <span class="grow"></span>
+    <button type="button" class="btn" onclick={onclose}>Annuleren</button>
+    <button type="submit" class="btn primary" disabled={saving}>
+      {saving ? "Bewaren..." : start.link ? "Bewaren" : "Toevoegen"}
+    </button>
+  </footer>
+</form>

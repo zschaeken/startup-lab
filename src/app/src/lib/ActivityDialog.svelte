@@ -3,9 +3,11 @@
   import { untrack } from "svelte";
   import DateField from "./DateField.svelte";
   import Icon from "./Icon.svelte";
-  import { parseDate, parseTime, timeText } from "./format.ts";
-  import type { ActivityDraft, ActivityEditTarget, Template } from "./types.ts";
+  import { COLORS, COLOR_NAMES, parseDate, parseTime, timeText } from "./format.ts";
+  import type { ActivityDraft, ActivityEditTarget, ColorName, Template, WeekItem } from "./types.ts";
 
+  // Nieuwe activiteit en Activiteit aanpassen (Figma "3. Activiteiten en sjablonen").
+  // Overal dezelfde volgorde: wat, wanneer, waar, extra, notitie.
   let {
     templates,
     draft,
@@ -13,6 +15,7 @@
     onclose,
     onsaved,
     onmanage,
+    ondelete,
   }: {
     templates: Template[];
     /** Nieuwe activiteit: wat al ingevuld is. Leeg bij aanpassen. */
@@ -22,7 +25,10 @@
     onclose: () => void;
     /** Krijgt de datum mee, zodat de agenda naar die week kan springen. */
     onsaved: (date: string) => Promise<void>;
+    /** Naar Instellingen > Sjablonen. */
     onmanage: () => void;
+    /** `following`: ook de volgende activiteiten van dezelfde wekelijkse reeks. */
+    ondelete: (item: WeekItem, following: boolean) => void;
   } = $props();
 
   // Het venster wordt elke keer opnieuw gemaakt: de beginwaarden lezen we dus maar een keer.
@@ -38,24 +44,42 @@
   let allDay = $state(editItem !== null && editItem.start_time === null);
   let location = $state(editItem?.location ?? "");
   let note = $state(editItem?.description ?? "");
+  // Een notitie is zelden nodig: eerst alleen een link, tenzij er al een is.
+  let showNote = $state((editItem?.description ?? "") !== "");
   let repeat = $state(false);
   let repeatUntil = $state("");
   let opponent = $state("");
   let away = $state(false);
   let meetTime = $state("");
+  let saveAsTemplate = $state(false);
+  let templateColor = $state<ColorName>(
+    untrack(() => COLORS.find((option) => !templates.some((entry) => entry.color === option)) ?? "blue"),
+  );
+  // Sjabloon dat al bewaard is. Mislukt daarna de activiteit, dan maakt opnieuw proberen geen tweede.
+  let savedTemplate: Template | null = null;
+  let moreOpen = $state(false);
+  let confirmDelete = $state(false);
   let saving = $state(false);
   let formError = $state<string | null>(null);
 
   const template = $derived(templates.find((entry) => entry.id === templateId) ?? null);
   const kind = $derived(template?.kind ?? "free");
 
-  // Bij een uitmatch hoort niet het adres van de eigen club, dus geen voorbeeld uit het template.
+  // Drie sjablonen als knop, de rest onder "Meer". Een gekozen sjabloon uit "Meer" schuift naar voor.
+  const chips = $derived.by(() => {
+    const first = templates.slice(0, 3);
+    if (!template || first.includes(template)) return first;
+    return [...first.slice(0, 2), template];
+  });
+  const more = $derived(templates.filter((entry) => !chips.includes(entry)));
+
+  // Bij een uitmatch hoort niet het adres van de eigen club, dus geen voorbeeld uit het sjabloon.
   const locationHint = $derived.by(() => {
     if (kind === "match" && away) return "Adres van de andere club";
     return template?.location ?? "Optioneel";
   });
 
-  // "4 keer" onder de herhaling, zodat je ziet wat er gaat gebeuren voor je bewaart.
+  // "4 keer" naast de herhaling, zodat je ziet wat er gaat gebeuren voor je bewaart.
   const repeatCount = $derived.by(() => {
     if (!repeat || !date || !repeatUntil) return null;
     const days = Math.round((parseDate(repeatUntil).getTime() - parseDate(date).getTime()) / 86_400_000);
@@ -64,13 +88,16 @@
 
   if (start.draft?.template_id) pick(start.draft.template_id);
 
-  // Een template vult de vaste velden in. De locatie blijft leeg: dan gebruikt
-  // Rust die van het template, en de gebruiker ziet hem als voorbeeld in het veld.
+  // Een sjabloon vult de vaste velden in. De locatie blijft leeg: dan gebruikt
+  // Rust die van het sjabloon, en de gebruiker ziet hem als voorbeeld in het veld.
+  // Nog eens klikken op het gekozen sjabloon zet het weer af.
   function pick(id: number | null) {
-    templateId = id;
+    moreOpen = false;
+    templateId = templateId === id ? null : id;
     formError = null;
-    const chosen = templates.find((entry) => entry.id === id);
+    const chosen = templates.find((entry) => entry.id === templateId);
     if (!chosen) return;
+    saveAsTemplate = false;
     if (chosen.start_time && chosen.end_time) {
       startTime = chosen.start_time;
       endTime = chosen.end_time;
@@ -88,6 +115,17 @@
   // Rust geeft fouten in kleine letters ("vul de titel in"): als zin tonen.
   function sentence(text: string): string {
     return text.charAt(0).toUpperCase() + text.slice(1) + ".";
+  }
+
+  // "Bewaar als sjabloon": eerst het sjabloon, dan hoort de activiteit er meteen bij
+  // en deelt ze zijn kleur.
+  async function templateForSave(times: { start_time: string; end_time: string }): Promise<number | null> {
+    if (!saveAsTemplate || templateId !== null) return templateId;
+    if (!savedTemplate) {
+      const input = { kind: "free", name: title, location, ...times, break_minutes: 0, color: templateColor };
+      savedTemplate = await invoke<Template>("save_template", { id: null, input });
+    }
+    return savedTemplate.id;
   }
 
   async function save(event: SubmitEvent) {
@@ -110,7 +148,7 @@
         await invoke("update_activity", { id: editItem.activity_id, edit });
       } else {
         const input = {
-          template_id: templateId,
+          template_id: await templateForSave(times),
           title,
           date,
           ...times,
@@ -135,362 +173,287 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
-    if (event.key === "Escape") onclose();
+    if (event.key !== "Escape") return;
+    if (moreOpen) moreOpen = false;
+    else onclose();
   }
 </script>
 
 <svelte:window {onkeydown} />
 
-<div class="backdrop" role="presentation" onclick={onclose}></div>
+<div class="dialog-backdrop" role="presentation" onclick={onclose}></div>
 
-<form class="sheet" onsubmit={save} aria-label={isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}>
-  <header>
+<form class="dialog" onsubmit={save} aria-label={isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}>
+  <header class="dialog-head">
     <h2>{isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}</h2>
-    <button type="button" class="close" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
+    <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
   </header>
 
-  {#if !isEdit}
-    <div class="field">
-      <div class="label-row">
-        <span class="label">Template</span>
-        <button type="button" class="link" onclick={onmanage}>Templates beheren</button>
-      </div>
-      <div class="chips">
-        {#each templates as entry (entry.id)}
-          <button
-            type="button"
-            class="chip"
-            class:chosen={templateId === entry.id}
-            data-color={entry.color}
-            aria-pressed={templateId === entry.id}
-            onclick={() => pick(entry.id)}
-          >
-            <span class="dot"></span>{entry.name}
-          </button>
-        {/each}
+  {#if !isEdit && templates.length > 0}
+    <div class="chips" role="group" aria-label="Sjabloon">
+      {#each chips as entry (entry.id)}
         <button
           type="button"
-          class="chip other"
-          class:chosen={templateId === null}
-          aria-pressed={templateId === null}
-          onclick={() => pick(null)}
+          class="chip"
+          class:chosen={templateId === entry.id}
+          data-color={entry.color}
+          aria-pressed={templateId === entry.id}
+          onclick={() => pick(entry.id)}
         >
-          Iets anders
+          <span class="dot"></span>{entry.name}
         </button>
+      {/each}
+      <div class="more">
+        <button type="button" class="chip" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
+          Meer <Icon name="chevronDown" size={12} />
+        </button>
+        {#if moreOpen}
+          <div class="menu" role="menu">
+            {#each more as entry (entry.id)}
+              <button type="button" role="menuitem" data-color={entry.color} onclick={() => pick(entry.id)}>
+                <span class="dot"></span>{entry.name}
+              </button>
+            {/each}
+            {#if more.length > 0}<hr />{/if}
+            <button type="button" role="menuitem" class="manage" onclick={onmanage}>Sjablonen beheren</button>
+          </div>
+        {/if}
       </div>
-      {#if templates.length === 0}
-        <p class="hint">
-          Tip: maak een template voor je job of je training. Dan kies je hier alleen nog de datum.
-        </p>
-      {/if}
     </div>
   {/if}
 
-  {#if isEdit || (kind !== "match" && templateId === null)}
-    <label class="field">
-      <span class="label">Titel</span>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input bind:value={title} maxlength="60" required placeholder="Bv. Verjaardag oma" autofocus />
-    </label>
-  {/if}
-
-  {#if !isEdit && kind === "match"}
-    <div class="row">
-      <label class="field grow">
-        <span class="label">Tegenstander</span>
-        <input bind:value={opponent} maxlength="60" required placeholder="Naam van de club" />
+  <div class="form">
+    {#if !isEdit && kind === "match"}
+      <label class="form-row">
+        <span class="form-label">Tegenstander</span>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="input" bind:value={opponent} maxlength="60" required placeholder="Naam van de club" autofocus />
       </label>
-      <div class="field">
-        <span class="label">Waar</span>
-        <div class="segmented" role="group" aria-label="Thuis of uit">
+      <div class="form-row">
+        <span class="form-label">Waar</span>
+        <div class="seg" role="group" aria-label="Thuis of uit">
           <button type="button" class:selected={!away} aria-pressed={!away} onclick={() => (away = false)}>Thuis</button>
           <button type="button" class:selected={away} aria-pressed={away} onclick={() => (away = true)}>Uit</button>
         </div>
       </div>
-    </div>
-  {/if}
-
-  <div class="row">
-    <div class="field grow">
-      <span class="label">Datum</span>
-      <DateField bind:value={date} label="Datum" />
-    </div>
-    {#if !allDay}
-      <label class="field">
-        <span class="label">Van</span>
-        <input type="time" bind:value={startTime} onchange={startChanged} required />
-      </label>
-      <label class="field">
-        <span class="label">Tot</span>
-        <input type="time" bind:value={endTime} required />
+    {:else if isEdit || templateId === null}
+      <label class="form-row">
+        <span class="form-label">Titel</span>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="input" bind:value={title} maxlength="60" required placeholder="Bv. Verjaardag oma" autofocus />
       </label>
     {/if}
-  </div>
 
-  {#if kind !== "work"}
-    <label class="check"><input type="checkbox" bind:checked={allDay} /> Hele dag</label>
-  {/if}
-
-  {#if !isEdit && kind === "match"}
-    <label class="field small">
-      <span class="label">Verzamelen om</span>
-      <input type="time" bind:value={meetTime} />
-    </label>
-  {/if}
-
-  <label class="field">
-    <span class="label">{kind === "match" && away ? "Adres" : "Locatie"}</span>
-    <input bind:value={location} maxlength="120" placeholder={locationHint} />
-  </label>
-
-  {#if !isEdit && (kind === "training" || kind === "free")}
-    <div class="field">
-      <label class="check"><input type="checkbox" bind:checked={repeat} /> <Icon name="repeat" size={13} /> Elke week herhalen</label>
-      {#if repeat}
-        <div class="row repeat">
-          <div class="field">
-            <span class="label">Tot en met</span>
-            <DateField bind:value={repeatUntil} min={date} label="Herhalen tot en met" />
-          </div>
-          {#if repeatCount}<span class="hint">{repeatCount} keer</span>{/if}
+    <div class="form-row">
+      <span class="form-label">Wanneer</span>
+      <div class="form-field">
+        <div class="form-line">
+          <span class="date"><DateField bind:value={date} label="Datum" /></span>
+          {#if !allDay}
+            <input
+              class="input time"
+              type="time"
+              bind:value={startTime}
+              onchange={startChanged}
+              required
+              aria-label="Van"
+            />
+            tot
+            <input class="input time" type="time" bind:value={endTime} required aria-label="Tot" />
+          {/if}
         </div>
+        <div class="form-line">
+          {#if kind !== "work"}
+            <label class="check"><input type="checkbox" bind:checked={allDay} /> Hele dag</label>
+          {/if}
+          {#if !isEdit && (kind === "training" || kind === "free")}
+            <label class="check"><input type="checkbox" bind:checked={repeat} /> Elke week</label>
+          {/if}
+        </div>
+        {#if repeat}
+          <div class="form-line">
+            tot en met
+            <span class="date"><DateField bind:value={repeatUntil} min={date} label="Herhalen tot en met" /></span>
+            {#if repeatCount}· {repeatCount} keer{/if}
+          </div>
+        {/if}
+      </div>
+    </div>
+
+    {#if !isEdit && kind === "match"}
+      <label class="form-row">
+        <span class="form-label">Verzamelen</span>
+        <input class="input time" type="time" bind:value={meetTime} />
+      </label>
+    {/if}
+
+    <label class="form-row">
+      <span class="form-label">{kind === "match" && away ? "Adres" : "Locatie"}</span>
+      <input class="input" bind:value={location} maxlength="120" placeholder={locationHint} />
+    </label>
+
+    {#if saveAsTemplate}
+      <div class="form-row">
+        <span class="form-label">Kleur</span>
+        <div class="dots">
+          {#each COLORS as option (option)}
+            <button
+              type="button"
+              class="dot-btn"
+              class:chosen={templateColor === option}
+              data-color={option}
+              aria-label={COLOR_NAMES[option]}
+              aria-pressed={templateColor === option}
+              title={COLOR_NAMES[option]}
+              onclick={() => (templateColor = option)}
+            ></button>
+          {/each}
+        </div>
+      </div>
+    {/if}
+
+    <div class="form-row">
+      <span class="form-label">{showNote ? "Notitie" : ""}</span>
+      {#if showNote}
+        <textarea class="input note" bind:value={note} rows="2" maxlength="2000" aria-label="Notitie"></textarea>
+      {:else}
+        <button type="button" class="text-btn add-note" onclick={() => (showNote = true)}>+ Notitie toevoegen</button>
       {/if}
     </div>
-  {/if}
-
-  <label class="field">
-    <span class="label">Notitie</span>
-    <textarea bind:value={note} rows="2" maxlength="2000" placeholder="Optioneel"></textarea>
-  </label>
+  </div>
 
   {#if formError}<p class="problem">{formError}</p>{/if}
 
-  <footer>
-    <button type="button" class="plain" onclick={onclose}>Annuleren</button>
-    <button type="submit" class="primary" disabled={saving}>
-      {#if saving}Bewaren...{:else}{isEdit ? "Bewaren" : "Toevoegen"}{/if}
-    </button>
+  <footer class="dialog-foot">
+    {#if confirmDelete && editItem}
+      <!-- Bij een reeks kies je in de tweede klik hoeveel er weg moet. -->
+      <span class="question">{editItem.repeats ? "Welke verwijderen?" : "Echt verwijderen?"}</span>
+      <span class="grow"></span>
+      {#if editItem.repeats}
+        <button type="button" class="btn" onclick={() => ondelete(editItem, false)}>Alleen deze</button>
+        <button type="button" class="btn danger" onclick={() => ondelete(editItem, true)}>Deze en volgende</button>
+      {:else}
+        <button type="button" class="btn danger" onclick={() => ondelete(editItem, false)}>Verwijderen</button>
+      {/if}
+      <button type="button" class="btn" onclick={() => (confirmDelete = false)}>Annuleren</button>
+    {:else}
+      {#if isEdit}
+        <button type="button" class="text-btn danger" onclick={() => (confirmDelete = true)}>Verwijderen</button>
+      {:else if templateId === null}
+        <label class="check"><input type="checkbox" bind:checked={saveAsTemplate} /> Bewaar als sjabloon</label>
+      {/if}
+      <span class="grow"></span>
+      <button type="button" class="btn" onclick={onclose}>Annuleren</button>
+      <button type="submit" class="btn primary" disabled={saving}>
+        {#if saving}Bewaren...{:else}{isEdit ? "Bewaren" : "Toevoegen"}{/if}
+      </button>
+    {/if}
   </footer>
 </form>
 
 <style>
-  /* Lichte waas achter het venster: de agenda blijft zichtbaar, maar je weet waar je typt. */
-  .backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: 20;
-    background: rgb(0 0 0 / 0.18);
-  }
-
-  /* Midden in het venster met inset en margin auto, niet met transform: een transform
-     zou de datumkiezer (position: fixed) binnen dit venster opsluiten en afknippen. */
-  .sheet {
-    position: fixed;
-    z-index: 21;
-    inset: 0;
-    margin: auto;
-    height: fit-content;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-    width: 440px;
-    max-width: calc(100vw - 32px);
-    max-height: calc(100vh - 32px);
-    overflow-y: auto;
-    box-sizing: border-box;
-    padding: 18px;
-    border-radius: 14px;
-    background: var(--bg-card);
-    box-shadow: var(--shadow-popover);
-  }
-
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  h2 {
-    margin: 0;
-    font-size: 17px;
-    font-weight: 600;
-  }
-
-  .close {
-    display: flex;
-    padding: 4px;
-    border: none;
-    border-radius: 6px;
-    background: none;
-    color: var(--label-2);
-  }
-
-  .close:hover {
-    background: var(--bg-control);
-  }
-
-  .field {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .field.small {
-    width: 160px;
-  }
-
-  .grow {
-    flex: 1;
-  }
-
-  .row {
-    display: flex;
-    align-items: flex-end;
-    gap: 10px;
-  }
-
-  .row.repeat {
-    align-items: center;
-    padding-left: 22px;
-  }
-
-  .label-row {
-    display: flex;
-    justify-content: space-between;
-  }
-
-  .label {
-    font-size: 12px;
-    color: var(--label-2);
-  }
-
-  input:not([type="checkbox"]),
-  textarea {
-    box-sizing: border-box;
-    min-height: 30px;
-    padding: 4px 8px;
-    border: 1px solid var(--separator);
-    border-radius: 8px;
-    background: var(--bg-window);
-    color: var(--label);
-    font: inherit;
-  }
-
-  textarea {
-    resize: vertical;
-  }
-
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 13px;
-  }
-
   .chips {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
   }
 
+  /* Niet gekozen: geen vlak, alleen een dunne rand. Zo valt het gekozen sjabloon op. */
   .chip {
     display: flex;
     align-items: center;
     gap: 6px;
-    height: 28px;
+    height: 26px;
     padding: 0 10px;
-    border: 1px solid var(--separator);
-    border-radius: 14px;
+    border: 1px solid var(--field-border);
+    border-radius: 13px;
     background: none;
+    font-size: 12px;
+  }
+
+  .chip:hover {
+    background: color-mix(in srgb, var(--bg-control) 50%, transparent);
+  }
+
+  /* Gekozen sjabloon in zijn eigen kleur, zoals het blok straks in de agenda. */
+  .chip.chosen {
+    border-color: transparent;
+    background: var(--tint);
+    color: var(--text);
+    font-weight: 600;
   }
 
   .dot {
     width: 8px;
     height: 8px;
+    flex-shrink: 0;
     border-radius: 50%;
     background: var(--solid);
   }
 
-  /* Gekozen template in zijn eigen kleur, zoals het blok straks in de agenda. */
-  .chip.chosen {
-    border-color: var(--solid, var(--accent));
-    background: var(--tint, var(--bg-control));
-    color: var(--text, var(--label));
-    font-weight: 600;
+  .more {
+    position: relative;
   }
 
-  .segmented {
+  .menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 2;
     display: flex;
-    padding: 2px;
-    border-radius: 8px;
-    background: var(--bg-control);
+    flex-direction: column;
+    min-width: 180px;
+    padding: 4px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    box-shadow: var(--shadow-popover);
   }
 
-  .segmented button {
-    min-width: 56px;
-    height: 26px;
+  .menu button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
     border: none;
     border-radius: 6px;
     background: none;
-    color: var(--label-2);
+    text-align: left;
   }
 
-  .segmented button.selected {
-    background: var(--bg-card);
-    color: var(--label);
-    font-weight: 600;
-    box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
-  }
-
-  .hint {
-    margin: 0;
-    font-size: 12px;
-    color: var(--label-2);
-  }
-
-  .link {
-    padding: 0;
-    border: none;
-    background: none;
-    color: var(--accent);
-    font-size: 12px;
-  }
-
-  .problem {
-    margin: 0;
-    padding: 6px 10px;
-    border-left: 3px solid var(--status-failed);
-    border-radius: 4px;
-    background: var(--bg-window);
-  }
-
-  footer {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    padding-top: 4px;
-  }
-
-  .primary,
-  .plain {
-    height: 30px;
-    padding: 0 14px;
-    border: none;
-    border-radius: 8px;
-  }
-
-  .primary {
-    background: var(--accent);
-    color: #fff;
-    font-weight: 600;
-  }
-
-  .primary:disabled {
-    opacity: 0.6;
-  }
-
-  .plain {
+  .menu button:hover {
     background: var(--bg-control);
+  }
+
+  .menu hr {
+    width: 100%;
+    margin: 4px 0;
+    border: none;
+    border-top: 1px solid var(--separator);
+  }
+
+  .manage {
+    color: var(--accent);
+  }
+
+  .date {
+    width: 132px;
+  }
+
+  .time {
+    width: 72px;
+  }
+
+  .note {
+    flex: 1;
+  }
+
+  /* Even hoog als een veld, zodat de link op dezelfde lijn staat als de labels. */
+  .add-note {
+    height: 30px;
+  }
+
+  .question {
+    font-size: 12px;
+    font-weight: 600;
   }
 </style>

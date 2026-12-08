@@ -86,7 +86,14 @@ export type ActivityDraft = { date: string; start_time: string; end_time: string
 /** Een bestaande activiteit om aan te passen: het item uit de week en zijn dag. */
 export type ActivityEditTarget = { item: WeekItem; date: string };
 
-export type Place = "agenda" | "templates" | "links" | "settings";
+/** De plekken in de zijbalk. Instellingen vervangt de zijbalk door zijn eigen navigatie. */
+export type Place = "start" | "agenda" | "settings";
+
+/** Categorieen in Instellingen (Figma "5. Instellingen"). */
+export type SettingsCategory = "algemeen" | "weergave" | "agendas" | "sjablonen" | "over";
+
+/** Een kaart op Start: "canvas", "outlook", "clock", "photo", "link:<id>" of "group:<naam>". */
+export type StartCardId = string;
 
 /** Keuze in Instellingen, zie hub-core/src/appearance.rs. */
 export interface Appearance {

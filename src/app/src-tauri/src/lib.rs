@@ -84,8 +84,24 @@ fn add_link(name: String, url: String, group: String, favorite: bool) -> Result<
 }
 
 #[tauri::command]
+fn update_link(id: i64, name: String, url: String, group: String) -> Result<(), String> {
+    open_store()?.update_link(id, &name, &url, &group)
+}
+
+#[tauri::command]
 fn delete_link(id: i64) -> Result<(), String> {
     open_store()?.delete_link(id)
+}
+
+/// Kaarten van de startpagina als JSON-tekst, of leeg voor de standaardindeling.
+#[tauri::command]
+fn load_start_layout() -> Result<Option<String>, String> {
+    open_store()?.start_layout()
+}
+
+#[tauri::command]
+fn save_start_layout(json: String) -> Result<(), String> {
+    open_store()?.set_start_layout(&json)
 }
 
 #[tauri::command]
@@ -489,7 +505,10 @@ pub fn run() {
             set_course_color,
             load_links,
             add_link,
+            update_link,
             delete_link,
+            load_start_layout,
+            save_start_layout,
             set_link_favorite,
             fetch_link_icons,
             load_templates,
