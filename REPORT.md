@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: second round of logo directions for Onefold
+- What: Zjef asked for a new round after A, B and C. The Figma section (now "6. Naam en logo: Onefold (kies een richting, A tot F)") got a row "Ronde 2" with three other directions, again as components with the same sizes and samples: D the number 1 made from one folded strip, E a pocket (one folded sheet) holding three coloured cards, F the letter O cut along a diagonal and shifted. Round 1 stays above it to compare.
+- Why: Zjef picked none of the first three. He gave no reason, so the new round differs in idea (a number, a picture, an abstract letter) and not only in colour.
+- Limits: not checked whether existing brands use a similar mark.
+- Files: CLAUDE.md, REPORT.md (and the Figma file)
+- Next: Zjef picks a direction, then the rename.
+
 ## 2026-12-08: new name Onefold chosen, three logo directions in Figma
 - What: Zjef found "Blok" not professional and not catchy. He wanted a name that says everything in one place, school, work, organised, clean and custom, in English or invented. 15 names were looked up on the web, 7 were proposed, Zjef picked **Onefold** (one + fold: everything folded into one). Dropped because a near-identical app exists: Homeroom, Dayboard, Dayfold, Kanso, Trove, Stow. The Figma file got a section "6. Naam en logo: Onefold (kies A, B of C)" on the current design page with three logo directions, each as a component (app icon at 256, 32 and 16 px, on a dark and a light taskbar, and as a mark in the sidebar and title bar): A open vouw (a sheet folded once, like an open notebook), B the O with a folded corner, C a check made from one folded strip.
 - Why: job 2 of `docs/product/fable-prompt.md`.
