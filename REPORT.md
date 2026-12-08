@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Figma round 5c, live cards, edit mode and a calm Hub v5
+- What: Hub v4 got content in the big cards (Canvas card with the next tasks, Outlook card with today's lessons), a clock card and a photo card, and a subtle pencil button next to the search. New frames "Hub v4, bewerkmodus" (cards wobble-ready with drag handles and remove buttons, panel "Kaart toevoegen") and "Hub v5 (rustig)": the same layout stripped down. Only a greeting and date at the top, no number badges, small favourites show only their name and fill one row, the clock shows only the time and the week, the photo only one caption, folders without counts.
+- Why: Zjef asked what fills the big cards, wanted a clock and a photo card and a drag and drop edit mode. After that he found v4 too busy and sophisticated, so v5 is the calm version to compare with.
+- Files: REPORT.md, CLAUDE.md (Figma only otherwise)
+- Next: Zjef picks v5 (or says what to change), the edit mode gets the same calm style, then the build in Svelte.
+
 ## 2026-12-08: Figma round 5b, Hub v4 as the start page
 - What: frame "Hub v4 (light)" on page "Round 5: links". The Links page becomes the start page "Start": a glass card "Vandaag" (greeting, date, search with Ctrl K, next lesson, next deadline, work shift), favourites as a colourful bento grid (first one big, cards show agenda info like "3 taken deze week", keys 1 to 6), a dashed card to add a link, and groups as folders with app icons like on a phone. Everything sits in glass cards over the own photo or a colour gradient, no text directly on the background (decision 0004). A note lists the places for animations later (entrance, hover tilt and shine, live countdown, folder zoom).
 - Why: Zjef found v3 too clean and boring. The page must be the hub you keep open, with cards, and exciting to use. Animations follow later with Fable.
