@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-08: new name Onefold chosen, three logo directions in Figma
+- What: Zjef found "Blok" not professional and not catchy. He wanted a name that says everything in one place, school, work, organised, clean and custom, in English or invented. 15 names were looked up on the web, 7 were proposed, Zjef picked **Onefold** (one + fold: everything folded into one). Dropped because a near-identical app exists: Homeroom, Dayboard, Dayfold, Kanso, Trove, Stow. The Figma file got a section "6. Naam en logo: Onefold (kies A, B of C)" on the current design page with three logo directions, each as a component (app icon at 256, 32 and 16 px, on a dark and a light taskbar, and as a mark in the sidebar and title bar): A open vouw (a sheet folded once, like an open notebook), B the O with a folded corner, C a check made from one folded strip.
+- Why: job 2 of `docs/product/fable-prompt.md`.
+- Limits: one or two web searches per name is not a trademark check. BOIP and EUIPO must be checked before selling. Domain names and the Microsoft Store were not looked up. The only other "Onefold" found is a small web framework for developers on Product Hunt.
+- Not done yet: nothing is renamed in the code. The app is still called Blok everywhere.
+- Files: CLAUDE.md, REPORT.md (and the Figma file)
+- Next: Zjef picks a logo direction. Then the rename (`APP_NAME`, `productName`, window titles, `package.json`, workflow artifact, Task Scheduler tasks, icons) with a decision record. The identifier stays.
+
 ## 2026-12-08: app check Rust part, and the state after all fixes
 - What: the database no longer gets a write at every open (`user_version` is only written after a real migration), so a question from the window does not have to wait for the background sync anymore (part of B3 and G5). All Tauri commands except the one that stores the photo carry `#[tauri::command(async)]` and run on a worker thread, not the main thread (B2, G6). Database errors a user can meet (busy, disk full, no access, damaged file) and network errors are plain Dutch, without English names like "TimedOut" (V7). The status texts say "bijwerken mislukt" and "Nog niet bijgewerkt" (V4). `docs/product/app-check.md` got a section "Stand na de fixes" with a table per point, the weight after the fixes (frontend 454 KB became 365 KB) and a list of what Zjef still has to try in the real app. `CLAUDE.md` holds the new rules.
 - Choice: one shared database connection (G5 as first proposed) is not built. After removing the write the gain is small, and it cannot be checked without the real app.
