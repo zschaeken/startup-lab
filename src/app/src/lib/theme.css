@@ -201,6 +201,31 @@ button {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  position: relative;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+/* Hover als een dun laagje in de tekstkleur dat in- en uitvaagt. Zo bewegen alleen
+   opacity en transform, en werkt het op de grijze, de oranje en de rode knop. */
+.btn::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast);
+}
+
+.btn:hover:not(:disabled)::after {
+  opacity: 0.08;
+}
+
+/* Indrukken: de knop geeft een klein beetje mee. */
+.btn:active:not(:disabled),
+.close-btn:active {
+  transform: scale(0.96);
 }
 
 .btn.small {
@@ -291,6 +316,54 @@ textarea.input {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
 }
 
+/* Het witte vlakje schuift naar de gekozen knop. Het is een eigen laagje (::before) dat
+   alleen met transform beweegt. :has telt de knoppen en vindt de gekozen knop, zodat geen
+   enkele schakelaar daarvoor code nodig heeft. Zonder :has (oude WebView) blijft het
+   vlakje hierboven gewoon op de gekozen knop staan. */
+@supports selector(:has(a)) {
+  .seg {
+    position: relative;
+    display: inline-grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    --count: 2;
+    --chosen: 0;
+  }
+
+  .seg::before {
+    content: "";
+    position: absolute;
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc((100% - 4px - (var(--count) - 1) * 2px) / var(--count));
+    border-radius: 5px;
+    background: var(--bg-card);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.1);
+    transform: translateX(calc(var(--chosen) * (100% + 2px)));
+    transition: transform var(--dur-medium) var(--ease-out);
+  }
+
+  .seg button {
+    position: relative;
+  }
+
+  .seg button.selected {
+    background: none;
+    box-shadow: none;
+  }
+
+  .seg:not(:has(button.selected))::before {
+    opacity: 0;
+  }
+
+  .seg:has(button:nth-child(3):last-child) { --count: 3; }
+  .seg:has(button:nth-child(4):last-child) { --count: 4; }
+  .seg:has(button:nth-child(2).selected) { --chosen: 1; }
+  .seg:has(button:nth-child(3).selected) { --chosen: 2; }
+  .seg:has(button:nth-child(4).selected) { --chosen: 3; }
+}
+
 /* Een gewone checkbox als iOS-schakelaar: toetsenbord en schermlezer blijven werken. */
 input.switch {
   appearance: none;
@@ -314,7 +387,8 @@ input.switch::after {
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.2);
-  transition: left var(--dur-fast) var(--ease-out);
+  /* Schuiven met transform, niet met left: dat kost geen nieuwe indeling van de pagina. */
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 input.switch:checked {
@@ -322,7 +396,7 @@ input.switch:checked {
 }
 
 input.switch:checked::after {
-  left: 18px;
+  transform: translateX(16px);
 }
 
 input.switch:disabled {
@@ -393,6 +467,7 @@ input.switch:disabled {
   border-radius: 6px;
   background: none;
   color: var(--label-2);
+  transition: transform var(--dur-fast) var(--ease-out);
 }
 
 .close-btn:hover {

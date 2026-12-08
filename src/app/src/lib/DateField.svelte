@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
   import Icon from "./Icon.svelte";
+  import { FAST, fade } from "./motion.ts";
   import { WEEKDAYS, dateText, mondayOf, monthYear, parseDate, shortDate } from "./format.ts";
 
   // Eigen datumkiezer in plaats van <input type="date">. Die van de WebView volgt de taal
@@ -117,8 +118,10 @@
 {#if open}
   <div class="backdrop" role="presentation" onclick={() => (open = false)}></div>
   <!-- svelte-ignore a11y_interactive_supports_focus -->
+  <!-- Alleen vervagen: de kiezer meet zijn eigen plaats, een verschuiving zou die meting storen. -->
   <div
     class="popup"
+    in:fade={{ duration: FAST }}
     role="dialog"
     aria-label={label}
     tabindex="-1"

@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import Icon from "./Icon.svelte";
   import { modal } from "./modal.ts";
+  import { FAST, fade, pop } from "./motion.ts";
   import { sentence } from "./format.ts";
   import type { Link } from "./types.ts";
 
@@ -86,9 +87,9 @@
   let touched = false;
 </script>
 
-<div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
+<div class="dialog-backdrop" role="presentation" in:fade|global out:fade|global={{ duration: FAST }} onclick={() => !touched && onclose()}></div>
 
-<form class="dialog" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label={start.link ? "Link aanpassen" : "Link toevoegen"}>
+<form class="dialog" in:pop|global out:pop|global={{ duration: FAST }} use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label={start.link ? "Link aanpassen" : "Link toevoegen"}>
   <header class="dialog-head">
     <h2>{start.link ? "Link aanpassen" : "Link toevoegen"}</h2>
     <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>

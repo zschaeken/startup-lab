@@ -4,6 +4,7 @@
   import DateField from "./DateField.svelte";
   import Icon from "./Icon.svelte";
   import { modal } from "./modal.ts";
+  import { FAST, drop, fade, pop } from "./motion.ts";
   import { COLORS, COLOR_NAMES, parseDate, parseTime, sentence, timeText } from "./format.ts";
   import type { ActivityDraft, ActivityEditTarget, ColorName, Template, WeekItem } from "./types.ts";
 
@@ -178,9 +179,9 @@
   let touched = false;
 </script>
 
-<div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
+<div class="dialog-backdrop" role="presentation" in:fade|global out:fade|global={{ duration: FAST }} onclick={() => !touched && onclose()}></div>
 
-<form class="dialog" use:modal={escape} oninput={() => (touched = true)} onsubmit={save} aria-label={isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}>
+<form class="dialog" in:pop|global out:pop|global={{ duration: FAST }} use:modal={escape} oninput={() => (touched = true)} onsubmit={save} aria-label={isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}>
   <header class="dialog-head">
     <h2>{isEdit ? "Activiteit aanpassen" : "Nieuwe activiteit"}</h2>
     <button type="button" class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
@@ -205,7 +206,7 @@
           Meer <Icon name="chevronDown" size={12} />
         </button>
         {#if moreOpen}
-          <div class="menu">
+          <div class="menu" transition:drop>
             {#each more as entry (entry.id)}
               <button type="button" data-color={entry.color} onclick={() => pick(entry.id)}>
                 <span class="dot"></span>{entry.name}

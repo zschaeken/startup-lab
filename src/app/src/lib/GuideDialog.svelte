@@ -3,6 +3,7 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "./Icon.svelte";
   import { modal } from "./modal.ts";
+  import { FAST, fade, pop } from "./motion.ts";
   import { APP_NAME } from "./brand.ts";
   import { sentence } from "./format.ts";
   import { GUIDES, KINDS, LINK_HINTS, kindInfo } from "./guide.ts";
@@ -93,10 +94,12 @@
   let touched = false;
 </script>
 
-<div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
+<div class="dialog-backdrop" role="presentation" in:fade|global out:fade|global={{ duration: FAST }} onclick={() => !touched && onclose()}></div>
 
 <form
   class="dialog"
+  in:pop|global
+  out:pop|global={{ duration: FAST }}
   class:wide={chosen !== null && step?.image}
   use:modal={onclose}
   oninput={() => (touched = true)}

@@ -19,6 +19,7 @@
     type CardKind,
     type SearchHit,
   } from "./start.ts";
+  import { drop } from "./motion.ts";
   import { untrack } from "svelte";
   import type { ColorName, DatedItem, FeedKind, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
@@ -379,7 +380,7 @@
           <Icon name="plus" size={13} /> Kaart toevoegen
         </button>
         {#if adding}
-          <div class="menu">
+          <div class="menu" transition:drop>
             {#if pickingGroup}
               <button class="menu-back" onclick={() => (pickingGroup = false)}>
                 <Icon name="chevronLeft" size={13} /> Kies een map
@@ -428,7 +429,7 @@
           {#if !query}<kbd>Ctrl K</kbd>{/if}
         </label>
         {#if searchOpen}
-          <div class="results" id="start-results" role="listbox">
+          <div class="results" id="start-results" role="listbox" transition:drop>
             {#each hits as hit, index (hit.key)}
               {#if index === 0 || hits[index - 1].type !== hit.type}
                 <p class="group-title">{GROUP_TITLES[hit.type]}</p>

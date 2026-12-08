@@ -543,7 +543,11 @@
     else if (event.key === "t") goToToday();
     else if (event.key === "w") setView("week");
     else if (event.key === "m") setView("month");
-    else if (event.key === "n") openNew();
+    else if (event.key === "n") {
+      // Anders komt de letter n ook nog in het veld Titel dat meteen de focus krijgt.
+      event.preventDefault();
+      openNew();
+    }
   }
 
   // Een foto van voor het verkleinen (bv. 6 MB en 2900 px) een keer kleiner bewaren.
@@ -932,6 +936,19 @@
   /* Draaiend icoon tijdens het syncen, in plaats van een tekst die de knop breder maakt. */
   .sync.spinning :global(svg) {
     animation: spin 1s linear infinite;
+  }
+
+  /* Indrukken: de ronde knoppen van de werkbalk geven een klein beetje mee. */
+  .round,
+  .nav button,
+  .sync {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .round:active,
+  .nav button:active,
+  .sync:active:not(.spinning) {
+    transform: scale(0.94);
   }
 
   @keyframes spin {

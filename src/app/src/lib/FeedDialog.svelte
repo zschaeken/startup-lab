@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import Icon from "./Icon.svelte";
   import { modal } from "./modal.ts";
+  import { FAST, fade, pop } from "./motion.ts";
   import { sentence } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import type { FeedRow } from "./types.ts";
@@ -66,9 +67,9 @@
   let touched = false;
 </script>
 
-<div class="dialog-backdrop" role="presentation" onclick={() => !touched && onclose()}></div>
+<div class="dialog-backdrop" role="presentation" in:fade|global out:fade|global={{ duration: FAST }} onclick={() => !touched && onclose()}></div>
 
-<form class="dialog" use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label="Agenda aanpassen">
+<form class="dialog" in:pop|global out:pop|global={{ duration: FAST }} use:modal={onclose} oninput={() => (touched = true)} onsubmit={save} aria-label="Agenda aanpassen">
   <header class="dialog-head">
     <div class="heading">
       <span class="tile" data-color={kindInfo(feed.kind).color}><Icon name={kindInfo(feed.kind).icon} size={17} /></span>

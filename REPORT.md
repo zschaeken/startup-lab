@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-08: job 5, animations groups 1 and 2 (base, windows and menus)
+- What: new `lib/motion.ts` with the Svelte transitions `fade`, `pop` and `drop`, the durations (120, 200, 320 ms, 0 with "minder beweging") and a `viewTransition` helper. Group 1: buttons give a little when pressed (`transform: scale`), `.btn` gets a hover layer that fades (opacity), the white pill in `.seg` slides to the chosen button (CSS `:has`, no code per switch, old WebViews keep the fixed pill), the switch knob moves with `transform` in place of `left`. Group 2: the backdrop of a window fades, a window grows a little and fades in (200 ms) and closes faster (120 ms), the event popover grows from the side of its block, menus (Kaart toevoegen, search results, "Meer") drop from their button, the date picker fades in.
+- Also fixed: the shortcut N typed the letter n in the title field of the new window.
+- Why: job 5 of `docs/product/fable-prompt.md`. Only `transform` and `opacity` move. The two groups share files, so they are one commit.
+- Check: `npm run check` 0 errors. In the browser with demo data: Nieuwe activiteit opens, the date picker opens in the right place (no transform is left on the window), after closing no window, no backdrop and no animation is left and `.app` is usable again.
+- Seen while testing: in a hidden browser pane no frames are drawn, so a transition never ends there. That is the test tool, not the app, but it means: check animations only in a visible window.
+- Files: src/app/src/lib/motion.ts (new), theme.css, +page.svelte, ActivityDialog, FeedDialog, GuideDialog, LinkDialog, TemplateDialog, EventPopover, StartPage, DateField, REPORT.md
+- Next: group 3 (Start).
+
 ## 2026-12-08: job 4, Start v6
 - What: Start got a "what is next" line next to the date, a Vandaag card that shows everything of today (V3), one search bar that finds links, agenda items and actions (Ctrl K from any place, arrow keys, Enter), undo after removing a card (bar of six seconds and Ctrl Z), link cards of 2 columns so the grid has no holes (V10), a grid that goes to 8 and 4 columns in a narrow window, and an empty page with a button. Shortcuts are now findable through the actions in the search bar (V13). Decision record 0010 holds the reasons and what was left out.
 - Why: job 4 of `docs/product/fable-prompt.md`. Zjef was asleep and asked to decide without him.

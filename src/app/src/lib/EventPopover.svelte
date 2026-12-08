@@ -1,6 +1,7 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
   import { modal } from "./modal.ts";
+  import { FAST, fade, pop } from "./motion.ts";
   import { COLORS, COLOR_NAMES, durationText, longDay, parseDate } from "./format.ts";
   import type { ColorName, Selection, WeekItem } from "./types.ts";
 
@@ -56,6 +57,9 @@
     Math.max(MARGIN, Math.min(selection.anchor.top - 20, window.innerHeight - height - MARGIN)),
   );
 
+  // De popover groeit uit de kant waar het blok staat: links als hij rechts van het blok hangt.
+  const growFrom = $derived(left > selection.anchor.left ? "left 40px" : "right 40px");
+
   const when = $derived.by(() => {
     if (item.start_minute !== null && item.end_minute !== null) {
       return `${item.start_time} - ${item.end_time} · ${durationText(item.start_minute, item.end_minute)}`;
@@ -87,6 +91,8 @@
   data-color={item.color}
   style="left: {left}px; top: {top}px; width: {WIDTH}px"
   bind:clientHeight={height}
+  in:pop|global={{ from: 0.94, origin: growFrom }}
+  out:fade|global={{ duration: FAST }}
   use:modal={onclose}
 >
   <div class="head">
