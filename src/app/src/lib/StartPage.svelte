@@ -11,12 +11,19 @@
     groupNames,
     linkId,
     moveCard,
+    nextUp,
+    searchStart,
     stepCard,
+    todayItems,
+    type ActionId,
     type CardKind,
+    type SearchHit,
   } from "./start.ts";
+  import { untrack } from "svelte";
   import type { ColorName, DatedItem, FeedKind, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
-  // Start (Figma "1. Start", Hub v5 rustig): een begroeting, zoeken en kaarten.
+  // Start (Figma "1. Start", Hub v6): een begroeting met wat er nu komt, een zoekbalk
+  // die ook de agenda en de acties vindt (Ctrl K), en kaarten.
   // Achter het potloodje zit de bewerkmodus: slepen, weghalen en kaarten toevoegen.
   let {
     cards,
@@ -27,6 +34,8 @@
     ready,
     modalOpen,
     connected,
+    searchRequest,
+    onaction,
     onconnect,
     onsave,
     onopen,
@@ -47,6 +56,10 @@
     modalOpen: boolean;
     /** Welke soorten agenda gekoppeld zijn. Null zolang we dat nog niet weten. */
     connected: FeedKind[] | null;
+    /** Telt op bij Ctrl K: de zoekbalk krijgt dan de focus. */
+    searchRequest: number;
+    /** Een actie uit de zoekbalk die de pagina moet uitvoeren (bv. "Nieuwe activiteit"). */
+    onaction: (id: ActionId) => void;
     /** Opent de gids om een agenda van die soort te koppelen. */
     onconnect: (kind: FeedKind) => void;
     onsave: (cards: StartCardId[]) => void;
@@ -90,13 +103,13 @@
 
   const nowMinute = $derived(now.getHours() * 60 + now.getMinutes());
 
-  // Alleen de lessen van vandaag die nog niet voorbij zijn, anders staat de kaart 's avonds vol oude lessen.
-  const allLessons = $derived(
-    (weeks[0]?.days.find((day) => day.date === today)?.timed ?? [])
-      .filter((item) => item.kind === "outlook" && !item.cancelled)
-      .filter((item) => (item.end_minute ?? 0) > nowMinute),
-  );
+  // Alles van vandaag dat nog niet voorbij is: lessen, je shift, je training. Anders staat de
+  // kaart 's avonds vol oude lessen en mis je wat niet uit Outlook komt.
+  const allLessons = $derived(todayItems(weeks, today, nowMinute));
   const lessons = $derived(allLessons.length <= MAX_LESSONS ? allLessons : allLessons.slice(0, MAX_LESSONS - 1));
+
+  // De regel onder de begroeting. Verandert alleen als de minuut of de agenda verandert.
+  const next = $derived(nextUp(weeks, today, nowMinute));
 
   const clock = $derived(`${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`);
 
@@ -104,18 +117,52 @@
   let query = $state("");
   // De resultaten gaan dicht bij een klik ernaast, maar wat je typte blijft staan.
   let searchOpen = $state(false);
-  const found = $derived.by(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return [];
-    return links.filter((link) => `${link.name} ${link.url} ${link.group}`.toLowerCase().includes(needle)).slice(0, 6);
+  let searchInput = $state<HTMLInputElement>();
+  // Het resultaat dat Enter uitvoert. Pijltjes verplaatsen het.
+  let active = $state(0);
+  const hits = $derived(searchStart(query, links, weeks, today));
+
+  const GROUP_TITLES: Record<SearchHit["type"], string> = { link: "Links", item: "Agenda", action: "Acties" };
+
+  // Ctrl K (in +page.svelte) telt searchRequest op. Bij het openen van Start telt de stand
+  // van dat moment niet mee, anders kreeg de balk de focus bij elke wissel naar Start.
+  let seenRequest = untrack(() => searchRequest);
+  $effect(() => {
+    if (searchRequest === seenRequest) return;
+    seenRequest = searchRequest;
+    editing = false;
+    searchOpen = true;
+    searchInput?.focus();
+    searchInput?.select();
   });
 
+  function closeSearch() {
+    query = "";
+    searchOpen = false;
+    active = 0;
+  }
+
+  function run(hit: SearchHit) {
+    // De popover van een agenda-item hangt aan de zoekbalk: het resultaat zelf verdwijnt.
+    const anchor = searchInput?.closest<HTMLElement>(".search") ?? searchInput;
+    closeSearch();
+    searchInput?.blur();
+    if (hit.type === "link") onopen(hit.link);
+    else if (hit.type === "item" && anchor) onselect(hit.item, hit.date, anchor);
+    else if (hit.type === "action" && hit.action.id === "edit") editing = true;
+    else if (hit.type === "action") onaction(hit.action.id);
+  }
+
   function searchKey(event: KeyboardEvent) {
-    if (event.key === "Enter" && found.length > 0) {
-      onopen(found[0]);
-      query = "";
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const step = event.key === "ArrowDown" ? 1 : -1;
+      active = (active + step + hits.length) % Math.max(hits.length, 1);
+      event.preventDefault();
+    } else if (event.key === "Enter" && hits[active]) {
+      run(hits[active]);
     } else if (event.key === "Escape") {
-      query = "";
+      closeSearch();
+      searchInput?.blur();
     }
   }
 
@@ -131,6 +178,12 @@
 
   // Escape sluit eerst het menu en pas daarna de bewerkmodus.
   function escapeKey(event: KeyboardEvent) {
+    // Ctrl Z zet een weggehaalde kaart terug, zolang de melding er staat.
+    if (event.key === "z" && (event.ctrlKey || event.metaKey) && undo && !modalOpen) {
+      undoRemove();
+      event.preventDefault();
+      return;
+    }
     if (event.key !== "Escape" || !editing || modalOpen) return;
     if (adding) {
       adding = false;
@@ -165,9 +218,28 @@
     pickingGroup = false;
   }
 
+  // ---- Weghalen en terugzetten ----
+  // De indeling van voor het weghalen. Zes seconden lang kan je ze terugzetten.
+  const UNDO_MS = 6000;
+  let undo = $state<StartCardId[] | null>(null);
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
   function remove(id: StartCardId) {
+    undo = visible;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => (undo = null), UNDO_MS);
     onsave(visible.filter((card) => card !== id));
   }
+
+  function undoRemove() {
+    if (!undo) return;
+    clearTimeout(undoTimer);
+    onsave(undo);
+    undo = null;
+  }
+
+  // De pagina verlaten terwijl de melding er staat: de timer mag niet blijven lopen.
+  $effect(() => () => clearTimeout(undoTimer));
 
   function add(id: StartCardId) {
     onsave([...visible, id]);
@@ -236,7 +308,8 @@
     { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", icon: "clock" },
     { kind: "photo", label: "Foto", hint: "Je achtergrond", color: "pink", icon: "image" },
     { kind: "canvas", label: "Canvas", hint: "Wat je moet inleveren", color: kindInfo("canvas").color, icon: kindInfo("canvas").icon },
-    { kind: "outlook", label: "Outlook", hint: "Je lessen van vandaag", color: kindInfo("outlook").color, icon: kindInfo("outlook").icon },
+    // De sleutel blijft "outlook" (bewaarde indelingen), maar de kaart toont alles van vandaag.
+    { kind: "outlook", label: "Vandaag", hint: "Wat er vandaag nog komt", color: "blue", icon: "calendar" },
     { kind: "link", label: "Link", hint: "Een site die je vaak opent", color: "blue", icon: "link" },
     { kind: "group", label: "Map", hint: "Een groep links", color: "orange", icon: "folder" },
   ];
@@ -287,7 +360,16 @@
   <header class="hero">
     <div class="hello">
       <h1>{greeting}</h1>
-      <p class="date">{longDay(now)}</p>
+      <p class="date">
+        <span class="day">{longDay(now)}</span>
+        {#if next}
+          <span class="dot" aria-hidden="true">·</span>
+          <button class="next" onclick={(event) => onselect(next.item, next.date, event.currentTarget)}>
+            <span class="lead">{next.lead}</span>
+            <span class="next-title">{next.item.title}</span>
+          </button>
+        {/if}
+      </p>
     </div>
 
     {#if editing}
@@ -331,30 +413,51 @@
           <Icon name="search" size={14} />
           <input
             type="search"
-            placeholder="Zoek een link"
+            placeholder="Zoeken"
+            bind:this={searchInput}
             bind:value={query}
             onkeydown={searchKey}
-            oninput={() => (searchOpen = true)}
+            oninput={() => ((searchOpen = true), (active = 0))}
             onfocus={() => (searchOpen = true)}
-            aria-label="Zoek een link"
+            aria-label="Zoek in links, agenda en acties"
+            role="combobox"
+            aria-expanded={searchOpen}
+            aria-controls="start-results"
+            aria-activedescendant={searchOpen && hits[active] ? `hit-${active}` : undefined}
           />
+          {#if !query}<kbd>Ctrl K</kbd>{/if}
         </label>
-        {#if searchOpen && query.trim()}
-          <div class="results">
-            {#each found as link (link.id)}
+        {#if searchOpen}
+          <div class="results" id="start-results" role="listbox">
+            {#each hits as hit, index (hit.key)}
+              {#if index === 0 || hits[index - 1].type !== hit.type}
+                <p class="group-title">{GROUP_TITLES[hit.type]}</p>
+              {/if}
               <button
                 class="result"
-                onclick={() => {
-                  onopen(link);
-                  query = "";
-                }}
+                class:active={index === active}
+                id="hit-{index}"
+                role="option"
+                aria-selected={index === active}
+                onpointermove={() => (active = index)}
+                onclick={() => run(hit)}
               >
-                {@render tile(link, 18)}
-                <span class="result-name">{link.name}</span>
-                <span class="result-group">{link.group}</span>
+                {#if hit.type === "link"}
+                  {@render tile(hit.link, 18)}
+                  <span class="result-name">{hit.link.name}</span>
+                  <span class="result-group">{hit.link.group}</span>
+                {:else if hit.type === "item"}
+                  <span class="result-bar" data-color={hit.item.color}></span>
+                  <span class="result-name">{hit.item.title}</span>
+                  <span class="result-group">
+                    {dayLabel(hit.date, today)}{hit.item.start_time ? ` ${hit.item.start_time}` : ""}
+                  </span>
+                {:else}
+                  <span class="result-name">{hit.action.label}</span>
+                {/if}
               </button>
             {:else}
-              <p class="menu-note">Geen link gevonden.</p>
+              <p class="menu-note">Niets gevonden.</p>
             {/each}
           </div>
         {/if}
@@ -411,8 +514,8 @@
           </div>
           {/if}
         {:else if kind === "outlook"}
-          <h2><span class="mini" data-color={kindInfo("outlook").color}><Icon name={kindInfo("outlook").icon} size={11} /></span> Vandaag</h2>
-          {#if missing("outlook")}
+          <h2><span class="mini" data-color="blue"><Icon name="calendar" size={11} /></span> Vandaag</h2>
+          {#if missing("outlook") && allLessons.length === 0}
             <button class="btn small connect" onclick={() => onconnect("outlook")}>Outlook koppelen</button>
           {:else}
           <div class="list">
@@ -426,7 +529,7 @@
                 <span class="entry-title">{item.title}</span>
               </button>
             {:else}
-              <p class="quiet">Geen lessen meer vandaag</p>
+              <p class="quiet">Niets meer vandaag</p>
             {/each}
             {#if allLessons.length > lessons.length}
               <p class="quiet rest">en nog {allLessons.length - lessons.length}</p>
@@ -476,16 +579,28 @@
       </div>
     {/each}
 
-    {#if ready && visible.length === 0}
-      <p class="quiet empty-start">
-        Start is leeg. Klik op het potloodje en daarna op "Kaart toevoegen".
-      </p>
+    {#if ready && visible.length === 0 && !editing}
+      <div class="empty-start">
+        <p><strong>Start is nog leeg</strong></p>
+        <p class="quiet">Zet hier je deadlines, je dag en de sites die je vaak opent.</p>
+        <button class="btn primary" onclick={() => ((editing = true), (adding = true))}>
+          <Icon name="plus" size={13} /> Kaart toevoegen
+        </button>
+      </div>
     {/if}
   </div>
+
+  {#if undo}
+    <div class="undo" role="status">
+      <span>Kaart weggehaald</span>
+      <button onclick={undoRemove}><Icon name="undo" size={13} /> Ongedaan maken</button>
+    </div>
+  {/if}
 </div>
 
 <style>
   .start {
+    container: start / inline-size;
     display: flex;
     flex-direction: column;
     gap: 18px;
@@ -520,9 +635,50 @@
     color: var(--label-2);
   }
 
+  .date {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .day {
+    flex-shrink: 0;
+  }
+
   /* Eerste letter groot: "dinsdag 8 december" wordt "Dinsdag 8 december". */
-  .date::first-letter {
+  .day::first-letter {
     text-transform: uppercase;
+  }
+
+  /* Wat er nu komt: een stille regel naast de datum. Een klik toont de details. */
+  .next {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: 13px;
+    color: var(--label);
+    text-align: left;
+  }
+
+  .lead {
+    flex-shrink: 0;
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  .next-title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .next:hover .next-title {
+    text-decoration: underline;
   }
 
   .edit-hint {
@@ -540,7 +696,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    width: 260px;
+    width: 320px;
     height: 32px;
     box-sizing: border-box;
     padding: 0 10px;
@@ -598,6 +754,10 @@
     box-shadow: var(--shadow-popover);
   }
 
+  .results {
+    width: 320px;
+  }
+
   .result,
   .choice,
   .menu-back {
@@ -611,7 +771,6 @@
     text-align: left;
   }
 
-  .result:hover,
   .choice:hover:not(:disabled),
   .menu-back:hover {
     background: var(--bg-control);
@@ -639,6 +798,46 @@
   .menu-note {
     font-size: 12px;
     color: var(--label-2);
+  }
+
+  .result-group {
+    flex-shrink: 0;
+  }
+
+  /* Het resultaat dat Enter uitvoert. De muis en de pijltjes delen dezelfde aanduiding. */
+  .result.active {
+    background: var(--bg-control);
+  }
+
+  .result-bar {
+    align-self: stretch;
+    width: 3px;
+    flex-shrink: 0;
+    border-radius: 2px;
+    background: var(--solid);
+  }
+
+  .group-title {
+    margin: 0;
+    padding: 6px 8px 2px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--label-2);
+  }
+
+  kbd {
+    flex-shrink: 0;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-control);
+    font: inherit;
+    font-size: 11px;
+    color: var(--label-2);
+  }
+
+  /* Het kruisje van de browser in een zoekveld: wij wissen met Escape. */
+  .search input::-webkit-search-cancel-button {
+    display: none;
   }
 
   .menu-note {
@@ -679,6 +878,34 @@
     grid-auto-rows: 92px;
     grid-auto-flow: row dense;
     gap: 12px;
+  }
+
+  /* Smal venster: minder kolommen, zodat een kaart van 4 breed een halve of hele rij vult
+     in plaats van te krimpen tot ze onleesbaar is. De kaarten zelf weten hier niets van. */
+  @container start (max-width: 760px) {
+    .grid {
+      grid-template-columns: repeat(8, minmax(0, 1fr));
+    }
+
+    .search {
+      width: 220px;
+    }
+
+    /* Geen plaats naast de knoppen: de gestippelde randen zeggen het ook. */
+    .edit-hint {
+      display: none;
+    }
+  }
+
+  @container start (max-width: 500px) {
+    .grid {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .dot,
+    .next {
+      display: none;
+    }
   }
 
   .card {
@@ -886,9 +1113,10 @@
   .link-card {
     display: flex;
     align-items: center;
-    gap: 12px;
+    gap: 10px;
     height: 100%;
-    padding: 0 14px;
+    min-width: 0;
+    padding: 0 12px;
     border: none;
     border-radius: 14px;
     background: none;
@@ -967,6 +1195,55 @@
 
   .empty-start {
     grid-column: 1 / -1;
+    grid-row: span 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    border-radius: 14px;
+    background: var(--bg-panel);
+    text-align: center;
+  }
+
+  .empty-start p {
+    margin: 0;
+  }
+
+  .empty-start .btn {
+    margin-top: 8px;
+  }
+
+  /* Blijft onderaan in beeld terwijl je scrolt. Op een eigen vlak, nooit op de foto. */
+  .undo {
+    position: sticky;
+    bottom: 8px;
+    align-self: center;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: auto;
+    padding: 8px 8px 8px 14px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    box-shadow: var(--shadow-popover);
+    font-size: 12px;
+  }
+
+  .undo button {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  .undo button:hover {
+    background: var(--bg-control);
   }
 
 </style>

@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-08: job 4, Start v6
+- What: Start got a "what is next" line next to the date, a Vandaag card that shows everything of today (V3), one search bar that finds links, agenda items and actions (Ctrl K from any place, arrow keys, Enter), undo after removing a card (bar of six seconds and Ctrl Z), link cards of 2 columns so the grid has no holes (V10), a grid that goes to 8 and 4 columns in a narrow window, and an empty page with a button. Shortcuts are now findable through the actions in the search bar (V13). Decision record 0010 holds the reasons and what was left out.
+- Why: job 4 of `docs/product/fable-prompt.md`. Zjef was asleep and asked to decide without him.
+- Logic: `nextUp`, `todayItems`, `searchStart` and `ACTIONS` in `lib/start.ts`. No Rust change, no package.
+- Check: `npm run check` gives 0 errors and 0 warnings. In the browser with demo data: the line under the greeting, search "can" (link and action), search "quiz" plus Enter (popover opens at the search bar), remove a card and Ctrl Z, a window of 760 px, the scenario `empty`.
+- Not checked: the real app with real data (comes with the final build), and a week with a lesson that is running now.
+- Files: src/app/src/lib/start.ts, src/app/src/lib/StartPage.svelte, src/app/src/routes/+page.svelte, docs/decisions/0010-start-v6.md, REPORT.md
+- Next: job 5, animations.
+
 ## 2026-12-08: job 3, own icon set
 - What: all icons are drawn new, in an own style: 24 x 24 grid, a 1.75 line with round ends, straight lines and 45 degree edges like the fold in the logo, sheets (calendar, tasks) with a folded corner. The drawings moved to `lib/icons.ts` (so plain `.ts` files know the names), `Icon.svelte` only draws. New names: `tasks`, `lessons`, `clock`, `link`, `undo`. The letter tiles that stood in for icons are icons now: Canvas (tasks) and Outlook (lessons) on the Start cards, in Instellingen, the guide, the add window and the welcome screen, and the six choices in "Kaart toevoegen". Canvas and Outlook get a neutral sign, not their brand logo. Link tiles keep their letter (that is the first letter of the link, not a stand-in).
 - Why: job 3 of `docs/product/fable-prompt.md`. The old lines came from Lucide.

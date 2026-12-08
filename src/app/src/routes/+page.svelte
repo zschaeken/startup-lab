@@ -2,7 +2,7 @@
   import "#lib/theme.css";
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import ActivityDialog from "#lib/ActivityDialog.svelte";
   import EventPopover from "#lib/EventPopover.svelte";
   import FeedDialog from "#lib/FeedDialog.svelte";
@@ -28,7 +28,7 @@
     weeksBetween,
   } from "#lib/format.ts";
   import { shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
-  import { defaultLayout, groupNames, layoutJson, parseLayout } from "#lib/start.ts";
+  import { defaultLayout, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
   import { everyMinute } from "#lib/ticker.ts";
   import type {
     ActivityDraft,
@@ -505,8 +505,36 @@
     openExternal(link.url);
   }
 
+  // Ctrl K: de zoekbalk op Start, vanaf elke plek. Eerst naar Start, dan pas het sein,
+  // zodat de nieuwe pagina het sein als nieuw ziet.
+  let searchRequest = $state(0);
+
+  async function openSearch() {
+    selection = null;
+    place = "start";
+    await tick();
+    searchRequest += 1;
+  }
+
+  // Wat de zoekbalk op Start kan starten. "Start aanpassen" doet de pagina Start zelf.
+  function runAction(id: ActionId) {
+    if (id === "new") openNew();
+    else if (id === "link") linkEdit = { link: null, group: "" };
+    else if (id === "agenda") place = "agenda";
+    else if (id === "sync") syncNow();
+    else if (id === "calendars") openSettings("agendas");
+    else if (id === "photo") openSettings("weergave");
+    else if (id === "templates") openSettings("sjablonen");
+    else if (id === "settings") openSettings();
+  }
+
   // Sneltoetsen zoals in Apple Agenda. Niet tijdens het typen in een invoerveld.
   function onkeydown(event: KeyboardEvent) {
+    if (event.key === "k" && (event.ctrlKey || event.metaKey) && !modalOpen && !onboarding && booted) {
+      event.preventDefault();
+      openSearch();
+      return;
+    }
     const target = event.target as HTMLElement;
     if (place !== "agenda" || modalOpen || onboarding || target.closest("input, textarea")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -633,6 +661,8 @@
             ready={startReady}
             {modalOpen}
             connected={feedsLoaded ? feeds.map((feed) => feed.kind) : null}
+            {searchRequest}
+            onaction={runAction}
             onconnect={(kind) => (guide = { kind, feed: null })}
             onsave={saveStartLayout}
             onopen={openLink}
