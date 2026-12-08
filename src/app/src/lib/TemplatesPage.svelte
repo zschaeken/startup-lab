@@ -19,7 +19,7 @@
 
   // Uitleg per soort, zodat je weet wat je kiest zonder te moeten proberen.
   const KIND_HINTS: Record<ActivityKind, string> = {
-    work: "Vaste uren en pauze. Bij toevoegen kies je alleen de datum.",
+    work: "Vaste uren. Bij toevoegen kies je alleen de datum.",
     training: "Gewone uren en plaats. Bij toevoegen kan je elke week herhalen.",
     match: "Je club en thuisterrein. Bij toevoegen vul je de tegenstander en thuis of uit in.",
     free: "Al de rest met een vaste naam en plaats.",
@@ -33,7 +33,6 @@
   let location = $state("");
   let startTime = $state("");
   let endTime = $state("");
-  let breakMinutes = $state(0);
   let color = $state<ColorName>("blue");
   let saving = $state(false);
   let formError = $state<string | null>(null);
@@ -48,7 +47,6 @@
     location = "";
     startTime = "";
     endTime = "";
-    breakMinutes = nextKind === "work" ? 30 : 0;
     // Een kleur die nog niet gebruikt is, zodat een nieuw template meteen opvalt.
     color = COLORS.find((option) => !templates.some((template) => template.color === option)) ?? "blue";
     formError = null;
@@ -62,7 +60,6 @@
     location = template.location ?? "";
     startTime = template.start_time ?? "";
     endTime = template.end_time ?? "";
-    breakMinutes = template.break_minutes;
     color = template.color;
     formError = null;
     formOpen = true;
@@ -82,7 +79,8 @@
       location,
       start_time: startTime,
       end_time: endTime,
-      break_minutes: kind === "work" ? Number(breakMinutes) || 0 : 0,
+      // Pauze vragen we niet meer: bij bewaren valt een oude pauze dus weg.
+      break_minutes: 0,
       color,
     };
     try {
@@ -109,8 +107,7 @@
 
   function hours(template: Template): string | null {
     if (!template.start_time || !template.end_time) return null;
-    const pause = template.break_minutes > 0 ? ` · ${template.break_minutes} min pauze` : "";
-    return `${template.start_time} - ${template.end_time}${pause}`;
+    return `${template.start_time} - ${template.end_time}`;
   }
 </script>
 
@@ -157,12 +154,6 @@
           <span class="label">Tot</span>
           <input type="time" bind:value={endTime} required={kind === "work"} />
         </label>
-        {#if kind === "work"}
-          <label class="field">
-            <span class="label">Pauze (min)</span>
-            <input type="number" min="0" max="240" step="5" bind:value={breakMinutes} />
-          </label>
-        {/if}
       </div>
 
       <div class="field">

@@ -38,7 +38,6 @@
   let allDay = $state(editItem !== null && editItem.start_time === null);
   let location = $state(editItem?.location ?? "");
   let note = $state(editItem?.description ?? "");
-  let breakMinutes = $state(0);
   let repeat = $state(false);
   let repeatUntil = $state("");
   let opponent = $state("");
@@ -77,7 +76,6 @@
       endTime = chosen.end_time;
       allDay = false;
     }
-    breakMinutes = chosen.break_minutes;
     location = "";
   }
 
@@ -118,7 +116,8 @@
           ...times,
           location,
           note,
-          break_minutes: kind === "work" ? Number(breakMinutes) || 0 : 0,
+          // Pauze vragen we niet meer (Zjef: niet nodig). Rust kan het nog wel aan.
+          break_minutes: 0,
           repeat_until: repeat ? repeatUntil : "",
           opponent,
           away,
@@ -230,13 +229,6 @@
 
   {#if kind !== "work"}
     <label class="check"><input type="checkbox" bind:checked={allDay} /> Hele dag</label>
-  {/if}
-
-  {#if !isEdit && kind === "work"}
-    <label class="field small">
-      <span class="label">Pauze (minuten)</span>
-      <input type="number" min="0" max="240" step="5" bind:value={breakMinutes} />
-    </label>
   {/if}
 
   {#if !isEdit && kind === "match"}

@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: No break field, glass background planned, subscriptions idea
+- What: the template form and the "Nieuwe activiteit" window no longer ask for a break; the Figma screens follow. Added MVP step 8b (Instellingen with a background choice) with three researched options for the glass look, and backlog idea 22 (subscriptions).
+- Why: Zjef: a break is not needed for work days, he wants to pick the glass background in the MVP, and he had the subscriptions idea.
+- Checked: `npm run check` (0 errors, 0 warnings). Rust is unchanged; it still accepts `break_minutes`, so a template saved from now on gets 0.
+- Files: src/app/src/lib/{ActivityDialog,TemplatesPage}.svelte, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: Zjef picks the glass approach; then the Instellingen screen goes into Figma round 3.
+
 ## 2026-12-08: MVP step 8 started, template screens in Figma
 - What: new page "Round 3: templates" in the Figma file "Student Hub". It shows the screens as they are built now, as a starting point for Zjef's design: the Templates page (overview, a template being edited, empty), the "Nieuwe activiteit" window for a shift, a weekly training, an away match, a one-off activity and editing, two popovers of own activities (a match, and a repeating training with an overlap and the delete choice) and the shift window over the week view. New components: Form/Field, Form/Textarea, Form/Check, Segmented/Option, Template/Chip, Template/Card, Button/Action, Button/Small and 6 icons (Lucide, same paths as the app). Colours and text use the existing variables and text styles.
 - Why: step 8 of the MVP plan. Zjef designs in Figma, Claude applies the design after.

@@ -116,6 +116,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 6 | Outlook details: course, room and teacher as separate fields | Built 2026-12-08: a lesson (description with "Docent", "Ruimte(s)" or "Activiteitstype" lines) gets a title without course code and the rows Type, Locatie and Docent in the popover instead of the raw description. Other Outlook events stay as they are. Rules in `titles::lesson_details`, with tests |
 | 7 | Activity templates: logic and a plain form | Done 2026-12-08 (plus date picker, priority and cancelled lessons) |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | In progress: starting point on page "Round 3: templates", waiting for Zjef's design |
+| 8b | **Instellingen with a background choice** (Zjef wants the glass look in the MVP, 2026-12-08). Needs a settings screen first. Approach still to choose, see "Glass background options" below | Planned, after step 8 |
 | 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | |
 | 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | After step 9 |
 
@@ -165,6 +166,7 @@ Why macOS (decision 0003): a second tester at the same school uses a Mac. Same s
 - Date picker: an own Dutch picker (Monday first, "Vandaag", arrows and Page Up/Down) instead of `<input type="date">`. The built-in one follows the language of the WebView, which on Zjef's laptop is English with Sunday first, and a web page cannot change that.
 - Priority for overlaps (Zjef's request after the first try): the popover of an event that overlaps another one says "Overlapt met ..." with a "Voorrang geven" button. The chosen event stays normal with a small shadow; the events it overlaps turn striped and faded (also faded in the month view). Only events that really overlap count, not events that just touch (10:30 end, 10:30 start). Giving one event priority takes it away from the events it overlaps. The choice is stored locally (table `priorities`, schema version 4), keyed by the UID from the feed, so it survives a sync. When an activity is deleted, its priority goes too, because SQLite can reuse its number.
 - Cancelled lessons (Zjef's request): a cancelled lesson often stays in the Outlook feed. Every event that is not a deadline gets a "Gaat niet door" button in the popover. It then turns striped, faded and struck through, in the week and the month view, with a short note in the popover. "Gaat toch door" undoes it. A cancelled event no longer counts as an overlap, so there is nothing to choose. Stored locally (table `cancellations`, schema version 5) with the same keys as the priority, so it survives a sync.
+- No break field anymore (Zjef, 2026-12-08: not needed). The template form and the activity window no longer ask for it, and saving a template clears an old break. Rust still accepts `break_minutes`, so it can come back if the hours counter (idea E) needs worked hours without the break.
 - Not yet: the Randstad import (future upgrade 6). The Figma round for these screens is in progress (see "Figma round 3" below).
 
 ## Figma round 1 (MVP step 5, started 2026-12-08)
@@ -210,6 +212,7 @@ Later ideas (2026-12-08, not for the MVP):
 19. Week load: hours of lessons, work and deadlines per week, with a warning for an overloaded day. Later also a counter for student work hours (the legal limit still has to be checked, see idea E).
 20. Study blocks: plan study time in free gaps before a deadline by dragging in the time grid. These stay local and are never sent to Outlook.
 21. Backup and export: all data is local, so a laptop crash loses templates, colours and links. One file to export and import.
+22. Subscriptions (Zjef, 2026-12-08, not for the MVP): add subscriptions and manage them on their own tab. Still to clarify: personal subscriptions (streaming, gym, phone: price, renewal date, end of a free trial, monthly total) or calendar subscriptions (more ICS feeds than Canvas and Outlook, managed in the app instead of the settings file).
 
 ## Figma round 2 (page "Round 2", 2026-12-08)
 Zjef's feedback on round 1: card text got cut off in narrow columns, he wants to pick colours himself, and links should look like a dashboard with icons. He also liked backlog ideas 1, 2, 4, 5 and 6, so they are in this round.
@@ -234,6 +237,14 @@ Starting point for Zjef's design: the screens exactly as they are built now, wit
 - Components: Form/Field, Form/Textarea, Form/Check, Segmented/Option, Template/Chip, Template/Card, Button/Action (Primary, Secondary, Danger), Button/Small (Action, Danger) and icons plus, close, trash, repeat, pencil and calendar (Lucide paths, the same as `Icon.svelte`). Colours, text and corner radius follow the existing variables and text styles.
 - Known gaps in this starting point: the sidebar is the round 2 Figma version (with Vandaag, Bronnen and Instellingen), not the simpler built sidebar. The colour picker component has no variant per chosen colour, so the ring is moved by hand.
 - Next: Zjef changes the design, then Claude reads the frames and builds them in Svelte.
+
+## Glass background options (for MVP step 8b, researched 2026-12-08)
+Not decided yet. Three ways, from least to most work:
+1. **System effect:** Mica on Windows 11, vibrancy or Liquid Glass on macOS, through Tauri's window effects (the `window-vibrancy` crate from the Tauri team). The window must be transparent, and on macOS it needs `macOSPrivateApi`. Liquid Glass itself only exists on macOS 26 and uses an Apple API that is not public, so Windows never gets that exact look. Mica follows the Windows wallpaper, the user cannot pick a picture.
+2. **Own picture with glass panels in CSS:** the user picks a photo, the window shows it, and the sidebar and cards are semi-transparent with `backdrop-filter: blur()`. Same code and same look on Windows and macOS, and testable on Zjef's laptop. Costs GPU power on large blurred areas, and cards need enough opacity (about 70 to 80 %) to keep text readable.
+3. Both, as a choice in Instellingen: Effen (default), Systeem, Eigen foto.
+Advice: start with option 2. It is the look Zjef described (idea 14), works the same for the Mac tester, and needs no private Apple API. Option 1 can be added later as an extra choice.
+Sources: [window-vibrancy](https://www.github.com/tauri-apps/window-vibrancy), [Tauri WindowEffect](https://docs.rs/tauri-utils/2.9.3/tauri_utils/enum.WindowEffect.html), [tauri-plugin-liquid-glass](https://docs.rs/crate/tauri-plugin-liquid-glass/latest).
 
 ## Sync and database (built in MVP step 3)
 - `hub-sync` downloads every feed with a link, reads the events and stores them in `%LOCALAPPDATA%\be.zschaeken.studenthub\hub.db` (SQLite). Local and not roaming, because it is a copy of online data.
