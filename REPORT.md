@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: MVP step 9 built, hourly sync without the app open
+- What: the app has a mode without a window (`hub-app --sync`). New switch "Elk uur bijwerken" in Instellingen registers it as a Windows Task Scheduler task "Student Hub bijwerken" (every hour, also on battery, missed runs follow later) or a macOS LaunchAgent. The app remembers the registered path and registers again when the app moved. `hub-sync` is now a developer tool. Decision 0005.
+- Why: fresh data when Zjef opens the app, without a program running all day. One program instead of two makes the installer and the Mac build simpler.
+- Checked: `npm run check` (0 errors, 0 warnings), `cargo test -p hub-core` (130 passed), `cargo clippy --workspace --all-targets` (no warnings). In the running app: the switch creates the task (every hour, next run on the full hour), a manual run of the task ended with result 0, `hub-app --sync` fetched both feeds without a window, switching off removes the task again. macOS part: only the plist tests.
+- Files: src/crates/hub-core/src/{schedule,store,lib}.rs, src/app/src-tauri/src/{lib,main}.rs, src/app/src/lib/SettingsPage.svelte, src/crates/hub-sync/{Cargo.toml,src/main.rs}, src/README.md, docs/decisions/0005-app-syncs-itself.md, docs/product/hub-foundation.md, CLAUDE.md, REPORT.md
+- Next: test the switch on Windows, then step 10 (Mac build, the Mac tester checks launchd).
+
 ## 2026-12-08: MVP step 8b built, Instellingen with an own photo as glass background
 - What: new Instellingen page (sidebar, above the status line) with Effen or Eigen foto, Andere foto, Weghalen and a Leesbaarheid slider. With a photo, the window shows it behind everything and the sidebar, agenda, month view, template and link cards become glass (`backdrop-filter`). Popovers, windows and input fields stay white. `hub-core/src/appearance.rs` checks the photo by its first bytes (JPG, PNG or WebP, at most 15 MB), copies it to the data folder as `background.*` and removes an older one. The choice is stored in a new table `preferences` (schema version 6). The photo goes to Rust and back as raw bytes, so no extra Tauri plugin and no file access for the WebView.
 - Why: Zjef chose an own photo with glass in CSS (decision 0004) and wants it in the MVP.

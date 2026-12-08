@@ -1,6 +1,7 @@
-// Geen consolevenster in release: Task Scheduler start dit elk uur,
-// en een flitsend zwart venster zou storen.
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! Hulpprogramma voor ontwikkelaars: een keer syncen en in de console uitleggen wat er gebeurde.
+//!
+//! De echte achtergrond-sync is de app zelf met `--sync` (beslissing 0005):
+//! dan hoeft het installatiepakket maar een programma mee te leveren.
 
 use std::process::ExitCode;
 
@@ -8,7 +9,7 @@ use hub_core::settings;
 use hub_core::sync::{self, SyncReport};
 
 fn main() -> ExitCode {
-    // Exitcode 1 bij een fout, zodat Task Scheduler "laatste resultaat: mislukt" toont.
+    // Exitcode 1 bij een fout, zodat een script kan zien dat het misliep.
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(reason) => {

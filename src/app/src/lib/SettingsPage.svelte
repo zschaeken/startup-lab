@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import type { Appearance } from "./types.ts";
 
@@ -68,6 +69,36 @@
     run(() => invoke("remove_background_photo"));
   }
 
+  // Null zolang we het systeem nog niet gevraagd hebben: dan staat de schakelaar grijs.
+  let backgroundSync = $state<boolean | null>(null);
+  let syncBusy = $state(false);
+  let syncProblem = $state<string | null>(null);
+
+  onMount(async () => {
+    try {
+      backgroundSync = await invoke<boolean>("load_background_sync");
+    } catch (err) {
+      syncProblem = sentence(String(err));
+    }
+  });
+
+  async function toggleBackgroundSync(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const wanted = input.checked;
+    syncBusy = true;
+    try {
+      await invoke("set_background_sync", { enabled: wanted });
+      backgroundSync = wanted;
+      syncProblem = null;
+    } catch (err) {
+      // Mislukt: de schakelaar terugzetten, zodat hij toont wat echt zo is.
+      input.checked = backgroundSync === true;
+      syncProblem = sentence(String(err));
+    } finally {
+      syncBusy = false;
+    }
+  }
+
   function saveReadability(event: Event) {
     const readability = Number((event.currentTarget as HTMLInputElement).value);
     run(() => invoke("save_appearance", { appearance: { ...appearance, readability } }));
@@ -129,6 +160,25 @@
 
     {#if busy}<p class="hint">Bezig...</p>{/if}
     {#if problem}<p class="problem">{problem}</p>{/if}
+  </section>
+
+  <section class="card">
+    <h2>Bijwerken</h2>
+    <label class="switch-row">
+      <input
+        type="checkbox"
+        role="switch"
+        checked={backgroundSync === true}
+        disabled={backgroundSync === null || syncBusy}
+        onchange={toggleBackgroundSync}
+      />
+      <span>Elk uur bijwerken, ook als de app dicht is</span>
+    </label>
+    <p class="hint">
+      Je computer start Student Hub dan elk uur een paar seconden zonder venster om je agenda's op te halen. Zo
+      staat alles al klaar als je de app opent. Uitzetten haalt die taak weer weg.
+    </p>
+    {#if syncProblem}<p class="problem">{syncProblem}</p>{/if}
   </section>
 </div>
 
@@ -243,6 +293,55 @@
   input[type="range"] {
     width: 240px;
     accent-color: var(--accent);
+  }
+
+  .switch-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  /* Een gewone checkbox als iOS-schakelaar: toetsenbord en schermlezer blijven werken. */
+  input[role="switch"] {
+    appearance: none;
+    position: relative;
+    width: 38px;
+    height: 22px;
+    margin: 0;
+    flex-shrink: 0;
+    border-radius: 11px;
+    background: var(--bg-control);
+    transition: background 0.15s;
+  }
+
+  input[role="switch"]::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+    transition: left 0.15s;
+  }
+
+  input[role="switch"]:checked {
+    background: var(--status-ok);
+  }
+
+  input[role="switch"]:checked::after {
+    left: 18px;
+  }
+
+  input[role="switch"]:disabled {
+    opacity: 0.5;
+  }
+
+  input[role="switch"]:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .hint {

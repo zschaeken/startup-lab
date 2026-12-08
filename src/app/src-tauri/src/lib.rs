@@ -11,6 +11,7 @@ use hub_core::activities::{self, ActivityEdit, ActivityInput, Template, Template
 use hub_core::appearance::{self, Appearance, BackgroundMode};
 use hub_core::links::Link;
 use hub_core::paths;
+use hub_core::schedule;
 use hub_core::settings;
 use hub_core::status::{self, StatusSummary, StatusView};
 use hub_core::store::Store;
@@ -179,6 +180,55 @@ fn remove_background_photo() -> Result<(), String> {
     store.set_appearance(&Appearance { background: BackgroundMode::Plain, ..current })
 }
 
+/// Staat "elk uur bijwerken" aan? Het systeem zelf (Taakplanner of launchd) weet het,
+/// dus we vragen het daar en bewaren het niet apart.
+#[tauri::command]
+async fn load_background_sync() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(schedule::is_enabled)
+        .await
+        .map_err(|err| format!("controle onverwacht gestopt: {err}"))?
+}
+
+/// Zet de taak aan of uit. Op een aparte thread: schtasks starten duurt even.
+#[tauri::command]
+async fn set_background_sync(enabled: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if enabled { register_background_sync() } else { schedule::disable() }
+    })
+    .await
+    .map_err(|err| format!("instellen onverwacht gestopt: {err}"))?
+}
+
+/// Meldt de taak aan met het pad van dit programma en onthoudt dat pad.
+fn register_background_sync() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|err| format!("pad van de app niet gevonden: {err}"))?;
+    schedule::enable(&exe)?;
+    open_store()?.set_sync_exe(&exe.display().to_string())
+}
+
+/// Verhuisde de app (bijvoorbeeld op de Mac van het schijfkopie-venster naar Apps),
+/// dan wijst de taak naar een pad dat niet meer bestaat. Bij elke start nakijken.
+fn refresh_background_sync() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
+    let registered = open_store()?.sync_exe()?;
+    if registered.as_deref() == Some(exe.display().to_string().as_str()) || !schedule::is_enabled()? {
+        return Ok(());
+    }
+    register_background_sync()
+}
+
+/// Voor `hub-app --sync`: ophalen zonder venster en dan stoppen.
+/// Exitcode 1 bij een fout, zodat de Taakplanner "mislukt" toont bij het laatste resultaat.
+pub fn sync_in_background() -> i32 {
+    match run_sync() {
+        Ok(()) => 0,
+        Err(reason) => {
+            eprintln!("sync mislukt: {reason}");
+            1
+        }
+    }
+}
+
 /// Status per feed uit de instellingen, met teksten als "bijgewerkt 5 min geleden".
 #[tauri::command]
 fn load_overview() -> Result<Overview, String> {
@@ -257,6 +307,13 @@ fn shift_months(first: NaiveDate, offset_months: i64) -> Option<NaiveDate> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Apart, zodat een trage Taakplanner het openen van het venster niet ophoudt.
+    std::thread::spawn(|| {
+        if let Err(reason) = refresh_background_sync() {
+            eprintln!("achtergrondtaak nakijken mislukt: {reason}");
+        }
+    });
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -281,7 +338,9 @@ pub fn run() {
             save_appearance,
             set_background_photo,
             load_background_photo,
-            remove_background_photo
+            remove_background_photo,
+            load_background_sync,
+            set_background_sync
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

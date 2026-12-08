@@ -32,12 +32,13 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - Figma round 2 (2026-12-08, page "Round 2"): week view v2 with time grid, deadline strip and sidebar, popover with a course colour picker (8 colours, chosen by the user), links dashboard. Details and open points in `docs/product/hub-foundation.md`.
 - Round 2 built in Svelte (2026-12-08): sidebar, week time grid, month view, popover with colour picker, links dashboard. Colours and links are stored in the local database (schema version 2). Tests (76) and clippy pass; the app itself is not checked with real data yet.
 - First app check by Zjef done (2026-12-08): deadlines moved to the sidebar, weekend only when planned, popover with course label, Canvas titles split by `hub-core/src/titles.rs`, window 720 px high so it fits above the taskbar.
-- Computer use can see the running dev app when you request access to "hub-app.exe" (the name "Student Hub" is not found).
+- Computer use can see the running dev app when you request access to "hub-app.exe" (the name "Student Hub" is not found). Do not call `open_application` on it while it runs: that starts a second copy. Take a screenshot instead.
 - The app is light by default, also when Windows is dark (Zjef's choice). Dark mode only comes back as a setting.
 - Sidebar simplified (2026-12-08): one status line at the bottom instead of a source list, deadlines grouped per day and following the agenda week, flags in the week view day headers.
 - MVP step 7 built (2026-12-08): templates (work, training, match, other) and own activities in `hub-core/src/activities.rs`, schema version 3 (`templates`, `activities`). Templates page, "Nieuwe activiteit" window (+, N, double-click in the grid), edit and delete in the popover. Own Dutch date picker (Monday first) and "Voorrang geven" for overlapping events (schema version 4, table `priorities`), "Gaat niet door" for cancelled lessons (schema version 5, table `cancellations`). Tests (112) and clippy pass, checked in the running app.
 - MVP step 6 built (2026-12-08): Outlook lessons get a clean title and Type, Locatie and Docent rows (`titles::lesson_details`), codes removed everywhere in lesson titles (`titles::clean_lesson_title`). Tests (115) and clippy pass, checked in the running app.
 - MVP step 8 started (2026-12-08): page "Round 3: templates" in the Figma file shows the built template screens, activity windows and activity popovers as a starting point. Waiting for Zjef's design, then Claude applies it in Svelte. No break field anymore (Zjef's choice). Step 8b built (2026-12-08): Instellingen page with an own photo as glass background (decision 0004, Figma page "Round 3b: instellingen en glas"), schema version 6 (table `preferences`). Big surfaces use `--bg-panel` and `--panel-blur` (glass with a photo), popovers and dialogs keep `--bg-card`.
+- MVP step 9 built and checked on Windows (2026-12-08): the app itself syncs with `hub-app --sync` (decision 0005). Switch "Elk uur bijwerken" in Instellingen registers Task Scheduler task "Student Hub bijwerken" (Windows) or LaunchAgent `be.zschaeken.studenthub.sync` (macOS), code in `hub-core/src/schedule.rs`. `hub-sync` is a developer tool now. Turning the switch on from a dev build creates a real task that points to `target\debug\hub-app.exe`: ask Zjef first and turn it off after testing.
 
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
@@ -68,7 +69,7 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 ## Tech stack
 Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `src/README.md`).
 - `src/crates/hub-core`: Rust library, shared logic (feeds, templates, SQLite).
-- `src/crates/hub-sync`: Rust program without window, started hourly by Windows Task Scheduler.
+- `src/crates/hub-sync`: developer tool that syncs once and explains it in the console. The hourly sync is `hub-app --sync` (decision 0005).
 - `src/app`: Tauri 2 window, Svelte 5 + SvelteKit 3 + TypeScript. SvelteKit 3 has no `svelte.config.js`: its config lives in the `sveltekit()` plugin in `vite.config.js`.
 - Never center a dialog with `transform`: it traps `position: fixed` children (like the date picker) inside it. Use `inset: 0; margin: auto`.
 - SvelteKit 3 removed `$lib`. Import shared code as `#lib/...` (set in `package.json` "imports") and write the `.ts` extension yourself, for example `#lib/format.ts`.
@@ -80,3 +81,4 @@ Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `s
 - 0002: Desktop stack: Rust core, hourly `hub-sync` via Task Scheduler, Tauri 2 + Svelte window, SQLite.
 - 0003: Also support macOS (Windows stays main). Cross-platform paths in step 4, launchd in step 9, Mac build via GitHub Actions in step 10, no notarization. The Mac tester gets the app only when the MVP is complete.
 - 0004: Glass background = own photo plus CSS `backdrop-filter`, not the system effect (Mica or Liquid Glass). Default stays Effen.
+- 0005: The app itself is the background sync (`--sync`), switched on in Instellingen, off by default. Replaces the separate `hub-sync` program from 0002.

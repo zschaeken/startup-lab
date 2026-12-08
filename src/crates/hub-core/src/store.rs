@@ -841,6 +841,15 @@ impl Store {
         transaction.commit().map_err(db_error)
     }
 
+    /// Het programma waarnaar de achtergrondtaak wijst, zoals de app het laatst aanmeldde.
+    pub fn sync_exe(&self) -> Result<Option<String>, String> {
+        self.preference("sync_exe")
+    }
+
+    pub fn set_sync_exe(&self, exe: &str) -> Result<(), String> {
+        set_preference(&self.conn, "sync_exe", exe)
+    }
+
     fn preference(&self, key: &str) -> Result<Option<String>, String> {
         self.conn
             .query_row("SELECT value FROM preferences WHERE key = ?1", params![key], |row| row.get(0))
@@ -1304,6 +1313,15 @@ mod tests {
         set_preference(&store.conn, "background", "glas").unwrap();
         set_preference(&store.conn, "readability", "veel").unwrap();
         assert_eq!(store.appearance().unwrap(), Appearance::default());
+    }
+
+    #[test]
+    fn sync_exe_is_remembered() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.sync_exe().unwrap(), None);
+        store.set_sync_exe(r"C:\Apps\hub-app.exe").unwrap();
+        store.set_sync_exe(r"D:\Nieuw\hub-app.exe").unwrap();
+        assert_eq!(store.sync_exe().unwrap().as_deref(), Some(r"D:\Nieuw\hub-app.exe"));
     }
 
     #[test]

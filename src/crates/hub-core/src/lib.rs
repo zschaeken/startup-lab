@@ -11,6 +11,7 @@ pub mod fetch;
 pub mod links;
 pub mod model;
 pub mod paths;
+pub mod schedule;
 pub mod settings;
 pub mod status;
 pub mod store;

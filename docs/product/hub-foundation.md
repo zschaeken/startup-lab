@@ -19,7 +19,7 @@ Rule: outside sources are read only. The app shows them, it does not change them
 | Lessons and my agenda | Outlook school calendar, published ICS link | Lessons are only in this calendar |
 | Activities from templates (work, training, match) | Own entries, see "Activity templates" | Randstad has no known export, manual must be fast |
 | Saved web pages | Add a link by hand in the app | Simple start, browser extension comes later |
-| Background sync every hour | Windows Task Scheduler, see "How sync works" | Fresh data when I open the app |
+| Background sync every hour | Task Scheduler (Windows) or launchd (macOS) starts the app with `--sync`, see "How sync works" | Fresh data when I open the app |
 
 Done when: I use it every day for 2 weeks instead of opening Canvas, Outlook and Randstad separately.
 
@@ -46,8 +46,8 @@ Rules:
 Research result: on Windows, a Tauri window uses WebView2, which is Chromium. A hidden window that stays open all day uses about as much memory as Electron. So the screen part should only run when I open it. [GitHub tauri-apps/tauri #5889], [Hopp DEV post]
 
 Design:
-1. **`hub-sync`**: a small separate Rust program without a window. It downloads the feeds, reads them, writes to the local SQLite database and closes. It runs for a few seconds.
-2. **Windows Task Scheduler** starts `hub-sync` every 60 minutes and once at login. The app registers this task itself on first start. Nothing stays running in between.
+1. **`hub-app --sync`**: the app program in a mode without a window. It downloads the feeds, reads them, writes to the local SQLite database and closes. It runs for a few seconds. (First plan was a separate program `hub-sync`. Changed in decision 0005: one program is easier to install. `hub-sync` stays as a developer tool.)
+2. **Windows Task Scheduler** (or launchd on macOS) starts it every 60 minutes. A run that was missed because the PC was off or asleep follows as soon as it is on again. The user turns this on with "Elk uur bijwerken" in Instellingen. Nothing stays running in between.
 3. **The app** (window) only reads the database. When it opens and the data is older than 15 minutes, it starts a sync right away and refreshes the screen. There is also a "sync now" button.
 
 Why 60 minutes and not 30: lessons and deadlines rarely change during the day, and the app syncs anyway when it is opened. Can be set to 30 in the settings.
@@ -117,7 +117,7 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 7 | Activity templates: logic and a plain form | Done 2026-12-08 (plus date picker, priority and cancelled lessons) |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | In progress: starting point on page "Round 3: templates", waiting for Zjef's design |
 | 8b | **Instellingen with a background choice** (Zjef wants the glass look in the MVP, 2026-12-08). Needs a settings screen first. Approach chosen: own photo with glass in CSS (decision 0004) | Built 2026-12-08: Instellingen page, photo stored as `background.*` in the data folder, choice in table `preferences` (schema version 6) |
-| 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | |
+| 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | Built 2026-12-08: `hub-app --sync`, switch "Elk uur bijwerken" in Instellingen, logic in `hub-core/src/schedule.rs` (decision 0005). macOS part only checked by tests, the Mac tester checks it in step 10 |
 | 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | After step 9 |
 
 Why Figma comes after a plain version and not before: with real data on screen (360 lessons, long course names, all-day deadlines), the design solves real problems instead of guessed ones.
