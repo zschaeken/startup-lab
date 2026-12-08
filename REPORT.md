@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: logo round 4, the origami 1 on a light tile
+- What: Zjef found it odd that the logo tile is dark while he uses the app in light mode. The Figma section (now "6. Naam en logo: Onefold (D2 Origami, kies de tegel)") got a row "Ronde 4" with the same drawing on three light tiles: L1 white tile, L2 cream tile, L3 yellow to orange tile with a white 1.
+- Why: the logo sits in the light sidebar and title bar, so a dark tile stands apart from the rest of the app.
+- Not done yet: the code still has the dark tile (D2). It changes when Zjef picks.
+- Files: CLAUDE.md, REPORT.md (and the Figma file)
+- Next: Zjef picks L1, L2 or L3, then `Logo.svelte`, `logo.svg` and the icons follow.
+
 ## 2026-12-08: the app is called Onefold, with the origami 1 as logo
 - What: Zjef picked logo D2 (the number 1 from one folded strip, drawn like origami: yellow and orange faces on a dark tile). The new name and logo are in the code. `Logo.svelte` and `src-tauri/icons/logo.svg` hold the new drawing and all app icons were made again with `npm run tauri icon` (the android, ios and 64 px files it also makes were removed). Renamed: `APP_NAME`, `productName`, the window titles, the page title, the user agent, the npm package (`onefold`), the workflow artifact (`onefold-mac`), the preview config (`onefold-frontend`), the comment in new settings files, the tester guide and the README. The Task Scheduler tasks are now "Onefold bijwerken" and "Onefold openen bij aanmelden". Tasks under an old name ("Blok bijwerken", "Student Hub bijwerken", "Blok openen bij aanmelden") count as on, and the next start of the installed app makes the new task and only then removes the old one. Decision record 0009.
 - Why: job 2 of `docs/product/fable-prompt.md`. Zjef found Blok not professional and not catchy.
