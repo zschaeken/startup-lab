@@ -15,6 +15,8 @@ Update 2026-12-08, after Zjef tried his own photo: text that sat directly on a b
 
 Update 2026-12-08: with the soft layers Zjef could not tell what was on his photo. So there are two fixed styles in Instellingen, each checked for readability with a busy photo: **Zacht** (default, the layers above) and **Duidelijk** (window acrylic tint 42 % with a 14 px blur, white layer over the photo 10 %, no separate content layer, cards at 82 %, darker grey text). Two tested styles instead of a slider: a slider allows in-between values nobody checked. The photo is copied into the app data folder and never leaves the computer.
 
+Update 2026-12-08: the native Windows title bar cannot show the acrylic, so on Windows the app draws its own bar (`TitleBar.svelte`, 32 px, the Windows 11 buttons in Segoe Fluent Icons). `decorations: false` only lives in `tauri.windows.conf.json`, so the Mac keeps its own title bar with the traffic lights. Dragging and double-click to maximize come from `data-tauri-drag-region`. Without a photo the bar has the sidebar colour.
+
 ## Alternatives
 - System effect only: no own photo, a different look per platform, and a transparent window plus a private Apple API on macOS. Can still come later as an extra choice.
 - Both at once: more work and two looks to test before the MVP is done.

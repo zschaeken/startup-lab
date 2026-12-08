@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-use crate::colors;
+use crate::{colors, favicon};
 
 /// Groep voor een link waarbij de gebruiker niets invult.
 pub const DEFAULT_GROUP: &str = "Overig";
@@ -20,15 +20,25 @@ pub struct Link {
     pub favorite: bool,
     /// Kleur van het tegeltje, vast per naam.
     pub color: String,
-    /// Letter op het tegeltje, tot er echte logo's zijn.
+    /// Letter op het tegeltje als er (nog) geen logo is.
     pub letter: String,
+    /// Logo van de website als data-URL, of None zolang het niet opgehaald is.
+    pub icon: Option<String>,
 }
 
 impl Link {
     pub fn new(id: i64, name: String, url: String, group: String, favorite: bool) -> Self {
         let color = colors::default_color(&name).to_string();
         let letter = letter(&name);
-        Link { id, name, url, group, favorite, color, letter }
+        Link { id, name, url, group, favorite, color, letter, icon: None }
+    }
+
+    /// Zet het opgeslagen logo erbij. Zonder bytes of type blijft het tegeltje een letter.
+    pub fn with_icon(mut self, bytes: Option<Vec<u8>>, mime: Option<String>) -> Self {
+        if let (Some(bytes), Some(mime)) = (bytes, mime) {
+            self.icon = Some(favicon::data_url(&bytes, &mime));
+        }
+        self
     }
 }
 

@@ -1,4 +1,4 @@
-//! Gedeelde logica van de student hub.
+//! Gedeelde logica van Blok (werknaam was "Student Hub").
 //!
 //! Zowel `hub-sync` (achtergrond) als de app (venster) gebruiken deze crate,
 //! zodat de regels voor feeds, instellingen en opslag maar op een plek staan.
@@ -6,6 +6,7 @@
 pub mod activities;
 pub mod appearance;
 pub mod colors;
+pub mod favicon;
 pub mod feed;
 pub mod fetch;
 pub mod links;

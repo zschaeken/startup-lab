@@ -1,6 +1,7 @@
 # Idea F: student hub, foundation
 
 Status: draft (2026-12-07, updated after Zjef's answers).
+Name: the app is called **Blok** since 2026-12-08 (decision 0006). "Student Hub" below is the old working name.
 
 ## Goal in one sentence
 One desktop app that shows today and this week: classes, school deadlines, student job shifts, sports, side business tasks and my saved web pages. Data stays up to date in the background without the app running all day.

@@ -1,6 +1,6 @@
 [package]
 name = "hub-core"
-description = "Shared logic of the student hub: feeds, templates, local storage"
+description = "Shared logic of Blok: feeds, templates, local storage"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

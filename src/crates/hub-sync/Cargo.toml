@@ -1,6 +1,6 @@
 [package]
 name = "hub-sync"
-description = "Developer tool: runs the student hub sync once and explains the result in the console"
+description = "Developer tool: runs the Blok sync once and explains the result in the console"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

@@ -11,15 +11,20 @@ use std::path::Path;
 pub const SYNC_ARG: &str = "--sync";
 
 /// Naam van de taak in de Windows Taakplanner.
-pub const TASK_NAME: &str = "Student Hub bijwerken";
+pub const TASK_NAME: &str = "Blok bijwerken";
+
+/// Naam van de taak voor de app "Blok" heette (beslissing 0006). Wie de schakelaar
+/// al aan had, krijgt bij de volgende start de nieuwe taak en de oude verdwijnt.
+pub const LEGACY_TASK_NAME: &str = "Student Hub bijwerken";
 
 /// Naam van de LaunchAgent op macOS: de app-identifier met ".sync" erachter.
 pub const LAUNCH_AGENT_LABEL: &str = "be.zschaeken.studenthub.sync";
 
 /// Wat de app bewaart over de aangemelde taak. Verandert het pad of het interval,
 /// dan verandert deze tekst en meldt de app de taak opnieuw aan.
+/// De taaknaam staat erin, zodat ook een nieuwe naam een nieuwe aanmelding geeft.
 pub fn registration_key(exe: &Path, minutes: u32) -> String {
-    format!("{}|{minutes}", exe.display())
+    format!("{TASK_NAME}|{}|{minutes}", exe.display())
 }
 
 /// Minuten als ISO 8601-duur, zoals de Taakplanner die wil: 90 wordt "PT1H30M".
@@ -46,7 +51,7 @@ pub fn task_xml(exe: &Path, minutes: u32) -> String {
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Haalt je agenda's op voor Student Hub, ook als de app dicht is. Uitzetten kan in de app bij Instellingen.</Description>
+    <Description>Haalt je agenda's op voor Blok, ook als de app dicht is. Uitzetten kan in de app bij Instellingen.</Description>
   </RegistrationInfo>
   <Triggers>
     <TimeTrigger>
@@ -159,7 +164,7 @@ mod system {
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output};
 
-    use super::{TASK_NAME, task_xml, utf16_with_bom};
+    use super::{LEGACY_TASK_NAME, TASK_NAME, task_xml, utf16_with_bom};
 
     /// Zonder deze vlag flitst bij elke aanroep een zwart consolevenster op.
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -186,26 +191,38 @@ mod system {
         Err(format!("{what} mislukt: {reason}"))
     }
 
-    pub fn is_enabled() -> Result<bool, String> {
-        let output = schtasks(&["/Query".as_ref(), "/TN".as_ref(), TASK_NAME.as_ref()])?;
+    fn task_exists(name: &str) -> Result<bool, String> {
+        let output = schtasks(&["/Query".as_ref(), "/TN".as_ref(), name.as_ref()])?;
         Ok(output.status.success())
+    }
+
+    fn delete_task(name: &str) -> Result<(), String> {
+        if !task_exists(name)? {
+            return Ok(());
+        }
+        let output = schtasks(&["/Delete".as_ref(), "/TN".as_ref(), name.as_ref(), "/F".as_ref()])?;
+        check(output, "taak weghalen")
+    }
+
+    /// De oude taak telt mee: anders staat de schakelaar uit terwijl er nog een taak draait.
+    pub fn is_enabled() -> Result<bool, String> {
+        Ok(task_exists(TASK_NAME)? || task_exists(LEGACY_TASK_NAME)?)
     }
 
     pub fn enable(exe: &Path, minutes: u32) -> Result<(), String> {
         // schtasks leest de XML alleen uit een bestand.
-        let file = std::env::temp_dir().join("studenthub-taak.xml");
+        let file = std::env::temp_dir().join("blok-taak.xml");
         fs::write(&file, utf16_with_bom(&task_xml(exe, minutes))).map_err(|err| format!("taakbestand schrijven mislukt: {err}"))?;
         let output = schtasks(&["/Create".as_ref(), "/TN".as_ref(), TASK_NAME.as_ref(), "/XML".as_ref(), file.as_os_str(), "/F".as_ref()]);
         let _ = fs::remove_file(&file);
-        check(output?, "taak aanmaken")
+        check(output?, "taak aanmaken")?;
+        // Pas weghalen als de nieuwe taak er staat: zo is er nooit een moment zonder sync.
+        delete_task(LEGACY_TASK_NAME)
     }
 
     pub fn disable() -> Result<(), String> {
-        if !is_enabled()? {
-            return Ok(());
-        }
-        let output = schtasks(&["/Delete".as_ref(), "/TN".as_ref(), TASK_NAME.as_ref(), "/F".as_ref()])?;
-        check(output, "taak weghalen")
+        delete_task(TASK_NAME)?;
+        delete_task(LEGACY_TASK_NAME)
     }
 }
 
@@ -286,8 +303,8 @@ mod tests {
 
     #[test]
     fn task_runs_the_app_with_sync_every_hour() {
-        let xml = task_xml(Path::new(r"C:\Program Files\Student Hub\hub-app.exe"), 60);
-        assert!(xml.contains(r"<Command>C:\Program Files\Student Hub\hub-app.exe</Command>"));
+        let xml = task_xml(Path::new(r"C:\Program Files\Blok\hub-app.exe"), 60);
+        assert!(xml.contains(r"<Command>C:\Program Files\Blok\hub-app.exe</Command>"));
         assert!(xml.contains("<Arguments>--sync</Arguments>"));
         assert!(xml.contains("<Interval>PT1H</Interval>"));
         assert!(xml.contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"));
@@ -304,7 +321,7 @@ mod tests {
 
     #[test]
     fn plist_runs_every_hour_and_at_login() {
-        let plist = launch_agent_plist(Path::new("/Applications/Student Hub.app/Contents/MacOS/hub-app"), 60);
+        let plist = launch_agent_plist(Path::new("/Applications/Blok.app/Contents/MacOS/hub-app"), 60);
         assert!(plist.contains("<string>be.zschaeken.studenthub.sync</string>"));
         assert!(plist.contains("<string>--sync</string>"));
         assert!(plist.contains("<integer>3600</integer>"));
@@ -326,6 +343,7 @@ mod tests {
         assert_eq!(key, registration_key(Path::new("a/hub-app"), 60));
         assert_ne!(key, registration_key(Path::new("b/hub-app"), 60));
         assert_ne!(key, registration_key(Path::new("a/hub-app"), 30));
+        assert!(key.starts_with(TASK_NAME));
     }
 
     #[test]

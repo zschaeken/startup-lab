@@ -14,19 +14,7 @@ const MAX_FEED_BYTES: u64 = 20 * 1024 * 1024;
 ///
 /// Foutmeldingen bevatten nooit de link zelf, want die bevat een geheime token.
 pub fn fetch_feed(url: &str) -> Result<String, String> {
-    let agent = ureq::Agent::config_builder()
-        .tls_config(
-            TlsConfig::builder()
-                // TLS en certificaten van Windows zelf: niets extra te compileren
-                // en dezelfde vertrouwde certificaten als de browser.
-                .provider(TlsProvider::NativeTls)
-                .root_certs(RootCerts::PlatformVerifier)
-                .build(),
-        )
-        .timeout_global(Some(TIMEOUT))
-        .user_agent("StudentHub/0.1")
-        .build()
-        .new_agent();
+    let agent = new_agent(TIMEOUT);
 
     let mut response = agent.get(&https_url(url)).call().map_err(describe_error)?;
     let body = response
@@ -41,6 +29,22 @@ pub fn fetch_feed(url: &str) -> Result<String, String> {
         return Err("het antwoord is geen kalender. Is de link nog geldig?".to_string());
     }
     Ok(body)
+}
+
+/// HTTP-client met de TLS en certificaten van het systeem zelf: niets extra te
+/// compileren en dezelfde vertrouwde certificaten als de browser.
+pub(crate) fn new_agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .tls_config(
+            TlsConfig::builder()
+                .provider(TlsProvider::NativeTls)
+                .root_certs(RootCerts::PlatformVerifier)
+                .build(),
+        )
+        .timeout_global(Some(timeout))
+        .user_agent(concat!("Blok/", env!("CARGO_PKG_VERSION")))
+        .build()
+        .new_agent()
 }
 
 /// webcal:// is gewoon https:// met een andere naam, zodat agenda-apps hem herkennen.

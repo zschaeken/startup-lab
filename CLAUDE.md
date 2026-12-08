@@ -5,7 +5,7 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 ## Project
 - Name: startup-lab (working name, can change)
 - Owner: Zjef Schaeken
-- Phase: 1, MVP. Idea chosen: F, student hub desktop app (working name "Student Hub").
+- Phase: 1, MVP. Idea chosen: F, student hub desktop app. Product name **Blok** since 2026-12-08 (decision 0006), working name was "Student Hub".
 - Repo: https://github.com/zschaeken/startup-lab (public, so never commit secrets)
 
 ## Current state
@@ -41,6 +41,8 @@ Guide for any AI assistant working in this repo. Read this file fully before you
 - MVP step 9 built and checked on Windows (2026-12-08): the app itself syncs with `hub-app --sync` (decision 0005). Switch "Op de achtergrond bijwerken" in Instellingen registers (interval = `sync_interval_minutes` from settings.toml) Task Scheduler task "Student Hub bijwerken" (Windows) or LaunchAgent `be.zschaeken.studenthub.sync` (macOS), code in `hub-core/src/schedule.rs`. `hub-sync` is a developer tool now. Turning the switch on from a dev build creates a real task that points to `target\debug\hub-app.exe`: ask Zjef first and turn it off after testing.
 - MVP step 10 build ready (2026-12-08): GitHub Actions workflow `mac-build.yml` runs hub-core tests and clippy on macOS and builds a universal .dmg (ad-hoc signed, not notarized) as a run artifact. Nothing is published. Tester guide in Dutch: `docs/product/mac-tester-guide.md`. Only step 8 (Zjef's Figma design for the template screens) is left before the Mac tester gets the app.
 
+- Blok rename, title bar and link logos (2026-12-08): own acrylic title bar on Windows (`TitleBar.svelte`, `tauri.windows.conf.json` with `decorations: false`), new logo (`Logo.svelte`, `src-tauri/icons/logo.svg`, icons made with `npm run tauri icon`, android and ios folders removed). Links get the website logo automatically (`hub-core/src/favicon.rs`, command `fetch_link_icons`, schema version 7 with `icon`, `icon_type`, `icon_checked` on `links`). Task Scheduler task is now "Blok bijwerken". Checked in the running app.
+
 ## Founder fit (Zjef's answers, 2026-12-07)
 - Interests: AI and automation, content and creators, students and young people, small businesses.
 - Customer: no preference (B2B or B2C).
@@ -75,6 +77,9 @@ Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `s
 - Never center a dialog with `transform`: it traps `position: fixed` children (like the date picker) inside it. Use `inset: 0; margin: auto`.
 - SvelteKit 3 removed `$lib`. Import shared code as `#lib/...` (set in `package.json` "imports") and write the `.ts` extension yourself, for example `#lib/format.ts`.
 - Cargo workspace root: `src/Cargo.toml`.
+- Show the app name through `APP_NAME` in `src/app/src/lib/brand.ts`, never typed out. Never change the identifier `be.zschaeken.studenthub`: it decides the data folder.
+- Favicons: only ever request the site root (`favicon::site_root`), never the full link. Links can hold tokens.
+- Windows-only window settings go in `tauri.windows.conf.json` (Tauri merges it, arrays are replaced whole).
 - Zjef's laptop throttles under heavy CPU load. Rust builds are heavy: ask Zjef before running `cargo build`, `cargo test` or `npm run tauri dev`.
 
 ## Decisions so far
@@ -83,3 +88,4 @@ Accepted in `docs/decisions/0002-desktop-stack.md`. Code lives in `src/` (see `s
 - 0003: Also support macOS (Windows stays main). Cross-platform paths in step 4, launchd in step 9, Mac build via GitHub Actions in step 10, no notarization. The Mac tester gets the app only when the MVP is complete.
 - 0004: Glass background = own photo plus CSS `backdrop-filter`, not the system effect (Mica or Liquid Glass). Default stays Effen.
 - 0005: The app itself is the background sync (`--sync`), switched on in Instellingen, off by default. Replaces the separate `hub-sync` program from 0002.
+- 0006: The app is called Blok, logo of week blocks. The identifier `be.zschaeken.studenthub` stays (data folder). Check BOIP and EUIPO before selling.

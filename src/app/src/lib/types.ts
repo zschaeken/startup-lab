@@ -63,6 +63,8 @@ export type Link = {
   favorite: boolean;
   color: ColorName;
   letter: string;
+  /** Logo van de website als data-URL, null zolang er geen is. */
+  icon: string | null;
 };
 
 export type ActivityKind = "work" | "training" | "match" | "free";

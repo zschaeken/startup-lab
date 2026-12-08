@@ -1,5 +1,7 @@
 <script lang="ts">
   import Icon, { type IconName } from "./Icon.svelte";
+  import Logo from "./Logo.svelte";
+  import { APP_NAME } from "./brand.ts";
   import { dayLabel } from "./format.ts";
   import type { DatedItem, Link, Place, StatusSummary, StatusView, WeekItem } from "./types.ts";
 
@@ -60,7 +62,7 @@
 </script>
 
 <nav class="sidebar" aria-label="Navigatie">
-  <div class="app-name">Student Hub</div>
+  <div class="app-name"><Logo size={22} /> {APP_NAME}</div>
 
   {#each places as item (item.id)}
     <button
@@ -109,7 +111,11 @@
     <h2>Favorieten</h2>
     {#each favorites as link (link.id)}
       <button class="item" title={link.url} onclick={() => onopen(link)}>
-        <span class="tile" data-color={link.color}>{link.letter}</span>
+        {#if link.icon}
+          <span class="tile logo"><img src={link.icon} alt="" /></span>
+        {:else}
+          <span class="tile" data-color={link.color}>{link.letter}</span>
+        {/if}
         <span class="label">{link.name}</span>
       </button>
     {/each}
@@ -148,6 +154,9 @@
   }
 
   .app-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
     padding: 0 10px 14px;
     font-size: 17px;
     font-weight: 600;
@@ -332,6 +341,17 @@
     color: #fff;
     font-size: 11px;
     font-weight: 600;
+  }
+
+  /* In de zijbalk staat het logo los, zoals bladwijzers in een browser. */
+  .tile.logo {
+    background: none;
+  }
+
+  .tile.logo img {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
   }
 
   /* Statusregel onderaan: grijs als alles goed is, in kleur als er iets mis is. */

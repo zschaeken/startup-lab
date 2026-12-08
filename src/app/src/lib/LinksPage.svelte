@@ -146,7 +146,11 @@
           {#each entry.links as link (link.id)}
             <div class="card">
               <button class="open" title={link.url} onclick={() => onopen(link)}>
-                <span class="tile" data-color={link.color}>{link.letter}</span>
+                {#if link.icon}
+                  <span class="tile logo"><img src={link.icon} alt="" /></span>
+                {:else}
+                  <span class="tile" data-color={link.color}>{link.letter}</span>
+                {/if}
                 <span class="name">{link.name}</span>
                 <span class="domain">{hostname(link.url)}</span>
               </button>
@@ -378,6 +382,19 @@
     color: #fff;
     font-size: 20px;
     font-weight: 600;
+  }
+
+  /* Met een logo: wit vlak met een fijne rand, zoals een app-icoon. Het logo zelf
+     blijft klein genoeg dat ook een favicon van 32 px niet wazig wordt. */
+  .tile.logo {
+    background: #fff;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.08);
+  }
+
+  .tile.logo img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
   }
 
   .name {

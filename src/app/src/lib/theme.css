@@ -30,6 +30,8 @@
   --content-radius: 0;
   --photo-scrim: 0.2;
   --sidebar-border: 1px solid var(--separator);
+  /* Eigen titelbalk op Windows: zelfde kleur als de zijbalk, zoals in Windows 11-apps. */
+  --bg-titlebar: var(--bg-sidebar);
   --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
 }
 
@@ -70,6 +72,7 @@
   --bg-material: var(--acrylic-noise), rgb(249 249 251 / 0.68);
   --material-blur: blur(40px) saturate(1.25);
   --bg-sidebar: transparent;
+  --bg-titlebar: transparent;
   --bg-sidebar-selected: rgb(0 0 0 / 0.07);
   --sidebar-border: none;
   /* De inhoud ligt al op de blur van het venster: een tweede blur is niet nodig en kost rekenkracht. */

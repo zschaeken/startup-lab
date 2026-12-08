@@ -12,12 +12,13 @@ use rusqlite::{Connection, OptionalExtension, params};
 use crate::activities::{self, ActivityKind, PlannedActivity, Template, TemplateInput};
 use crate::appearance::{Appearance, BackgroundMode, PhotoStyle};
 use crate::colors;
+use crate::favicon::Icon;
 use crate::links::{self, Link};
 use crate::model::{Event, EventTime};
 use crate::settings::FeedKind;
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-const SCHEMA_VERSION: i32 = 6;
+const SCHEMA_VERSION: i32 = 7;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -117,6 +118,17 @@ CREATE TABLE preferences (
     value TEXT NOT NULL
 );
 ";
+
+/// Versie 7: logo (favicon) per link. icon_checked onthoudt wanneer we het geprobeerd
+/// hebben, zodat een site zonder logo niet bij elke start opnieuw gevraagd wordt.
+const SCHEMA_V7: &str = "
+ALTER TABLE links ADD COLUMN icon BLOB;
+ALTER TABLE links ADD COLUMN icon_type TEXT;
+ALTER TABLE links ADD COLUMN icon_checked TEXT;
+";
+
+/// Na zoveel dagen proberen we een ontbrekend logo opnieuw (de site kan er intussen een hebben).
+const ICON_RETRY_DAYS: i64 = 7;
 
 /// Sleutel van een gesynct event voor de voorrang. De UID uit de feed blijft gelijk
 /// tussen syncs, dus de keuze blijft bewaard.
@@ -219,6 +231,9 @@ impl Store {
         }
         if version < 6 {
             self.conn.execute_batch(SCHEMA_V6).map_err(db_error)?;
+        }
+        if version < 7 {
+            self.conn.execute_batch(SCHEMA_V7).map_err(db_error)?;
         }
         self.conn.pragma_update(None, "user_version", SCHEMA_VERSION).map_err(db_error)?;
         Ok(())
@@ -426,10 +441,13 @@ impl Store {
     pub fn links(&self) -> Result<Vec<Link>, String> {
         let mut statement = self
             .conn
-            .prepare("SELECT id, name, url, grp, favorite FROM links ORDER BY id")
+            .prepare("SELECT id, name, url, grp, favorite, icon, icon_type FROM links ORDER BY id")
             .map_err(db_error)?;
         let links = statement
-            .query_map([], |row| Ok(Link::new(row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)))
+            .query_map([], |row| {
+                let link = Link::new(row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?);
+                Ok(link.with_icon(row.get(5)?, row.get(6)?))
+            })
             .map_err(db_error)?
             .collect::<Result<Vec<Link>, _>>()
             .map_err(db_error)?;
@@ -466,6 +484,43 @@ impl Store {
         if changed == 0 {
             return Err("die link bestaat niet meer".to_string());
         }
+        Ok(())
+    }
+
+    /// Links waarvan we het logo nog moeten ophalen: nieuw, of zonder logo en
+    /// langer dan een week niet meer geprobeerd. Geeft (id, link) terug.
+    pub fn links_needing_icon(&self) -> Result<Vec<(i64, String)>, String> {
+        let retry_before = (Utc::now() - chrono::Duration::days(ICON_RETRY_DAYS))
+            .format("%Y-%m-%dT%H:%M:%SZ")
+            .to_string();
+        let mut statement = self
+            .conn
+            .prepare(
+                "SELECT id, url FROM links
+                 WHERE icon_checked IS NULL OR (icon IS NULL AND icon_checked < ?1)
+                 ORDER BY id",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map(params![retry_before], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(db_error)?
+            .collect::<Result<Vec<(i64, String)>, _>>()
+            .map_err(db_error)?;
+        Ok(rows)
+    }
+
+    /// Bewaart het logo van een link, of onthoudt dat er geen gevonden werd (None).
+    pub fn set_link_icon(&self, id: i64, icon: Option<&Icon>) -> Result<(), String> {
+        let (bytes, mime) = match icon {
+            Some(icon) => (Some(icon.bytes.as_slice()), Some(icon.mime)),
+            None => (None, None),
+        };
+        self.conn
+            .execute(
+                "UPDATE links SET icon = ?2, icon_type = ?3, icon_checked = ?4 WHERE id = ?1",
+                params![id, bytes, mime, now_text()],
+            )
+            .map_err(db_error)?;
         Ok(())
     }
 
@@ -1046,6 +1101,24 @@ mod tests {
         store.delete_link(link.id).unwrap();
         assert!(store.links().unwrap().is_empty());
         assert!(store.delete_link(link.id).is_err());
+    }
+
+    #[test]
+    fn link_icons_are_fetched_once_and_shown_as_data_url() {
+        let store = Store::open_in_memory().unwrap();
+        let link = store.add_link("Site", "voorbeeld.be", "", false).unwrap();
+        assert!(link.icon.is_none());
+        assert_eq!(store.links_needing_icon().unwrap(), vec![(link.id, "https://voorbeeld.be".to_string())]);
+
+        let icon = Icon { bytes: vec![0x89, b'P', b'N', b'G'], mime: "image/png" };
+        store.set_link_icon(link.id, Some(&icon)).unwrap();
+        assert!(store.links_needing_icon().unwrap().is_empty());
+        assert_eq!(store.links().unwrap()[0].icon.as_deref(), Some("data:image/png;base64,iVBORw=="));
+
+        // Geen logo gevonden: niet meteen opnieuw proberen, en het tegeltje blijft een letter.
+        store.set_link_icon(link.id, None).unwrap();
+        assert!(store.links_needing_icon().unwrap().is_empty());
+        assert!(store.links().unwrap()[0].icon.is_none());
     }
 
     fn work_template() -> TemplateInput {

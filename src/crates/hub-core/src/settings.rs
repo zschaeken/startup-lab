@@ -24,7 +24,7 @@ const DEFAULT_INTERVAL_MINUTES: u32 = 60;
 
 /// Inhoud van een nieuw instellingenbestand. Lege links worden overgeslagen,
 /// zodat dit bestand meteen geldig is.
-const TEMPLATE: &str = r#"# Student Hub instellingen
+const TEMPLATE: &str = r#"# Blok instellingen
 # Dit bestand blijft alleen op deze pc. Deel het nooit: de links bevatten een geheime code.
 
 # Hoe vaak de achtergrond-sync draait, in minuten (15 tot 1440).

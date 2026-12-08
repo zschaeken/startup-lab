@@ -11,6 +11,7 @@
   import SettingsPage from "#lib/SettingsPage.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
   import TemplatesPage from "#lib/TemplatesPage.svelte";
+  import TitleBar from "#lib/TitleBar.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
   import { dateText, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
   import type {
@@ -56,6 +57,10 @@
   let appearance = $state<Appearance>({ background: "plain", photo_style: "soft" });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
+
+  // Op Windows tekent de app zijn eigen titelbalk (tauri.windows.conf.json zet de gewone uit).
+  // Op de Mac blijft de balk van macOS zelf, met de drie gekleurde knopjes.
+  const ownTitleBar = navigator.userAgent.includes("Windows");
 
   // Glas alleen als er echt een foto is, anders zou de app doorzichtig zijn zonder iets erachter.
   const glass = $derived(appearance.background === "photo" && photoUrl !== null);
@@ -132,6 +137,14 @@
 
   async function loadLinks() {
     links = (await call<Link[]>("load_links")) ?? links;
+    // Eerst de lijst tonen, de logo's volgen als ze binnen zijn. Zonder internet
+    // blijft het tegeltje gewoon een letter.
+    if (links.some((link) => link.icon === null)) fetchLinkIcons();
+  }
+
+  async function fetchLinkIcons() {
+    const found = await call<number>("fetch_link_icons");
+    if (found) links = (await call<Link[]>("load_links")) ?? links;
   }
 
   async function loadTemplates() {
@@ -331,86 +344,89 @@
 {/if}
 
 <div class="app">
-  <Sidebar
-    {place}
-    feeds={overview?.feeds ?? []}
-    summary={overview?.summary ?? null}
-    {syncing}
-    {favorites}
-    {deadlines}
-    {deadlineLabel}
-    today={todayText}
-    onplace={(next) => {
-      selection = null;
-      place = next;
-    }}
-    onopen={openLink}
-    onsync={syncNow}
-    ondeadlineweek={moveDeadlines}
-    onselect={select}
-  />
+  {#if ownTitleBar}<TitleBar />{/if}
+  <div class="body">
+    <Sidebar
+      {place}
+      feeds={overview?.feeds ?? []}
+      summary={overview?.summary ?? null}
+      {syncing}
+      {favorites}
+      {deadlines}
+      {deadlineLabel}
+      today={todayText}
+      onplace={(next) => {
+        selection = null;
+        place = next;
+      }}
+      onopen={openLink}
+      onsync={syncNow}
+      ondeadlineweek={moveDeadlines}
+      onselect={select}
+    />
 
-  <main>
-    {#if error}
-      <p class="problem">{error}</p>
-    {/if}
-    {#if overview?.problem}
-      <p class="problem">{overview.problem}<br /><code>{overview.settings_path}</code></p>
-    {/if}
-
-    {#if place === "agenda"}
-      <header class="toolbar">
-        <div>
-          <h1>{title}</h1>
-          {#if view === "week" && week}<p class="subtitle">Week {week.week_number}</p>{/if}
-        </div>
-        <div class="actions">
-          <button class="round" title="Activiteit toevoegen (N)" aria-label="Activiteit toevoegen" onclick={() => openNew()}>
-            <Icon name="plus" />
-          </button>
-          <div class="segmented" role="group" aria-label="Weergave">
-            <button class:selected={view === "week"} aria-pressed={view === "week"} onclick={() => setView("week")}>
-              Week
-            </button>
-            <button class:selected={view === "month"} aria-pressed={view === "month"} onclick={() => setView("month")}>
-              Maand
-            </button>
-          </div>
-          <div class="nav">
-            <button aria-label={view === "week" ? "Vorige week" : "Vorige maand"} onclick={() => move(-1)}>
-              <Icon name="chevronLeft" />
-            </button>
-            <button class="today" onclick={goToToday}>Vandaag</button>
-            <button aria-label={view === "week" ? "Volgende week" : "Volgende maand"} onclick={() => move(1)}>
-              <Icon name="chevronRight" />
-            </button>
-          </div>
-          <button class="sync" class:spinning={syncing} title={syncTitle} aria-label={syncTitle} onclick={syncNow}>
-            <Icon name="refresh" />
-          </button>
-        </div>
-      </header>
-
-      {#if view === "week" && week}
-        <WeekGrid {week} {now} onselect={select} onadd={addAt} />
-      {:else if view === "month" && month}
-        <MonthGrid {month} onday={openDay} />
+    <main>
+      {#if error}
+        <p class="problem">{error}</p>
       {/if}
-    {:else if place === "templates"}
-      <TemplatesPage
-        {templates}
-        onchange={async () => {
-          await loadTemplates();
-          await reloadAgenda();
-        }}
-        onplan={(template) => openNew(template.id)}
-      />
-    {:else if place === "settings"}
-      <SettingsPage {appearance} {photoUrl} onchange={loadAppearance} />
-    {:else}
-      <LinksPage {links} onchange={loadLinks} onopen={openLink} />
-    {/if}
-  </main>
+      {#if overview?.problem}
+        <p class="problem">{overview.problem}<br /><code>{overview.settings_path}</code></p>
+      {/if}
+
+      {#if place === "agenda"}
+        <header class="toolbar">
+          <div>
+            <h1>{title}</h1>
+            {#if view === "week" && week}<p class="subtitle">Week {week.week_number}</p>{/if}
+          </div>
+          <div class="actions">
+            <button class="round" title="Activiteit toevoegen (N)" aria-label="Activiteit toevoegen" onclick={() => openNew()}>
+              <Icon name="plus" />
+            </button>
+            <div class="segmented" role="group" aria-label="Weergave">
+              <button class:selected={view === "week"} aria-pressed={view === "week"} onclick={() => setView("week")}>
+                Week
+              </button>
+              <button class:selected={view === "month"} aria-pressed={view === "month"} onclick={() => setView("month")}>
+                Maand
+              </button>
+            </div>
+            <div class="nav">
+              <button aria-label={view === "week" ? "Vorige week" : "Vorige maand"} onclick={() => move(-1)}>
+                <Icon name="chevronLeft" />
+              </button>
+              <button class="today" onclick={goToToday}>Vandaag</button>
+              <button aria-label={view === "week" ? "Volgende week" : "Volgende maand"} onclick={() => move(1)}>
+                <Icon name="chevronRight" />
+              </button>
+            </div>
+            <button class="sync" class:spinning={syncing} title={syncTitle} aria-label={syncTitle} onclick={syncNow}>
+              <Icon name="refresh" />
+            </button>
+          </div>
+        </header>
+
+        {#if view === "week" && week}
+          <WeekGrid {week} {now} onselect={select} onadd={addAt} />
+        {:else if view === "month" && month}
+          <MonthGrid {month} onday={openDay} />
+        {/if}
+      {:else if place === "templates"}
+        <TemplatesPage
+          {templates}
+          onchange={async () => {
+            await loadTemplates();
+            await reloadAgenda();
+          }}
+          onplan={(template) => openNew(template.id)}
+        />
+      {:else if place === "settings"}
+        <SettingsPage {appearance} {photoUrl} onchange={loadAppearance} />
+      {:else}
+        <LinksPage {links} onchange={loadLinks} onopen={openLink} />
+      {/if}
+    </main>
+  </div>
 </div>
 
 {#if selection}
@@ -446,9 +462,17 @@
   .app {
     position: relative;
     display: flex;
+    flex-direction: column;
     height: 100vh;
     background: var(--bg-material);
     backdrop-filter: var(--material-blur);
+  }
+
+  /* Zijbalk en inhoud naast elkaar, onder de titelbalk. */
+  .body {
+    display: flex;
+    flex: 1;
+    min-height: 0;
   }
 
   /* Eigen foto achter alles. De witte laag erover dempt donkere of felle foto's,

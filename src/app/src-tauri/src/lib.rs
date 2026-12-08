@@ -5,10 +5,13 @@
 use chrono::{Datelike, Days, Local, Months, NaiveDate, Utc};
 use serde::Serialize;
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hub_core::activities::{self, ActivityEdit, ActivityInput, Template, TemplateInput};
 use hub_core::appearance::{self, Appearance, BackgroundMode};
+use hub_core::favicon::{self, Icon};
 use hub_core::links::Link;
 use hub_core::paths;
 use hub_core::schedule;
@@ -85,6 +88,53 @@ fn delete_link(id: i64) -> Result<(), String> {
 #[tauri::command]
 fn set_link_favorite(id: i64, favorite: bool) -> Result<(), String> {
     open_store()?.set_link_favorite(id, favorite)
+}
+
+/// Haalt de ontbrekende logo's van links op. Geeft het aantal nieuwe logo's terug,
+/// zodat het venster alleen herlaadt als er iets veranderd is.
+/// Op een aparte thread: een trage website mag het venster niet laten hangen.
+#[tauri::command]
+async fn fetch_link_icons() -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(fetch_missing_icons)
+        .await
+        .map_err(|err| format!("logo's ophalen onverwacht gestopt: {err}"))?
+}
+
+/// Voorkomt dat twee oproepen (na "toevoegen" en bij het laden) dezelfde sites tegelijk vragen.
+static FETCHING_ICONS: AtomicBool = AtomicBool::new(false);
+
+fn fetch_missing_icons() -> Result<usize, String> {
+    if FETCHING_ICONS.swap(true, Ordering::SeqCst) {
+        return Ok(0);
+    }
+    let result = fetch_icons_until_done();
+    FETCHING_ICONS.store(false, Ordering::SeqCst);
+    result
+}
+
+fn fetch_icons_until_done() -> Result<usize, String> {
+    let store = open_store()?;
+    // Per website maar een keer vragen, ook als er drie links naar dezelfde site zijn.
+    let mut by_site: HashMap<String, Option<Icon>> = HashMap::new();
+    let mut found = 0;
+    // Opnieuw kijken na elke ronde: er kan intussen een link bijgekomen zijn.
+    // Elke link krijgt icon_checked, ook zonder logo, dus de lus stopt altijd.
+    loop {
+        let pending = store.links_needing_icon()?;
+        if pending.is_empty() {
+            return Ok(found);
+        }
+        for (id, url) in pending {
+            let site = favicon::site_root(&url).unwrap_or_default();
+            let icon = by_site
+                .entry(site)
+                .or_insert_with(|| favicon::fetch_icon(&url).ok());
+            if icon.is_some() {
+                found += 1;
+            }
+            store.set_link_icon(id, icon.as_ref())?;
+        }
+    }
 }
 
 #[tauri::command]
@@ -334,6 +384,7 @@ pub fn run() {
             add_link,
             delete_link,
             set_link_favorite,
+            fetch_link_icons,
             load_templates,
             save_template,
             delete_template,
