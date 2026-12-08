@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Figma, cleaner activity and sjabloon dialogs
+- What: section "3. Activiteiten en sjablonen" is redesigned with one structure for all 6 dialogs. The header is a title and ×. Under it comes one row of sjabloon chips (3 shown plus "Meer ▾", which also holds "Sjablonen beheren"). The form has grey labels on the left and white fields with a thin border on the right. "Wanneer" is one line with the date, from and to, with "Hele dag" and "Elke week" under it, and "tot en met" only when repeating. Notitie is a link "+ Notitie toevoegen" until you need it. The footer holds "Bewaar als sjabloon" on the left (or "Verwijderen" when editing) and Annuleren and Toevoegen/Bewaren on the right. Every dialog has the same field order: what, when, where, extra, note. "Verzamelen" is one time, not a range.
+- Why: Zjef asked if the dialogs were clean and clear enough. They were not: the chips took three rows, the grey boxes and labels above every field made them long, the order differed per type, and the big empty note box was always there.
+- Files: REPORT.md (Figma only otherwise)
+- Next: build the current design in Svelte.
+
 ## 2026-12-08: Figma, calm popovers
 - What: the popovers in section "2. Agenda" of "★ Blok, huidig ontwerp" are redesigned with one shared structure. The header has a colour bar, title, grey subtitle and ×. Below it comes the "when" line, then a short list of details with grey labels (Lokaal, Docent, Locatie), the colour as a detail row with small dots, and one action row at the bottom with quiet grey buttons and a trash icon on the right. Overlap is a soft orange notice with "Voorrang geven". Deleting a repeating activity is a short question in the popover itself. There are 4 frames: les, activiteit, overlapt, verwijderen. The old copies were removed from the current page, and the originals stay in the archive.
 - Why: Zjef found the old popovers too messy: big red buttons, caps headings, buttons spread over several rows.
