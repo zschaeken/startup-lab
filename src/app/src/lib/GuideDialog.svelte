@@ -309,8 +309,11 @@
     font-weight: 700;
   }
 
+  /* Niet krimpen in een laag venster: anders wordt de afbeelding afgesneden en schuiven de
+     kaders (in procent van dit vak) naar de verkeerde knop. Het venster scrolt dan zelf. */
   .shot {
     position: relative;
+    flex-shrink: 0;
     overflow: hidden;
     border: 1px solid var(--separator);
     border-radius: 10px;

@@ -19,6 +19,7 @@
   import WelcomeScreen from "#lib/WelcomeScreen.svelte";
   import { dateText, monthYear, monthsBetween, parseDate, rangeTitle, timeText, weeksBetween } from "#lib/format.ts";
   import { defaultLayout, groupNames, layoutJson, parseLayout } from "#lib/start.ts";
+  import { everyMinute } from "#lib/ticker.ts";
   import type {
     ActivityDraft,
     ActivityEditTarget,
@@ -39,9 +40,6 @@
     WeekItem,
     WeekView,
   } from "#lib/types.ts";
-
-  // Hoe vaak de statusteksten en de rode "nu"-lijn vernieuwd worden zolang het venster open is.
-  const REFRESH_MS = 60_000;
 
   // Start is de eerste plek. Instellingen onthoudt waar je vandaan kwam, voor "Terug".
   let place = $state<Place>("start");
@@ -72,6 +70,11 @@
   let syncing = $state(false);
   let error = $state<string | null>(null);
   let now = $state(new Date());
+  // Pas tekenen als we weten of er een foto is en of het welkomstscherm moet komen.
+  // Anders flitst eerst het gewone scherm zonder foto voorbij.
+  let booted = $state(false);
+  // De indeling van Start is geladen. Daarvoor is "Start is leeg" nog niet waar.
+  let startReady = $state(false);
   let appearance = $state<Appearance>({ background: "plain", photo_style: "soft" });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
@@ -104,6 +107,11 @@
   });
 
   const favorites = $derived(links.filter((link) => link.favorite));
+
+  // Er staat een venster of popover open. Dan zijn sneltoetsen en Escape voor dat venster.
+  const modalOpen = $derived(
+    Boolean(selection || draft || editing || guide || editingFeed || linkEdit || templateEdit),
+  );
 
   const deadlines = $derived<DatedItem[]>(
     deadlineWeek?.days.flatMap((day) =>
@@ -419,15 +427,19 @@
     if (selection && updated) selection = { ...selection, item: { ...selection.item, color: updated.color } };
   }
 
+  // Openen in de browser kan mislukken (kapotte link, geen browser): toon dat in plaats van niets.
+  function openExternal(url: string) {
+    openUrl(url).catch((err) => (error = String(err)));
+  }
+
   function openLink(link: Link) {
-    openUrl(link.url).catch((err) => (error = String(err)));
+    openExternal(link.url);
   }
 
   // Sneltoetsen zoals in Apple Agenda. Niet tijdens het typen in een invoerveld.
   function onkeydown(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
-    if (place !== "agenda" || selection || draft || editing || target.closest("input, textarea")) return;
-    if (guide || editingFeed || onboarding || linkEdit || templateEdit) return;
+    if (place !== "agenda" || modalOpen || onboarding || target.closest("input, textarea")) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "ArrowLeft") move(-1);
     else if (event.key === "ArrowRight") move(1);
@@ -450,16 +462,19 @@
   }
 
   onMount(() => {
+    const appearanceLoaded = loadAppearance();
+    Promise.all([appearanceLoaded, loadOnboarding()]).then(() => (booted = true));
     // De standaardindeling van Start heeft de links en de foto nodig.
-    Promise.all([loadAppearance(), loadLinks()]).then(loadStartLayout);
+    Promise.all([appearanceLoaded, loadLinks()])
+      .then(loadStartLayout)
+      .then(() => (startReady = true));
     loadCalendar();
     loadDeadlines();
     loadStartWeeks();
     loadTemplates();
-    loadOnboarding();
     refresh();
-    const timer = setInterval(refresh, REFRESH_MS);
-    return () => clearInterval(timer);
+    // Op de minuut zelf, zodat de klok en de rode "nu"-lijn niet tot een minuut achterlopen.
+    return everyMinute(refresh);
   });
 </script>
 
@@ -472,7 +487,9 @@
 <div class="app">
   {#if ownTitleBar}<TitleBar />{/if}
   <div class="body">
-    {#if onboarding}
+    {#if !booted}
+      <!-- Leeg tot we weten wat er moet komen. Dat duurt maar even. -->
+    {:else if onboarding}
       <WelcomeScreen onstart={startOnboarding} onlater={finishOnboarding} />
     {:else if place === "settings"}
       <SettingsPage
@@ -531,6 +548,8 @@
             weeks={startWeeks}
             {now}
             {photoUrl}
+            ready={startReady}
+            {modalOpen}
             onsave={saveStartLayout}
             onopen={openLink}
             onlink={(link, group = "") => (linkEdit = { link, group })}
@@ -616,6 +635,7 @@
     ondelete={deleteActivity}
     onpriority={setPriority}
     oncancel={setCancelled}
+    onopenurl={openExternal}
   />
 {/if}
 

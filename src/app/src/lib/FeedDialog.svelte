@@ -102,7 +102,7 @@
       spellcheck="false"
       autocomplete="off"
     />
-    <p class="hint">De link wordt verborgen getoond, zodat hij niet op een screenshot belandt.</p>
+    <p class="hint">De link is verborgen, zodat hij niet op een screenshot belandt.</p>
     <button type="button" class="link" onclick={() => onguide(feed)}>Hoe vind ik deze link?</button>
   </div>
 

@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-08: app check group A, small fixes
+- What: ten small points of `docs/product/app-check.md`. The guide picture keeps its size in a low window, so the markings point at the right button again (K6). On Start the menu "Kaart toevoegen" and the search results close with a click next to them, and Escape closes the menu first and the edit mode after (K10). The minus buttons of the first column are no longer cut off (K11). "Start is leeg" only shows once the layout is loaded (K12). The date field says "Kies datum" on one line and the calendar height follows the number of weeks, so it opens above the field only when it does not fit below (K13). "08:30 · B204" has its space back (K14). A link from the popover that fails to open shows the error (K15). The clock and the red line tick on the minute itself through `lib/ticker.ts` (K16). The hint in "Agenda aanpassen" is a plain sentence (V8). The window stays empty until the app knows the background and whether the welcome screen is needed, so nothing flashes at start (V11).
+- Why: Zjef chose to fix all groups. These are the certain ones without a design choice.
+- Check: svelte-check 0 errors. Tried in the browser with demo data at 900 x 560: menu and search (Escape, click outside), minus buttons, welcome scenario, week blocks, date field, guide picture 376 px high. Not seen in the real app yet: the start without a flash with a real photo.
+- Files: src/app/src/lib/{StartPage, EventPopover, DateField, GuideDialog, FeedDialog, WeekGrid}.svelte, src/app/src/lib/ticker.ts, src/app/src/routes/+page.svelte, REPORT.md
+- Next: group B (error messages).
+
 ## 2026-12-08: demo data for the dev server
 - What: `npm run dev` in a normal browser (no Tauri) now loads made-up demo data from `src/app/src/lib/dev/mock.ts`, with scenarios through `?demo=` (full, late, many, empty, welcome, failed, syncfail, savefail). `+layout.ts` loads it only in dev and only when Tauri is missing. `.claude/launch.json` starts the Vite server as preview "blok-frontend". Zjef chose to fix all groups of the app check, with at most 5 favourites in the sidebar.
 - Why: point B9 of the app check. Screens, sizes and empty states can be checked without a heavy Rust build, also for the next jobs.

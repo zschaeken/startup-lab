@@ -24,6 +24,8 @@
     weeks,
     now,
     photoUrl,
+    ready,
+    modalOpen,
     onsave,
     onopen,
     onlink,
@@ -37,6 +39,10 @@
     weeks: WeekView[];
     now: Date;
     photoUrl: string | null;
+    /** De indeling is geladen. Daarvoor tonen we geen "Start is leeg". */
+    ready: boolean;
+    /** Er staat een venster of popover open: Escape is dan voor dat venster. */
+    modalOpen: boolean;
     onsave: (cards: StartCardId[]) => void;
     onopen: (link: Link) => void;
     /** Venster om een link toe te voegen (null) of aan te passen. */
@@ -80,6 +86,8 @@
 
   // ---- Zoeken ----
   let query = $state("");
+  // De resultaten gaan dicht bij een klik ernaast, maar wat je typte blijft staan.
+  let searchOpen = $state(false);
   const found = $derived.by(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
@@ -92,6 +100,27 @@
       query = "";
     } else if (event.key === "Escape") {
       query = "";
+    }
+  }
+
+  // Klik naast het menu of de zoekresultaten: dicht, zoals elk menu.
+  function closeOnOutside(event: PointerEvent) {
+    const target = event.target as HTMLElement;
+    if (adding && !target.closest(".add-wrap")) {
+      adding = false;
+      pickingGroup = false;
+    }
+    if (searchOpen && !target.closest(".search-wrap")) searchOpen = false;
+  }
+
+  // Escape sluit eerst het menu en pas daarna de bewerkmodus.
+  function escapeKey(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !editing || modalOpen) return;
+    if (adding) {
+      adding = false;
+      pickingGroup = false;
+    } else {
+      stopEditing();
     }
   }
 
@@ -228,7 +257,7 @@
   }
 </script>
 
-<svelte:window onpointermove={pointerMove} onpointerup={pointerUp} />
+<svelte:window onpointermove={pointerMove} onpointerup={pointerUp} onpointerdown={closeOnOutside} onkeydown={escapeKey} />
 
 {#snippet tile(link: Link, size: number)}
   {#if link.icon}
@@ -284,9 +313,17 @@
       <div class="search-wrap">
         <label class="search">
           <Icon name="search" size={14} />
-          <input type="search" placeholder="Zoek een link" bind:value={query} onkeydown={searchKey} aria-label="Zoek een link" />
+          <input
+            type="search"
+            placeholder="Zoek een link"
+            bind:value={query}
+            onkeydown={searchKey}
+            oninput={() => (searchOpen = true)}
+            onfocus={() => (searchOpen = true)}
+            aria-label="Zoek een link"
+          />
         </label>
-        {#if query.trim()}
+        {#if searchOpen && query.trim()}
           <div class="results">
             {#each found as link (link.id)}
               <button
@@ -409,7 +446,7 @@
       </div>
     {/each}
 
-    {#if visible.length === 0}
+    {#if ready && visible.length === 0}
       <p class="quiet empty-start">
         Start is leeg. Klik op het potloodje en daarna op "Kaart toevoegen".
       </p>
@@ -425,6 +462,9 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    /* Wat ruimte opzij binnen het scrollvak, anders snijdt het de min-knopjes van de eerste kolom af. */
+    margin: 0 -8px;
+    padding: 0 8px;
   }
 
   .hero {

@@ -161,7 +161,8 @@
               onclick={(event) => onselect(item, day.date, event.currentTarget)}
             >
               <span class="block-title">{item.title}</span>
-              <span class="block-meta">{item.start_time}{#if item.location} · {item.location}{/if}</span>
+              <!-- Als een tekst: binnen een {#if} gooit Svelte de spatie voor het puntje weg. -->
+              <span class="block-meta">{item.location ? `${item.start_time} · ${item.location}` : item.start_time}</span>
             </button>
           {/each}
 

@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { openUrl } from "@tauri-apps/plugin-opener";
   import Icon from "./Icon.svelte";
   import { COLORS, COLOR_NAMES, durationText, longDay, parseDate } from "./format.ts";
   import type { ColorName, Selection, WeekItem } from "./types.ts";
@@ -12,6 +11,7 @@
     ondelete,
     onpriority,
     oncancel,
+    onopenurl,
   }: {
     selection: Selection;
     onclose: () => void;
@@ -22,6 +22,8 @@
     ondelete: (item: WeekItem, following: boolean) => void;
     onpriority: (item: WeekItem, priority: boolean) => void;
     oncancel: (item: WeekItem, cancelled: boolean) => void;
+    /** Opent de link in de browser. De pagina toont de fout als dat mislukt. */
+    onopenurl: (url: string) => void;
   } = $props();
 
   const WIDTH = 320;
@@ -176,7 +178,7 @@
         <button class="btn small" onclick={() => onedit(item, selection.date)}><Icon name="pencil" size={12} /> Aanpassen</button>
       {/if}
       {#if item.url}
-        <button class="btn small" onclick={() => openUrl(item.url!)}>
+        <button class="btn small" onclick={() => onopenurl(item.url!)}>
           {item.kind === "canvas" ? "Open in Canvas" : "Link openen"} <Icon name="arrowUpRight" size={12} />
         </button>
       {/if}

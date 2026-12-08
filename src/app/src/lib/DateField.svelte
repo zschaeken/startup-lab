@@ -19,8 +19,10 @@
   } = $props();
 
   const WIDTH = 252;
-  const HEIGHT = 300;
   const MARGIN = 8;
+  // Hoogte van de kalender: kop, weekdagen en voet samen, plus een rij per week.
+  const FIXED_HEIGHT = 100;
+  const ROW_HEIGHT = 32;
 
   let open = $state(false);
   let button = $state<HTMLButtonElement | null>(null);
@@ -56,10 +58,12 @@
     const start = value ? parseDate(value) : new Date();
     shown = new Date(start.getFullYear(), start.getMonth(), 1);
     focused = dateText(start);
-    // Onder het veld, of erboven als er onderaan geen plaats is.
+    // Onder het veld, of erboven als er onderaan geen plaats is. De echte hoogte in plaats
+    // van een ruime schatting: anders springt de kalender in een klein venster te snel naar boven.
+    const height = FIXED_HEIGHT + (days.length / 7) * ROW_HEIGHT;
     const rect = button!.getBoundingClientRect();
     const below = rect.bottom + 4;
-    const top = below + HEIGHT <= window.innerHeight - MARGIN ? below : Math.max(MARGIN, rect.top - 4 - HEIGHT);
+    const top = below + height <= window.innerHeight - MARGIN ? below : Math.max(MARGIN, rect.top - 4 - height);
     const left = Math.min(rect.left, window.innerWidth - WIDTH - MARGIN);
     position = { left, top };
     open = true;
@@ -105,7 +109,7 @@
 </script>
 
 <button type="button" class="field" bind:this={button} aria-label="{label}: {value ? shortDate(parseDate(value)) : 'geen'}" aria-expanded={open} onclick={toggle}>
-  <span class:empty={!value}>{value ? shortDate(parseDate(value)) : "Kies een datum"}</span>
+  <span class="text" class:empty={!value}>{value ? shortDate(parseDate(value)) : "Kies datum"}</span>
   <Icon name="calendar" size={14} />
 </button>
 
@@ -177,6 +181,14 @@
   .field :global(svg) {
     flex-shrink: 0;
     color: var(--label-2);
+  }
+
+  /* Altijd op een regel: in een smal veld liep "Kies een datum" over twee regels uit het veld. */
+  .text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .empty {
