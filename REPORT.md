@@ -13,6 +13,12 @@ Format:
 
 ---
 
+## 2026-12-08: Figma round 7, structured Instellingen
+- What: new page "Round 7: instellingen" with 5 frames ("Instellingen v2, ..."). Instellingen gets its own navigation in place of the app sidebar: "‹ Terug", the title, a search field "Zoek in instellingen", and the categories Algemeen, Weergave, Agenda's and Sjablonen, with "Over Blok" at the bottom. On the right, each category is a calm grouped list with small uppercase group titles. Rows have a title, an optional grey hint and a control on the right (switch, choice or ›). Sjablonen and Agenda's are rows with a colour dot and ›, so there are no big Wijzigen buttons. While searching, the categories without results fade and the results show per category with the matching word in blue.
+- Why: Zjef wants Instellingen more subtle and professional, ready for many settings later. A list of categories with search grows without getting busy, like the settings in macOS, Windows or Linear.
+- Files: REPORT.md, CLAUDE.md (Figma only otherwise)
+- Next: build round 5 v5, round 6 and round 7 in Svelte.
+
 ## 2026-12-08: Figma round 6, templates without their own tab
 - What: the Templates tab goes away and templates are now called "sjablonen". New Figma page "Round 6: sjablonen". "Nieuwe activiteit: bewaren als sjabloon" adds a checkbox "Bewaar als sjabloon" with a colour row, and the link "Beheren". "Sjabloon wijzigen" is a small dialog with Soort, Naam, Van, Tot, Locatie, Kleur and Verwijderen. "Instellingen, sjablonen" has a card "Sjablonen" under Agenda's, with a Wijzigen button per sjabloon and "+ Sjabloon toevoegen". The sidebar is now only Start and Agenda, plus Instellingen. On page "Round 5: links", Hub v5 lost its Templates item, and "Hub v5, bewerkmodus" is the calm edit mode: dashed card edges, a small minus per card, and the search replaced by one hint line with "+ Kaart toevoegen" and "Klaar".
 - Why: Zjef approved the calm v5 and did not want a separate Templates tab, because more features follow. New rule for the layout: the sidebar holds only places you look at. Things you set up once go in Instellingen, actions sit where you use them, and later the Ctrl K search can run commands.
