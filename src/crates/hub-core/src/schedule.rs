@@ -1,6 +1,6 @@
-//! Elk uur bijwerken, ook als het venster dicht is.
+//! Bijwerken op de achtergrond, ook als het venster dicht is.
 //!
-//! Het systeem zelf start de app elk uur met `--sync`: Taakplanner op Windows,
+//! Het systeem zelf start de app om de zoveel minuten met `--sync`: Taakplanner op Windows,
 //! launchd op macOS. Zo draait er niets in de achtergrond tussen twee syncs.
 //! De teksten voor die taken (XML en plist) zijn losse functies, zodat we ze op
 //! elke computer kunnen testen. Het echte aanmelden gebeurt per systeem onderaan.
@@ -16,25 +16,42 @@ pub const TASK_NAME: &str = "Student Hub bijwerken";
 /// Naam van de LaunchAgent op macOS: de app-identifier met ".sync" erachter.
 pub const LAUNCH_AGENT_LABEL: &str = "be.zschaeken.studenthub.sync";
 
+/// Wat de app bewaart over de aangemelde taak. Verandert het pad of het interval,
+/// dan verandert deze tekst en meldt de app de taak opnieuw aan.
+pub fn registration_key(exe: &Path, minutes: u32) -> String {
+    format!("{}|{minutes}", exe.display())
+}
+
+/// Minuten als ISO 8601-duur, zoals de Taakplanner die wil: 90 wordt "PT1H30M".
+fn iso_duration(minutes: u32) -> String {
+    let (hours, rest) = (minutes / 60, minutes % 60);
+    match (hours, rest) {
+        (0, _) => format!("PT{rest}M"),
+        (_, 0) => format!("PT{hours}H"),
+        _ => format!("PT{hours}H{rest}M"),
+    }
+}
+
 /// Taak voor de Windows Taakplanner.
 ///
-/// - Elk uur, zonder einddatum.
+/// - Om de `minutes` minuten (`sync_interval_minutes` uit de instellingen), zonder einddatum.
 /// - `StartWhenAvailable`: stond de pc uit of sliep hij, dan volgt de sync zodra hij weer aan is.
 ///   Daarom is een aparte trigger "bij aanmelden" niet nodig.
 /// - Ook op batterij: de standaard van Windows slaat de taak dan over, en een laptop zit vaak op batterij.
 /// - Na 5 minuten stopt Windows hem: een sync duurt normaal een paar seconden.
-pub fn task_xml(exe: &Path) -> String {
+pub fn task_xml(exe: &Path, minutes: u32) -> String {
     let command = escape_xml(&exe.display().to_string());
+    let interval = iso_duration(minutes);
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>Haalt elk uur je agenda's op voor Student Hub. Uitzetten kan in de app bij Instellingen.</Description>
+    <Description>Haalt je agenda's op voor Student Hub, ook als de app dicht is. Uitzetten kan in de app bij Instellingen.</Description>
   </RegistrationInfo>
   <Triggers>
     <TimeTrigger>
       <Repetition>
-        <Interval>PT1H</Interval>
+        <Interval>{interval}</Interval>
         <StopAtDurationEnd>false</StopAtDurationEnd>
       </Repetition>
       <StartBoundary>2026-01-01T00:00:00</StartBoundary>
@@ -67,10 +84,11 @@ pub fn task_xml(exe: &Path) -> String {
     )
 }
 
-/// LaunchAgent voor macOS: elk uur, en een keer bij het aanmelden (`RunAtLoad`).
+/// LaunchAgent voor macOS: om de `minutes` minuten, en een keer bij het aanmelden (`RunAtLoad`).
 /// Na slaap haalt launchd een gemiste run zelf in.
-pub fn launch_agent_plist(exe: &Path) -> String {
+pub fn launch_agent_plist(exe: &Path, minutes: u32) -> String {
     let program = escape_xml(&exe.display().to_string());
+    let seconds = minutes * 60;
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -84,7 +102,7 @@ pub fn launch_agent_plist(exe: &Path) -> String {
     <string>{SYNC_ARG}</string>
   </array>
   <key>StartInterval</key>
-  <integer>3600</integer>
+  <integer>{seconds}</integer>
   <key>RunAtLoad</key>
   <true/>
 </dict>
@@ -124,8 +142,8 @@ pub fn is_enabled() -> Result<bool, String> {
 }
 
 /// Meldt de taak aan, of vervangt hem als hij al bestond (bijvoorbeeld met een nieuw pad).
-pub fn enable(exe: &Path) -> Result<(), String> {
-    system::enable(exe)
+pub fn enable(exe: &Path, minutes: u32) -> Result<(), String> {
+    system::enable(exe, minutes)
 }
 
 /// Haalt de taak weg. Geen fout als hij er niet was.
@@ -173,10 +191,10 @@ mod system {
         Ok(output.status.success())
     }
 
-    pub fn enable(exe: &Path) -> Result<(), String> {
+    pub fn enable(exe: &Path, minutes: u32) -> Result<(), String> {
         // schtasks leest de XML alleen uit een bestand.
         let file = std::env::temp_dir().join("studenthub-taak.xml");
-        fs::write(&file, utf16_with_bom(&task_xml(exe))).map_err(|err| format!("taakbestand schrijven mislukt: {err}"))?;
+        fs::write(&file, utf16_with_bom(&task_xml(exe, minutes))).map_err(|err| format!("taakbestand schrijven mislukt: {err}"))?;
         let output = schtasks(&["/Create".as_ref(), "/TN".as_ref(), TASK_NAME.as_ref(), "/XML".as_ref(), file.as_os_str(), "/F".as_ref()]);
         let _ = fs::remove_file(&file);
         check(output?, "taak aanmaken")
@@ -217,7 +235,7 @@ mod system {
         Ok(plist_path()?.exists())
     }
 
-    pub fn enable(exe: &Path) -> Result<(), String> {
+    pub fn enable(exe: &Path, minutes: u32) -> Result<(), String> {
         let path = plist_path()?;
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder).map_err(|err| format!("map LaunchAgents maken mislukt: {err}"))?;
@@ -226,7 +244,7 @@ mod system {
         if path.exists() {
             let _ = launchctl("unload", &path);
         }
-        fs::write(&path, launch_agent_plist(exe)).map_err(|err| format!("plist schrijven mislukt: {err}"))?;
+        fs::write(&path, launch_agent_plist(exe, minutes)).map_err(|err| format!("plist schrijven mislukt: {err}"))?;
         if !launchctl("load", &path)? {
             return Err("launchctl kon de taak niet laden".to_string());
         }
@@ -253,7 +271,7 @@ mod system {
         Ok(false)
     }
 
-    pub fn enable(_exe: &Path) -> Result<(), String> {
+    pub fn enable(_exe: &Path, _minutes: u32) -> Result<(), String> {
         Err(NOT_SUPPORTED.to_string())
     }
 
@@ -268,7 +286,7 @@ mod tests {
 
     #[test]
     fn task_runs_the_app_with_sync_every_hour() {
-        let xml = task_xml(Path::new(r"C:\Program Files\Student Hub\hub-app.exe"));
+        let xml = task_xml(Path::new(r"C:\Program Files\Student Hub\hub-app.exe"), 60);
         assert!(xml.contains(r"<Command>C:\Program Files\Student Hub\hub-app.exe</Command>"));
         assert!(xml.contains("<Arguments>--sync</Arguments>"));
         assert!(xml.contains("<Interval>PT1H</Interval>"));
@@ -278,19 +296,36 @@ mod tests {
 
     #[test]
     fn special_characters_in_the_path_are_escaped() {
-        let xml = task_xml(Path::new(r"C:\Tom & Jerry\<app>.exe"));
+        let xml = task_xml(Path::new(r"C:\Tom & Jerry\<app>.exe"), 60);
         assert!(xml.contains(r"<Command>C:\Tom &amp; Jerry\&lt;app&gt;.exe</Command>"));
-        let plist = launch_agent_plist(Path::new("/Applications/Tom & Jerry.app/Contents/MacOS/hub-app"));
+        let plist = launch_agent_plist(Path::new("/Applications/Tom & Jerry.app/Contents/MacOS/hub-app"), 60);
         assert!(plist.contains("<string>/Applications/Tom &amp; Jerry.app/Contents/MacOS/hub-app</string>"));
     }
 
     #[test]
     fn plist_runs_every_hour_and_at_login() {
-        let plist = launch_agent_plist(Path::new("/Applications/Student Hub.app/Contents/MacOS/hub-app"));
+        let plist = launch_agent_plist(Path::new("/Applications/Student Hub.app/Contents/MacOS/hub-app"), 60);
         assert!(plist.contains("<string>be.zschaeken.studenthub.sync</string>"));
         assert!(plist.contains("<string>--sync</string>"));
         assert!(plist.contains("<integer>3600</integer>"));
         assert!(plist.contains("<key>RunAtLoad</key>\n  <true/>"));
+    }
+
+    #[test]
+    fn interval_comes_from_the_settings() {
+        let exe = Path::new("hub-app");
+        assert!(task_xml(exe, 30).contains("<Interval>PT30M</Interval>"));
+        assert!(task_xml(exe, 90).contains("<Interval>PT1H30M</Interval>"));
+        assert!(task_xml(exe, 1440).contains("<Interval>PT24H</Interval>"));
+        assert!(launch_agent_plist(exe, 30).contains("<integer>1800</integer>"));
+    }
+
+    #[test]
+    fn registration_changes_with_path_or_interval() {
+        let key = registration_key(Path::new("a/hub-app"), 60);
+        assert_eq!(key, registration_key(Path::new("a/hub-app"), 60));
+        assert_ne!(key, registration_key(Path::new("b/hub-app"), 60));
+        assert_ne!(key, registration_key(Path::new("a/hub-app"), 30));
     }
 
     #[test]

@@ -28,6 +28,7 @@ const TEMPLATE: &str = r#"# Student Hub instellingen
 # Dit bestand blijft alleen op deze pc. Deel het nooit: de links bevatten een geheime code.
 
 # Hoe vaak de achtergrond-sync draait, in minuten (15 tot 1440).
+# Na een wijziging: open de app een keer, dan past de taak zich aan.
 sync_interval_minutes = 60
 
 # Canvas: Calendar, rechtsonder "Calendar Feed", kopieer de link.

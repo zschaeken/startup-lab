@@ -172,11 +172,12 @@
         disabled={backgroundSync === null || syncBusy}
         onchange={toggleBackgroundSync}
       />
-      <span>Elk uur bijwerken, ook als de app dicht is</span>
+      <span>Op de achtergrond bijwerken, ook als de app dicht is</span>
     </label>
     <p class="hint">
       Je computer start Student Hub dan elk uur een paar seconden zonder venster om je agenda's op te halen. Zo
-      staat alles al klaar als je de app opent. Uitzetten haalt die taak weer weg.
+      staat alles al klaar als je de app opent. Hoe vaak, staat in het instellingenbestand. Uitzetten haalt die taak
+      weer weg.
     </p>
     {#if syncProblem}<p class="problem">{syncProblem}</p>{/if}
   </section>

@@ -47,7 +47,7 @@ Research result: on Windows, a Tauri window uses WebView2, which is Chromium. A 
 
 Design:
 1. **`hub-app --sync`**: the app program in a mode without a window. It downloads the feeds, reads them, writes to the local SQLite database and closes. It runs for a few seconds. (First plan was a separate program `hub-sync`. Changed in decision 0005: one program is easier to install. `hub-sync` stays as a developer tool.)
-2. **Windows Task Scheduler** (or launchd on macOS) starts it every 60 minutes. A run that was missed because the PC was off or asleep follows as soon as it is on again. The user turns this on with "Elk uur bijwerken" in Instellingen. Nothing stays running in between.
+2. **Windows Task Scheduler** (or launchd on macOS) starts it every 60 minutes. A run that was missed because the PC was off or asleep follows as soon as it is on again. The user turns this on with "Op de achtergrond bijwerken" in Instellingen. Nothing stays running in between.
 3. **The app** (window) only reads the database. When it opens and the data is older than 15 minutes, it starts a sync right away and refreshes the screen. There is also a "sync now" button.
 
 Why 60 minutes and not 30: lessons and deadlines rarely change during the day, and the app syncs anyway when it is opened. Can be set to 30 in the settings.
@@ -117,8 +117,8 @@ Ordered from most to least useful, my guess. To re-order after v1.
 | 7 | Activity templates: logic and a plain form | Done 2026-12-08 (plus date picker, priority and cancelled lessons) |
 | 8 | **Figma round 2:** Zjef designs the template screens, Claude applies them | In progress: starting point on page "Round 3: templates", waiting for Zjef's design |
 | 8b | **Instellingen with a background choice** (Zjef wants the glass look in the MVP, 2026-12-08). Needs a settings screen first. Approach chosen: own photo with glass in CSS (decision 0004) | Built 2026-12-08: Instellingen page, photo stored as `background.*` in the data folder, choice in table `preferences` (schema version 6) |
-| 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | Built 2026-12-08: `hub-app --sync`, switch "Elk uur bijwerken" in Instellingen, logic in `hub-core/src/schedule.rs` (decision 0005). macOS part only checked by tests, the Mac tester checks it in step 10 |
-| 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | After step 9 |
+| 9 | Hourly sync without the app open: Task Scheduler (Windows) and launchd (macOS) | Built 2026-12-08: `hub-app --sync`, switch "Op de achtergrond bijwerken" in Instellingen, logic in `hub-core/src/schedule.rs` (decision 0005). macOS part only checked by tests, the Mac tester checks it in step 10 |
+| 10 | Mac build through GitHub Actions, then the Mac tester tries the full MVP | Build ready 2026-12-08: workflow `.github/workflows/mac-build.yml` makes a universal .dmg (artifact, 30 days). Guide for the tester: `docs/product/mac-tester-guide.md`. The tester gets it when step 8 is done (decision 0003) |
 
 Why Figma comes after a plain version and not before: with real data on screen (360 lessons, long course names, all-day deadlines), the design solves real problems instead of guessed ones.
 

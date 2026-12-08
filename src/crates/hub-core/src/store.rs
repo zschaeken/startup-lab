@@ -841,13 +841,14 @@ impl Store {
         transaction.commit().map_err(db_error)
     }
 
-    /// Het programma waarnaar de achtergrondtaak wijst, zoals de app het laatst aanmeldde.
-    pub fn sync_exe(&self) -> Result<Option<String>, String> {
-        self.preference("sync_exe")
+    /// Pad en interval van de achtergrondtaak, zoals de app hem het laatst aanmeldde
+    /// (zie `schedule::registration_key`).
+    pub fn sync_registration(&self) -> Result<Option<String>, String> {
+        self.preference("sync_registration")
     }
 
-    pub fn set_sync_exe(&self, exe: &str) -> Result<(), String> {
-        set_preference(&self.conn, "sync_exe", exe)
+    pub fn set_sync_registration(&self, key: &str) -> Result<(), String> {
+        set_preference(&self.conn, "sync_registration", key)
     }
 
     fn preference(&self, key: &str) -> Result<Option<String>, String> {
@@ -1316,12 +1317,12 @@ mod tests {
     }
 
     #[test]
-    fn sync_exe_is_remembered() {
+    fn sync_registration_is_remembered() {
         let store = Store::open_in_memory().unwrap();
-        assert_eq!(store.sync_exe().unwrap(), None);
-        store.set_sync_exe(r"C:\Apps\hub-app.exe").unwrap();
-        store.set_sync_exe(r"D:\Nieuw\hub-app.exe").unwrap();
-        assert_eq!(store.sync_exe().unwrap().as_deref(), Some(r"D:\Nieuw\hub-app.exe"));
+        assert_eq!(store.sync_registration().unwrap(), None);
+        store.set_sync_registration(r"C:\Apps\hub-app.exe|60").unwrap();
+        store.set_sync_registration(r"D:\Nieuw\hub-app.exe|30").unwrap();
+        assert_eq!(store.sync_registration().unwrap().as_deref(), Some(r"D:\Nieuw\hub-app.exe|30"));
     }
 
     #[test]

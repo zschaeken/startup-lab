@@ -199,19 +199,27 @@ async fn set_background_sync(enabled: bool) -> Result<(), String> {
     .map_err(|err| format!("instellen onverwacht gestopt: {err}"))?
 }
 
-/// Meldt de taak aan met het pad van dit programma en onthoudt dat pad.
+/// Meldt de taak aan met het pad van dit programma en het interval uit de instellingen.
 fn register_background_sync() -> Result<(), String> {
+    let (exe, minutes) = current_registration()?;
+    schedule::enable(&exe, minutes)?;
+    open_store()?.set_sync_registration(&schedule::registration_key(&exe, minutes))
+}
+
+fn current_registration() -> Result<(PathBuf, u32), String> {
     let exe = std::env::current_exe().map_err(|err| format!("pad van de app niet gevonden: {err}"))?;
-    schedule::enable(&exe)?;
-    open_store()?.set_sync_exe(&exe.display().to_string())
+    let path = settings::default_path().map_err(|err| err.to_string())?;
+    let settings = settings::load_or_create(&path).map_err(|err| err.to_string())?;
+    Ok((exe, settings.sync_interval_minutes))
 }
 
 /// Verhuisde de app (bijvoorbeeld op de Mac van het schijfkopie-venster naar Apps),
-/// dan wijst de taak naar een pad dat niet meer bestaat. Bij elke start nakijken.
+/// of veranderde het interval in het instellingenbestand, dan klopt de taak niet meer.
+/// Bij elke start nakijken.
 fn refresh_background_sync() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
-    let registered = open_store()?.sync_exe()?;
-    if registered.as_deref() == Some(exe.display().to_string().as_str()) || !schedule::is_enabled()? {
+    let (exe, minutes) = current_registration()?;
+    let registered = open_store()?.sync_registration()?;
+    if registered.as_deref() == Some(schedule::registration_key(&exe, minutes).as_str()) || !schedule::is_enabled()? {
         return Ok(());
     }
     register_background_sync()

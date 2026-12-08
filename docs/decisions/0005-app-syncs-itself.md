@@ -7,11 +7,11 @@
 Decision 0002 planned a separate program, `hub-sync`, started every hour by Windows Task Scheduler. For a real install that means the installer has to ship two programs and the app has to find the second one on disk. On the Mac it is the same problem inside the `.app` bundle. The foundation doc also said the app would register the task by itself on first start, without asking.
 
 ## Decision
-- The app program has a second mode: `hub-app --sync` fetches the feeds and stops, without a window or WebView. Task Scheduler (Windows) and launchd (macOS) start that every hour.
-- The task is switched on and off with "Elk uur bijwerken" in Instellingen. It is off until the user turns it on.
-- Windows: one task "Student Hub bijwerken", made from an XML file with `schtasks`. Every hour, also on battery, and a missed run follows as soon as the PC is on again (`StartWhenAvailable`). That replaces a separate "at login" trigger.
-- macOS: a LaunchAgent `be.zschaeken.studenthub.sync` with `StartInterval` 3600 and `RunAtLoad`.
-- The app remembers the path it registered. If the app moved (for example on the Mac from the disk image to Applications), it registers again on the next start.
+- The app program has a second mode: `hub-app --sync` fetches the feeds and stops, without a window or WebView. Task Scheduler (Windows) and launchd (macOS) start that every `sync_interval_minutes` from the settings file (default 60).
+- The task is switched on and off with "Op de achtergrond bijwerken" in Instellingen. It is off until the user turns it on.
+- Windows: one task "Student Hub bijwerken", made from an XML file with `schtasks`. At the set interval, also on battery, and a missed run follows as soon as the PC is on again (`StartWhenAvailable`). That replaces a separate "at login" trigger.
+- macOS: a LaunchAgent `be.zschaeken.studenthub.sync` with `StartInterval` (the interval in seconds) and `RunAtLoad`.
+- The app remembers the path and interval it registered. If the app moved (for example on the Mac from the disk image to Applications) or the interval changed, it registers again on the next start.
 - `hub-sync` stays as a developer tool that explains a sync in the console.
 
 ## Alternatives

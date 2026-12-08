@@ -7,7 +7,7 @@ See `docs/product/hub-foundation.md` for what the app does and `docs/decisions/0
 |---|---|---|
 | `crates/hub-core` | Shared logic: reading feeds, templates, local database | Used by the two programs below |
 | `crates/hub-sync` | Developer tool: syncs once and explains the result in the console | When you run `cargo run -p hub-sync` |
-| `app/` | The window: Svelte + TypeScript screens in `app/src`, Tauri (Rust) in `app/src-tauri` | When you open it, and every hour as `hub-app --sync` (no window) if "Elk uur bijwerken" is on in Instellingen |
+| `app/` | The window: Svelte + TypeScript screens in `app/src`, Tauri (Rust) in `app/src-tauri` | When you open it, and every hour as `hub-app --sync` (no window) if "Op de achtergrond bijwerken" is on in Instellingen |
 
 All three Rust parts are one Cargo workspace (`Cargo.toml` in this folder), so they share one `target/` build folder.
 

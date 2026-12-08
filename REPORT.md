@@ -13,10 +13,17 @@ Format:
 
 ---
 
+## 2026-12-08: Background task follows the settings interval, guide for the Mac tester
+- What: the task now uses `sync_interval_minutes` from settings.toml instead of a fixed hour (Windows `PT30M`-style interval, macOS `StartInterval` in seconds). The app stores path and interval together (`sync_registration`) and registers again on start when either changed. Switch renamed to "Op de achtergrond bijwerken", because the interval is not always an hour. New Dutch guide `docs/product/mac-tester-guide.md`: install, allow the unsigned app, paste feed links, test list, what to send back.
+- Why: the settings file already promised a choice between 15 and 1440 minutes, but the task ignored it. The Mac tester needs clear steps, because the app is not notarized and links are still pasted in a text file.
+- Checked: the running `tauri dev` rebuilt the app on Windows without errors. Tests and clippy run on macOS in the Mac build after this push. Local `cargo test` not run this time (laptop rule: ask first).
+- Files: src/crates/hub-core/src/{schedule,store,settings}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/SettingsPage.svelte, docs/product/mac-tester-guide.md, docs/product/hub-foundation.md, docs/decisions/0005-app-syncs-itself.md, src/README.md, CLAUDE.md, REPORT.md
+- Next: Zjef designs the template screens (step 8), then the Mac tester gets the dmg.
+
 ## 2026-12-08: MVP step 10 started, Mac build on GitHub Actions
 - What: workflow `.github/workflows/mac-build.yml` builds a universal Mac app (Apple silicon and Intel) on a GitHub Mac, after `cargo test -p hub-core` and clippy on macOS. The .dmg is kept 30 days as an artifact of the run. Nothing is published. `tauri.conf.json` gets an ad-hoc signature (`signingIdentity: "-"`).
 - Why: Zjef has no Mac. This also checks the Mac-only code (paths, launchd) that Windows skips. Without any signature, a Mac with Apple silicon calls a downloaded app "damaged".
-- Checked: first run on GitHub follows after this push.
+- Checked: first run (12:40 to 12:53 UTC) passed: 130 tests and clippy with `-D warnings` on macOS, universal app built and signed with identity "-", dmg artifact of 7 MB.
 - Files: .github/workflows/mac-build.yml, src/app/src-tauri/tauri.conf.json, REPORT.md
 - Next: check the run, write the guide for the Mac tester.
 
