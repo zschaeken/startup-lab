@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-09: Start v7 installed and measured, edit mode made cheaper to draw
+- What: Zjef said "Ja, bouw en installeer". Release build made (17:07, exe 5,84 MB, setup 2,21 MiB) and installed with `scripts\install-local.cmd` through `explorer.exe`. Then measured in the installed app after fresh starts (debug port, closed again afterwards, the app runs normally).
+- Measured in the build of 17:07 (two runs, the same picture): first hover per card: slowest frame 50 ms, 3 to 4 pipelines (the build of 15:31 had frames of 100 to 500 ms). Second hover: 17 ms everywhere. Opening edit mode for the first time: one frame of 0,65 s, 24 pipelines. First drag: one frame of 0,2 s, 12 pipelines. Second drag: 117 ms. Drag, tilt (9 to 12 degrees) and the landing slot work in the real app.
+- Searched with eleven fresh starts, each with other CSS injected: the layer per card (`will-change`) costs about 7 pipelines and 0,3 s, either when edit mode opens or at the first pick-up. The blurred card shadows cost 6, the shadow of the bar about 6. Any visible landing slot with a border cost pipelines at every drag, a plain fill costs none. The bar at the bottom cost 4 when it was filled at the first pick-up. The dots of the grid cost nothing that could be measured.
+- Fix in the code: no blurred shadow on cards in edit mode or on the dragged card (it is bigger, tilted and has the accent ring), the landing slot is a plain accent fill without a dashed line, the bar and the undo message have a line in place of a shadow, and the first card is chosen when edit mode opens so the bar is already filled.
+- Measured with the same CSS injected and the first card clicked: opening edit mode 0,37 s (once per start), first drag slowest frame 33 ms, second drag 17 ms (60 per second).
+- Not done: the fix is not in the installed app (needs one more build, asked). The 0,37 s at the first click on the pencil stays: moving it to the start of the app is the warm-up Zjef rejected. Memory and start time of the release build are still not measured. The measuring leaves the layout as it was (drags are cancelled), but closing edit mode may have saved the cards in reading order.
+- Check: `npm run check` and `npm test` (12) pass, edit mode checked in a headless browser with demo data.
+- Files: src/app/src/lib/StartPage.svelte, CLAUDE.md, REPORT.md
+- Next: one more build and install when Zjef says yes, then one run of the measurement to confirm.
+
 ## 2026-12-09: no filter or scale on hover in the agenda and the sidebar
 - What: an agenda block only rises 1 px under the mouse (the `filter: brightness` and the `scale(1.02)` are gone), and a sidebar icon or logo shifts 2 px to the right in place of growing to 115%.
 - Why: Zjef chose the option without stutter. A filter and a scaled image are effects the WebView has to build on first use after every start, the same cause as the stutter on the Start cards. These two were left over from the hover work of this morning.

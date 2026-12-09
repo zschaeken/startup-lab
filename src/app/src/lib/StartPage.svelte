@@ -194,7 +194,7 @@
     searchInput?.blur();
     if (hit.type === "link") onopen(hit.link);
     else if (hit.type === "item" && anchor) onselect(hit.item, hit.date, anchor);
-    else if (hit.type === "action" && hit.action.id === "edit") editing = true;
+    else if (hit.type === "action" && hit.action.id === "edit") startEditing();
     else if (hit.type === "action") onaction(hit.action.id);
   }
 
@@ -284,6 +284,14 @@
   // De kaart waarvoor de balk onderaan stijl en kleur toont.
   let selected = $state<StartCardId | null>(null);
   const selectedCard = $derived(editing ? (fitted.find((card) => card.id === selected) ?? null) : null);
+
+  // De eerste kaart is meteen gekozen. Zo staat de balk onderaan er al helemaal als je iets
+  // oppakt: wat pas tijdens het slepen verschijnt, moet de WebView dan nog opbouwen en dat
+  // gaf een hapering bij de eerste sleep (gemeten in de geinstalleerde app).
+  function startEditing() {
+    editing = true;
+    selected = inReadingOrder(fitted)[0]?.id ?? null;
+  }
 
   function stopEditing() {
     editing = false;
@@ -840,7 +848,7 @@
           </div>
         {/if}
       </div>
-      <button class="pencil" title="Start aanpassen" aria-label="Start aanpassen" onclick={() => (editing = true)}>
+      <button class="pencil" title="Start aanpassen" aria-label="Start aanpassen" onclick={startEditing}>
         <Icon name="pencil" size={14} />
       </button>
     {/if}
@@ -996,7 +1004,7 @@
       <div class="empty-start">
         <p><strong>Start is nog leeg</strong></p>
         <p class="quiet">Zet hier je deadlines, je dag en de sites die je vaak opent.</p>
-        <button class="btn primary" onclick={() => ((editing = true), (adding = true))}>
+        <button class="btn primary" onclick={() => (startEditing(), (adding = true))}>
           <Icon name="plus" size={13} /> Kaart toevoegen
         </button>
       </div>
@@ -1429,20 +1437,14 @@
     color: var(--on-card);
   }
 
-  /* Bewerkmodus: de kaarten liggen los. Ze krijgen een schaduw en een eigen laag (will-change),
-     zodat oppakken meteen soepel gaat: de browser heeft alles dan al klaar. */
+  /* Bewerkmodus: de kaarten krijgen een eigen laag (will-change), zodat oppakken meteen soepel
+     gaat: de browser heeft alles dan al klaar. Geen schaduw: een vage schaduw moet de WebView
+     na elke start eerst opbouwen, en dat maakte het openen van de bewerkmodus traag. */
   .editing .card {
     cursor: grab;
     user-select: none;
     touch-action: none;
     will-change: transform;
-    box-shadow: 0 10px 26px -14px rgb(0 0 0 / 0.3);
-  }
-
-  .editing .card[data-style="tint"] {
-    box-shadow:
-      inset 0 0 0 1px color-mix(in srgb, var(--card-color) 16%, transparent),
-      0 10px 26px -14px rgb(0 0 0 / 0.3);
   }
 
   /* Wat in een kaart zit doet niets in de bewerkmodus: een klik kiest de kaart, slepen verplaatst ze.
@@ -1456,7 +1458,8 @@
     outline-offset: 2px;
   }
 
-  /* De kaart die je vasthebt: bovenop, met een diepere schaduw. De plek zelf komt uit het script. */
+  /* De kaart die je vasthebt: bovenop. Ze is iets groter, hangt schuin en heeft de rand van een
+     gekozen kaart: dat leest als opgetild, zonder schaduw. De plek zelf komt uit het script. */
   .card.dragging,
   .card.landing {
     z-index: 20;
@@ -1464,14 +1467,13 @@
 
   .card.dragging {
     cursor: grabbing;
-    box-shadow: 0 10px 26px -14px rgb(0 0 0 / 0.75);
   }
 
-  /* Hier landt de kaart als je loslaat. */
+  /* Hier landt de kaart als je loslaat: een effen vlak, getekend zoals een kaart. Een
+     stippellijn kostte bij elke sleep een hapering. */
   .slot {
     border-radius: 16px;
-    border: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
-    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
   }
 
   /* De hoek waaraan je de kaart groter of kleiner trekt. */
@@ -1951,8 +1953,9 @@
     gap: 12px;
     padding: 8px 8px 8px 14px;
     border-radius: 12px;
+    /* Een lijn in plaats van een schaduw: goedkoper te tekenen, zie de kaarten hierboven. */
+    border: 1px solid var(--field-border);
     background: var(--bg-card);
-    box-shadow: var(--shadow-popover);
     font-size: 12px;
   }
 
