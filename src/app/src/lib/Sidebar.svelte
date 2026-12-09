@@ -211,7 +211,8 @@
     font-weight: 600;
   }
 
-  /* Het icoon of logo groeit een beetje onder de muis, de tekst van een deadline schuift op. */
+  /* Het icoon of logo schuift een beetje op onder de muis, net als de tekst van een deadline.
+     Niet vergroten: een logo dat groeit moet opnieuw getekend worden en hapert de eerste keer. */
   .item .icon,
   .item .tile,
   .deadline .text {
@@ -220,7 +221,7 @@
 
   .item:hover .icon,
   .item:hover .tile {
-    transform: scale(1.15);
+    transform: translateX(2px);
   }
 
   .deadline:hover .text {

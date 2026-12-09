@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-09: no filter or scale on hover in the agenda and the sidebar
+- What: an agenda block only rises 1 px under the mouse (the `filter: brightness` and the `scale(1.02)` are gone), and a sidebar icon or logo shifts 2 px to the right in place of growing to 115%.
+- Why: Zjef chose the option without stutter. A filter and a scaled image are effects the WebView has to build on first use after every start, the same cause as the stutter on the Start cards. These two were left over from the hover work of this morning.
+- Check: `npm run check` passes. Not measured in the installed app.
+- Files: src/app/src/lib/WeekGrid.svelte, src/app/src/lib/Sidebar.svelte, CLAUDE.md, REPORT.md
+- Next: release build, install, and the stutter measurement for Start, agenda and sidebar together.
+
 ## 2026-12-09: Start v7, a free grid, real drag with a swing, cards in the colour of their link
 - What: Zjef chose the option without stutter and asked for a redesign of Start: not fun enough, dragging choppy, he wants to really drag and drop with the card dangling from the mouse, he cannot put two link cards under each other, too much space is left on his wide screen, and the cards are plain and should get a background in the theme of their link, well customizable.
 - Built: (1) a grid where every card has its own place and size (`lib/grid.ts`: first free spot, swap or push down, resize, fit a narrower window, remove empty rows). Cells have a fixed size, so a window of 2000 px gets 22 columns in place of 12 wider ones. (2) Real drag in edit mode: the card follows the mouse and swings on a spring from the grab point, the others glide away (FLIP with the Web Animations API), a dashed slot shows where it lands, the page scrolls at the edge, Escape puts everything back. (3) Resize by the corner or Shift with an arrow, inside a minimum and maximum per kind. Canvas and Vandaag show more lines when higher, a map shows more links per row when wider. (4) Style per card (Glas, Tint, Vol) and colour (one of the eight, or "Logo" for a link), chosen in a bar at the bottom of edit mode. A link card takes its colour from its own logo (`lib/tone.ts`, a 24 px canvas, cached per logo, nothing leaves the laptop), shows the site name under the link name (host only, never the full link) and the logo again, big and faded, in the corner. Text on a full colour is white or dark, whichever reads best. (5) Hover without stutter: the glow, the shadow layer, the card lift and the zoom of the photo are gone. Only the logo (2 px up), the arrow and the big logo move.

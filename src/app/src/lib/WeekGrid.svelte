@@ -359,16 +359,15 @@
     overflow: hidden;
   }
 
-  /* Een blok komt onder de muis een beetje naar voren. De filter zelf springt (die animeren
-     we nooit), alleen de transform loopt vloeiend. */
+  /* Een blok komt onder de muis 1 px omhoog. Geen filter en geen vergroting: die moet de
+     WebView na elke start eerst opbouwen, en dat gaf gehaper bij de eerste hover. */
   .block {
     transition: transform var(--dur-fast) var(--ease-out);
   }
 
   .block:hover {
     z-index: 2;
-    filter: brightness(0.97);
-    transform: translateY(-1px) scale(1.02);
+    transform: translateY(-1px);
   }
 
   .block-title {
