@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-09: hover build installed, and a stutter found on the first hover after a start
+- What: Zjef said "Ja, bouw en installeer". Release build made (`CARGO_BUILD_JOBS=2`, 6 min 14 s, exe 5,84 MB, setup 2,20 MiB) and installed with `scripts\install-local.cmd` through `explorer.exe` (setup exit code 0). Checked in the installed app through the DevTools port: 9 cards, 9 glow layers, both tokens present, a hovered card has `translateY(-2px)` with shadow and glow at opacity 1. Task "Onefold bijwerken" is still Ready.
+- Correction of the entry below: the motion is not smooth from the first moment. After every start of the app the first hover on the first three to five cards has slow frames of 100 to 567 ms (seven fresh starts, also after a normal close). After that three sweeps over all cards give 60 fps with no slow frame in about 500. The earlier reading called the slow first sweep a fault of the test. That was wrong: that test only reloaded the page, and a reload keeps the graphics process warm.
+- Cause (trace of the browser, not a guess): no script, style or layout work in those frames (`long-animation-frame` shows 1 to 3 ms of style). The frame waits for the GPU process, where `DawnPlatformImpl::RunWorkerTask` builds drawing pipelines the first time an effect is drawn in a session. Per effect on the first hovers after a start: everything off 0 pipelines, only the lift 5 (237 ms), only the shadow layer 29 (2446 ms), only the glow 10 (769 ms), only the small motions inside a card 1 (41 ms), as built 24.
+- Tried, not built: a warm-up right after the start (all cards get the hover layers at opacity 0,01 for 0,6 s). It moves 19 to 27 pipelines to the start, at the price of one frozen frame of about 0,6 s, and leaves 15 to 20 pipelines for the first hovers with frames of at most 117 ms. So about half, not all.
+- Limits: all of this was measured with the inspection port on and with the mouse moved by the DevTools protocol. Frame times come from `requestAnimationFrame`. Whether the WebView keeps pipelines on disk between starts could not be checked from Claude (the cache folders seen from Claude may be the hidden MSIX copy).
+- Open choice for Zjef: leave it (full look, a short stutter right after each start), warm up after the start (half the stutter, a little start work every time), or drop the glow and the soft shadow (lightest, less alive).
+- After the test: app closed and started the normal way, port 9333 closed, temporary launcher deleted. No code change in this entry.
+- Files: CLAUDE.md, REPORT.md
+- Next: Zjef's choice, then a build if code changes.
+
 ## 2026-12-09: hover motion measured in the real app (no code change)
 - What: Zjef asked if the new hover motion is smooth. Measured in the installed app, with his photo and the blur, by loading the new hover styles by hand through the DevTools port (the installed build does not have them yet) and sweeping the mouse over the nine cards on Start while counting frames.
 - Result: 60 frames per second, median 16,7 ms per frame, with and without the new styles. In about 480 frames per sweep there was at most one frame of 34 ms, and the app at rest shows the same now and then. Per card, first hover and later ones: 17 ms each, except once 117 ms on the first hover of the photo card (not seen again in four sweeps).
