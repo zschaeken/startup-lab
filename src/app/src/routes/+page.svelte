@@ -29,7 +29,8 @@
   } from "#lib/format.ts";
   import { viewTransition } from "#lib/motion.ts";
   import { shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
-  import { defaultLayout, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
+  import { addCard, defaultLayout, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
+  import type { StartCard } from "#lib/grid.ts";
   import { everyMinute } from "#lib/ticker.ts";
   import type {
     ActivityDraft,
@@ -67,7 +68,7 @@
   let links = $state<Link[]>([]);
   let templates = $state<Template[]>([]);
   // Start: de kaarten in hun volgorde, en deze en volgende week voor Canvas en Outlook.
-  let startCards = $state<StartCardId[]>([]);
+  let startCards = $state<StartCard[]>([]);
   let startWeeks = $state.raw<WeekView[]>([]);
   // Open venster voor een link of een sjabloon. Binnenin null = een nieuwe.
   let linkEdit = $state<{ link: Link | null; group: string } | null>(null);
@@ -331,7 +332,7 @@
     startCards = parseLayout(json) ?? defaultLayout(links, photoUrl !== null);
   }
 
-  function saveStartLayout(cards: StartCardId[]) {
+  function saveStartLayout(cards: StartCard[]) {
     startCards = cards;
     call("save_start_layout", { json: layoutJson(cards) });
   }
@@ -339,7 +340,10 @@
   // Een nieuwe link krijgt meteen een kaart op Start, anders zou je hem niet terugvinden.
   async function linkSaved(saved: Link | null) {
     await loadLinks();
-    if (saved && !startCards.includes(`link:${saved.id}`)) saveStartLayout([...startCards, `link:${saved.id}`]);
+    if (saved) {
+      const withLink = addCard(startCards, `link:${saved.id}`);
+      if (withLink !== startCards) saveStartLayout(withLink);
+    }
   }
 
   // Naar een andere plek, met een korte overgang van de inhoud (zie motion.ts).

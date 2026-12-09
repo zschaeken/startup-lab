@@ -5,34 +5,48 @@
 </script>
 
 <script lang="ts">
-  import { flip } from "svelte/animate";
   import Icon, { type IconName } from "./Icon.svelte";
-  import { dayLabel, dateText, longDay } from "./format.ts";
+  import { COLORS, COLOR_NAMES, dayLabel, dateText, longDay } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import {
+    BASE_COLS,
+    fitColumns,
+    inReadingOrder,
+    moveCard,
+    resizeCard,
+    rowsUsed,
+    trimRows,
+    type Box,
+    type CardStyle,
+    type StartCard,
+  } from "./grid.ts";
+  import {
     SINGLE_CARDS,
+    addCard,
+    cardColor,
     cardKind,
-    cardSize,
+    cardStyle,
+    clampSize,
     cleanLayout,
     groupName,
     groupNames,
     linkId,
-    moveCard,
     nextUp,
     searchStart,
-    stepCard,
     todayItems,
     type ActionId,
     type CardKind,
     type SearchHit,
   } from "./start.ts";
+  import { COLOR_HEX, logoColor, textOn } from "./tone.ts";
   import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { ColorName, DatedItem, FeedKind, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
-  // Start (Figma "1. Start", Hub v6): een begroeting met wat er nu komt, een zoekbalk
-  // die ook de agenda en de acties vindt (Ctrl K), en kaarten.
-  // Achter het potloodje zit de bewerkmodus: slepen, weghalen en kaarten toevoegen.
+  // Start (v7): een begroeting met wat er nu komt, een zoekbalk die ook de agenda en de
+  // acties vindt (Ctrl K), en kaarten op een vrij raster.
+  // Achter het potloodje zit de bewerkmodus: slepen, groter of kleiner trekken, stijl en
+  // kleur kiezen, weghalen en kaarten toevoegen.
   let {
     cards,
     links,
@@ -51,8 +65,8 @@
     onselect,
     onphoto,
   }: {
-    /** Bewaarde volgorde van de kaarten. */
-    cards: StartCardId[];
+    /** Bewaarde kaarten met hun plek, grootte en stijl. */
+    cards: StartCard[];
     links: Link[];
     /** Deze week en volgende week, voor de kaarten Canvas en Outlook. */
     weeks: WeekView[];
@@ -70,7 +84,7 @@
     onaction: (id: ActionId) => void;
     /** Opent de gids om een agenda van die soort te koppelen. */
     onconnect: (kind: FeedKind) => void;
-    onsave: (cards: StartCardId[]) => void;
+    onsave: (cards: StartCard[]) => void;
     onopen: (link: Link) => void;
     /** Venster om een link toe te voegen (null) of aan te passen. */
     onlink: (link: Link | null, group?: string) => void;
@@ -104,10 +118,16 @@
   });
 
   // ---- Kaarten met agenda ----
-  // Zoveel regels passen er in een kaart. Is er meer, dan maakt de laatste regel plaats
-  // voor "en nog 2", zodat er nooit een halve regel onderaan staat.
-  const MAX_DEADLINES = 3;
-  const MAX_LESSONS = 2;
+  // Zoveel regels passen er in een kaart van h rijen hoog. Is er meer, dan staat onderaan
+  // "en nog 2", zodat er nooit een halve regel te zien is. De getallen zijn de hoogte van
+  // een kaart zonder rand en titel (104 per rij, min 60) gedeeld door de hoogte van een regel.
+  function deadlineRoom(h: number): number {
+    return Math.max(1, Math.floor((104 * h - 78) / 42));
+  }
+
+  function lessonRoom(h: number): number {
+    return Math.max(2, Math.floor((104 * h - 60) / 21));
+  }
 
   const allDeadlines = $derived<DatedItem[]>(
     weeks
@@ -115,7 +135,6 @@
       .filter((day) => day.date >= today)
       .flatMap((day) => day.top.filter((item) => item.is_deadline).map((item) => ({ date: day.date, item }))),
   );
-  const deadlines = $derived(allDeadlines.slice(0, MAX_DEADLINES));
 
   // Zonder gekoppelde agenda zou "Niets in te leveren" een geruststelling zijn die niet klopt.
   function missing(kind: FeedKind): boolean {
@@ -127,7 +146,12 @@
   // Alles van vandaag dat nog niet voorbij is: lessen, je shift, je training. Anders staat de
   // kaart 's avonds vol oude lessen en mis je wat niet uit Outlook komt.
   const allLessons = $derived(todayItems(weeks, today, nowMinute));
-  const lessons = $derived(allLessons.length <= MAX_LESSONS ? allLessons : allLessons.slice(0, MAX_LESSONS - 1));
+
+  /** De lessen die in een kaart van h rijen passen. Is er meer, dan maakt de laatste plaats voor "en nog". */
+  function lessonsFor(h: number): WeekItem[] {
+    const room = lessonRoom(h);
+    return allLessons.length <= room ? allLessons : allLessons.slice(0, room - 1);
+  }
 
   // De regel onder de begroeting. Verandert alleen als de minuut of de agenda verandert.
   const next = $derived(nextUp(weeks, today, nowMinute));
@@ -195,6 +219,8 @@
       pickingGroup = false;
     }
     if (searchOpen && !target.closest(".search-wrap")) searchOpen = false;
+    // Klik naast de kaarten: geen kaart meer gekozen.
+    if (editing && !target.closest("[data-card], .dock, .hero")) selected = null;
   }
 
   // Escape sluit eerst het menu en pas daarna de bewerkmodus.
@@ -209,114 +235,308 @@
     if (adding) {
       adding = false;
       pickingGroup = false;
+    } else if (gesture) {
+      cancelGesture();
+    } else if (selected) {
+      selected = null;
     } else {
       stopEditing();
     }
+  }
+
+  // ---- Raster ----
+  // Vakjes van een vaste maat: een breder venster krijgt meer kolommen, geen bredere kaarten.
+  const GAP = 12;
+  const ROW = 92;
+  const MIN_CELL = 64;
+  let gridEl = $state<HTMLElement>();
+  let scroller = $state<HTMLElement>();
+  let cols = $state(BASE_COLS);
+
+  // Meet de breedte alleen als ze verandert (geen timer). De eerste meting komt voor het
+  // eerste beeld, dus de kaarten springen niet.
+  $effect(() => {
+    if (!gridEl) return;
+    const observer = new ResizeObserver(([entry]) => {
+      cols = Math.max(4, Math.floor((entry.contentRect.width + GAP) / (MIN_CELL + GAP)));
+    });
+    observer.observe(gridEl);
+    return () => observer.disconnect();
+  });
+
+  // In een smal venster schuiven kaarten die niet passen op. Wat je dan verplaatst, bewaren we
+  // zoals je het ziet.
+  const fitted = $derived(fitColumns(visible, cols));
+
+  /** Breedte en hoogte van een vakje met zijn tussenruimte, in pixels. */
+  function pitch() {
+    return { x: ((gridEl?.clientWidth ?? 0) + GAP) / cols, y: ROW + GAP };
+  }
+
+  function place(box: Box): string {
+    return `grid-column: ${box.x + 1} / span ${box.w}; grid-row: ${box.y + 1} / span ${box.h}`;
   }
 
   // ---- Bewerkmodus ----
   let editing = $state(false);
   let adding = $state(false);
   let pickingGroup = $state(false);
-  // Slepen met pointer events, niet met HTML drag and drop: dat start niet in de WebView van
-  // Windows zonder extra Tauri-instelling. Zo werkt het overal hetzelfde.
-  const DRAG_THRESHOLD = 5;
-  // Waar de muis neerging. Pas na een paar pixels is het slepen, anders is het een klik.
-  let press: { id: StartCardId; x: number; y: number } | null = null;
-  let dragId = $state<StartCardId | null>(null);
-  // Laatste kaart waarover we schoven. Zonder dit springen twee kaarten heen en weer.
-  let lastOver: StartCardId | null = null;
-  // Volgorde tijdens het slepen. Pas bij loslaten bewaren we ze.
-  let dragOrder = $state<StartCardId[] | null>(null);
-  // Na het slepen volgt nog een klik op de knop onder de muis. Die mag niets openen.
-  let justDragged = false;
-
-  const shown = $derived(dragOrder ?? visible);
+  // De kaart waarvoor de balk onderaan stijl en kleur toont.
+  let selected = $state<StartCardId | null>(null);
+  const selectedCard = $derived(editing ? (fitted.find((card) => card.id === selected) ?? null) : null);
 
   function stopEditing() {
     editing = false;
     adding = false;
     pickingGroup = false;
+    selected = null;
+    // De kaarten in leesvolgorde bewaren, zodat Tab ze in die volgorde afloopt.
+    const ordered = inReadingOrder(fitted);
+    if (fitted === visible && ordered.some((card, index) => card.id !== fitted[index].id)) onsave(ordered);
   }
 
-  // ---- Weghalen en terugzetten ----
-  // De indeling van voor het weghalen. Zes seconden lang kan je ze terugzetten.
-  const UNDO_MS = 6000;
-  let undo = $state<StartCardId[] | null>(null);
-  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+  // ---- Schuiven van de andere kaarten ----
+  // Een kaart die van plek verandert glijdt erheen: we onthouden waar ze stond, laten de
+  // indeling veranderen en spelen het verschil af als een transform (alleen transform, dus
+  // de browser hoeft niets opnieuw te tekenen).
+  const running = new Map<StartCardId, Animation>();
 
-  function remove(id: StartCardId) {
-    undo = visible;
-    clearTimeout(undoTimer);
-    undoTimer = setTimeout(() => (undo = null), UNDO_MS);
-    onsave(visible.filter((card) => card !== id));
+  function cardElements(): HTMLElement[] {
+    return [...(gridEl?.querySelectorAll<HTMLElement>("[data-card]") ?? [])];
   }
 
-  function undoRemove() {
-    if (!undo) return;
-    clearTimeout(undoTimer);
-    onsave(undo);
-    undo = null;
+  async function glide(change: () => void, skip?: StartCardId) {
+    const before = new Map(cardElements().map((el) => [el.dataset.card as StartCardId, el.getBoundingClientRect()]));
+    change();
+    await tick();
+    if (reduced()) return;
+    for (const el of cardElements()) {
+      const id = el.dataset.card as StartCardId;
+      const old = before.get(id);
+      if (id === skip || !old) continue;
+      // Een glijbeweging die nog loopt stopt hier: de nieuwe vertrekt van waar de kaart nu is.
+      running.get(id)?.cancel();
+      const now = el.getBoundingClientRect();
+      const dx = old.left - now.left;
+      const dy = old.top - now.top;
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      const animation = el.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], {
+        duration: MEDIUM,
+        easing: "cubic-bezier(0.2, 0.8, 0.2, 1)",
+      });
+      running.set(id, animation);
+      animation.finished.then(() => running.delete(id)).catch(() => {});
+    }
   }
 
-  // De pagina verlaten terwijl de melding er staat: de timer mag niet blijven lopen.
-  $effect(() => () => clearTimeout(undoTimer));
+  // ---- Slepen en groter trekken ----
+  // Met pointer events, niet met HTML drag and drop: dat start niet in de WebView van Windows.
+  const DRAG_THRESHOLD = 5;
+  // Bengelen: de kaart hangt aan het punt waar je ze vastpakt, als een slinger met een veer.
+  // Hoe sneller je opzij beweegt, hoe schuiner ze hangt. Stop je, dan schommelt ze uit.
+  const MAX_TILT = 13;
+  const TILT_PER_SPEED = 0.011;
+  const STIFFNESS = 150;
+  const DAMPING = 10;
+  const LIFT_SCALE = 1.03;
+  const EDGE = 44;
 
-  function add(id: StartCardId) {
-    onsave([...visible, id]);
-    adding = false;
-    pickingGroup = false;
-  }
+  type Gesture = {
+    type: "move" | "size";
+    id: StartCardId;
+    el: HTMLElement;
+    /** De indeling bij het begin. Elke stap rekent opnieuw vanaf hier, zo keren de buren
+     *  terug naar hun plek als je verder schuift. */
+    base: StartCard[];
+    origin: StartCard;
+    startX: number;
+    startY: number;
+    scrollStart: number;
+  };
 
-  // De gloed in een kaart volgt de muis. Een luisteraar op het hele raster, die alleen iets
-  // doet terwijl de muis beweegt: geen timer en geen lus. De kaart krijgt twee getallen,
-  // de CSS verschuift de gloed ermee (transform).
-  function glowMove(event: PointerEvent) {
-    if (editing || event.pointerType !== "mouse" || reduced()) return;
-    const card = (event.target as HTMLElement).closest<HTMLElement>(".card");
-    if (!card) return;
-    const box = card.getBoundingClientRect();
-    card.style.setProperty("--mx", `${Math.round(event.clientX - box.left)}px`);
-    card.style.setProperty("--my", `${Math.round(event.clientY - box.top)}px`);
+  // Waar de muis neerging. Pas na een paar pixels is het slepen, anders is het een klik.
+  let press: { id: StartCardId; el: HTMLElement; x: number; y: number } | null = null;
+  let gesture = $state.raw<Gesture | null>(null);
+  // De indeling terwijl je sleept of trekt. Pas bij loslaten bewaren we ze.
+  let live = $state.raw<StartCard[] | null>(null);
+  // De kaart die na het loslaten nog naar haar plek vliegt: ze blijft zolang bovenop liggen.
+  let landing = $state<StartCardId | null>(null);
+  // Na het slepen volgt nog een klik op wat onder de muis ligt. Die mag niets doen.
+  let justDragged = false;
+
+  const shown = $derived(live ?? fitted);
+  const moving = $derived(gesture?.type === "move" ? gesture : null);
+
+  // Voor de slinger. Gewone variabelen: ze veranderen elk beeldje en horen niet in de pagina.
+  let pointerX = 0;
+  let pointerY = 0;
+  let lastX = 0;
+  let lastTime = 0;
+  let velocity = 0;
+  let angle = 0;
+  let spin = 0;
+  let frame = 0;
+
+  function scrolled(g: Gesture): number {
+    return (scroller?.scrollTop ?? 0) - g.scrollStart;
   }
 
   function pointerDown(event: PointerEvent, id: StartCardId) {
-    if (!editing || event.button !== 0) return;
-    if ((event.target as HTMLElement).closest(".remove")) return;
-    press = { id, x: event.clientX, y: event.clientY };
+    if (!editing || event.button !== 0 || gesture) return;
+    if ((event.target as HTMLElement).closest(".remove, .grip")) return;
+    press = { id, el: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY };
+  }
+
+  function startMove(card: StartCard) {
+    if (!press) return;
+    const { el, x, y } = press;
+    const box = el.getBoundingClientRect();
+    // Het punt onder de muis wordt het scharnier.
+    el.style.transformOrigin = `${x - box.left}px ${y - box.top}px`;
+    gesture = { type: "move", id: card.id, el, base: fitted, origin: card, startX: x, startY: y, scrollStart: scroller?.scrollTop ?? 0 };
+    live = fitted;
+    selected = card.id;
+    velocity = angle = spin = 0;
+    lastX = x;
+    lastTime = performance.now();
+  }
+
+  function sizeDown(event: PointerEvent, card: StartCard) {
+    if (event.button !== 0 || gesture) return;
+    event.preventDefault();
+    const el = (event.currentTarget as HTMLElement).closest<HTMLElement>("[data-card]");
+    if (!el) return;
+    gesture = { type: "size", id: card.id, el, base: fitted, origin: card, startX: event.clientX, startY: event.clientY, scrollStart: scroller?.scrollTop ?? 0 };
+    live = fitted;
+    selected = card.id;
+  }
+
+  function sameBox(a: Box | undefined, b: Box | undefined): boolean {
+    return !!a && !!b && a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h;
+  }
+
+  /** Rekent uit waar de kaart nu zou landen (of hoe groot ze wordt) en schuift de rest opzij. */
+  function retarget(g: Gesture) {
+    const size = pitch();
+    const dx = pointerX - g.startX;
+    const dy = pointerY - g.startY + scrolled(g);
+    let next: StartCard[];
+    if (g.type === "move") {
+      const x = Math.round(g.origin.x + dx / size.x);
+      const y = Math.round(g.origin.y + dy / size.y);
+      next = moveCard(g.base, g.id, x, y, cols);
+    } else {
+      const wanted = clampSize(g.id, g.origin.w + Math.round(dx / size.x), g.origin.h + Math.round(dy / size.y));
+      next = resizeCard(g.base, g.id, wanted.w, wanted.h, cols);
+    }
+    const find = (cards: StartCard[] | null) => cards?.find((card) => card.id === g.id);
+    if (sameBox(find(next), find(live))) return;
+    glide(() => (live = next), g.id);
   }
 
   function pointerMove(event: PointerEvent) {
-    if (!press) return;
-    if (!dragId) {
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    if (!gesture && press) {
       if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD) return;
-      dragId = press.id;
-      dragOrder = [...visible];
+      const card = fitted.find((entry) => entry.id === press?.id);
+      if (card) startMove(card);
     }
-    const under = document.elementFromPoint(event.clientX, event.clientY)?.closest<HTMLElement>("[data-card]");
-    const target = under?.dataset.card;
-    if (!target || !dragOrder) return;
-    // Terug boven de eigen kaart: dan mag dezelfde buurkaart weer wisselen.
-    if (target === dragId) {
-      lastOver = null;
-      return;
-    }
-    if (target === lastOver) return;
-    lastOver = target;
-    dragOrder = moveCard(dragOrder, dragId, target);
+    if (!gesture) return;
+    retarget(gesture);
+    if (gesture.type === "move" && !frame) frame = requestAnimationFrame(swing);
   }
 
-  function pointerUp() {
-    if (dragId && dragOrder) {
-      onsave(dragOrder);
-      justDragged = true;
-      // Volgt er geen klik, dan mag de volgende klik gewoon weer werken.
-      setTimeout(() => (justDragged = false), 0);
+  /** Een beeldje van de slinger. Loopt alleen terwijl je een kaart vasthebt en ze nog beweegt. */
+  function swing(time: number) {
+    frame = 0;
+    const g = gesture;
+    if (!g || g.type !== "move") return;
+    const dt = Math.min(Math.max((time - lastTime) / 1000, 0.001), 0.05);
+    velocity += ((pointerX - lastX) / dt - velocity) * 0.3;
+    lastX = pointerX;
+    lastTime = time;
+
+    const target = reduced() ? 0 : Math.max(-MAX_TILT, Math.min(MAX_TILT, velocity * TILT_PER_SPEED));
+    spin += (-STIFFNESS * (angle - target) - DAMPING * spin) * dt;
+    angle = reduced() ? 0 : angle + spin * dt;
+
+    // Aan de rand van het venster schuift de pagina mee, zodat je ook verder kan neerzetten.
+    const view = scroller?.getBoundingClientRect();
+    const edge = !view ? 0 : pointerY > view.bottom - EDGE ? 1 : pointerY < view.top + EDGE ? -1 : 0;
+    if (edge && scroller) {
+      const before = scroller.scrollTop;
+      scroller.scrollTop += edge * 9;
+      if (scroller.scrollTop !== before) retarget(g);
     }
+
+    const dx = pointerX - g.startX;
+    const dy = pointerY - g.startY + scrolled(g);
+    g.el.style.transform = `translate(${dx}px, ${dy}px) rotate(${angle.toFixed(2)}deg) scale(${LIFT_SCALE})`;
+
+    const swinging = Math.abs(angle) > 0.05 || Math.abs(spin) > 0.5 || Math.abs(velocity) > 2;
+    if (swinging || edge) frame = requestAnimationFrame(swing);
+  }
+
+  function endGesture(): Gesture | null {
+    const g = gesture;
+    cancelAnimationFrame(frame);
+    frame = 0;
     press = null;
-    dragId = null;
-    dragOrder = null;
-    lastOver = null;
+    return g;
+  }
+
+  /** De kaart vliegt van waar ze hangt naar haar vakje en veert daar even na. */
+  function land(g: Gesture, from: string) {
+    const { el, id } = g;
+    el.style.transform = "";
+    landing = id;
+    const flight = el.animate([{ transform: from }, { transform: "translate(0px, 0px) rotate(0deg) scale(1)" }], {
+      duration: ms(280),
+      easing: "cubic-bezier(0.2, 1.35, 0.4, 1)",
+    });
+    const done = () => {
+      el.style.transformOrigin = "";
+      if (landing === id) landing = null;
+    };
+    flight.finished.then(done).catch(done);
+  }
+
+  async function pointerUp() {
+    const g = endGesture();
+    if (!g) return;
+    const final = trimRows(live ?? g.base);
+    justDragged = true;
+    // Volgt er geen klik, dan mag de volgende klik gewoon weer werken.
+    setTimeout(() => (justDragged = false), 0);
+
+    const end = final.find((card) => card.id === g.id) ?? g.origin;
+    const size = pitch();
+    const dx = pointerX - g.startX + (g.origin.x - end.x) * size.x;
+    const dy = pointerY - g.startY + scrolled(g) + (g.origin.y - end.y) * size.y;
+    const from = `translate(${dx}px, ${dy}px) rotate(${angle.toFixed(2)}deg) scale(${LIFT_SCALE})`;
+
+    await glide(() => {
+      gesture = null;
+      live = null;
+      onsave(final);
+    }, g.id);
+    if (g.type === "move") land(g, from);
+  }
+
+  /** Escape tijdens het slepen: alles terug zoals het stond. */
+  function cancelGesture() {
+    const g = endGesture();
+    if (!g) return;
+    const dx = pointerX - g.startX;
+    const dy = pointerY - g.startY + scrolled(g);
+    const from = `translate(${dx}px, ${dy}px) rotate(${angle.toFixed(2)}deg) scale(${LIFT_SCALE})`;
+    glide(() => {
+      gesture = null;
+      live = null;
+    }, g.id).then(() => {
+      if (g.type === "move") land(g, from);
+    });
   }
 
   function swallowClick(event: MouseEvent) {
@@ -326,14 +546,133 @@
     justDragged = false;
   }
 
-  // Ook zonder muis: pijltjes verplaatsen de kaart met de focus, Delete haalt hem weg.
-  function cardKey(event: KeyboardEvent, id: StartCardId) {
+  // Ook zonder muis: pijltjes verplaatsen de kaart met de focus een vakje, Shift met een
+  // pijltje maakt ze groter of kleiner, Delete haalt ze weg.
+  const STEPS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+
+  function cardKey(event: KeyboardEvent, card: StartCard) {
     if (!editing || event.target !== event.currentTarget) return;
-    if (event.key === "ArrowLeft" || event.key === "ArrowUp") onsave(stepCard(visible, id, -1));
-    else if (event.key === "ArrowRight" || event.key === "ArrowDown") onsave(stepCard(visible, id, 1));
-    else if (event.key === "Delete" || event.key === "Backspace") remove(id);
-    else return;
+    const step = STEPS[event.key];
+    if (step && event.shiftKey) {
+      const wanted = clampSize(card.id, card.w + step[0], card.h + step[1]);
+      const next = trimRows(resizeCard(fitted, card.id, wanted.w, wanted.h, cols));
+      selected = card.id;
+      glide(() => onsave(next), card.id);
+    } else if (step) {
+      const next = trimRows(moveCard(fitted, card.id, card.x + step[0], card.y + step[1], cols));
+      selected = card.id;
+      glide(() => onsave(next));
+    } else if (event.key === "Delete" || event.key === "Backspace") {
+      remove(card.id);
+    } else if (event.key === "Enter" || event.key === " ") {
+      selected = card.id;
+    } else {
+      return;
+    }
     event.preventDefault();
+  }
+
+  // ---- Weghalen en terugzetten ----
+  // De indeling van voor het weghalen. Zes seconden lang kan je ze terugzetten.
+  const UNDO_MS = 6000;
+  let undo = $state<StartCard[] | null>(null);
+  let undoTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function remove(id: StartCardId) {
+    undo = fitted;
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(() => (undo = null), UNDO_MS);
+    if (selected === id) selected = null;
+    const rest = trimRows(fitted.filter((card) => card.id !== id));
+    glide(() => onsave(rest));
+  }
+
+  function undoRemove() {
+    if (!undo) return;
+    clearTimeout(undoTimer);
+    onsave(undo);
+    undo = null;
+  }
+
+  // De pagina verlaten terwijl de melding er staat of je een kaart vasthebt: niets mag blijven lopen.
+  $effect(() => () => {
+    clearTimeout(undoTimer);
+    cancelAnimationFrame(frame);
+  });
+
+  function add(id: StartCardId) {
+    onsave(addCard(fitted, id, cols));
+    adding = false;
+    pickingGroup = false;
+    selected = id;
+  }
+
+  function has(id: StartCardId): boolean {
+    return visible.some((card) => card.id === id);
+  }
+
+  // ---- Stijl en kleur ----
+  const STYLE_CHOICES: { style: CardStyle; label: string; hint: string }[] = [
+    { style: "glass", label: "Glas", hint: "Rustig, zonder kleur" },
+    { style: "tint", label: "Tint", hint: "Een zachte tint van de kleur" },
+    { style: "solid", label: "Vol", hint: "De volle kleur" },
+  ];
+
+  // De kleur van elk logo, een keer berekend per logo (zie tone.ts).
+  let logoTones = $state<Record<number, { icon: string; color: string }>>({});
+
+  $effect(() => {
+    for (const { id, icon } of links) {
+      if (!icon || untrack(() => logoTones[id]?.icon === icon)) continue;
+      logoColor(icon).then((color) => {
+        if (color) logoTones[id] = { icon, color };
+      });
+    }
+  });
+
+  /** De kleur van het logo van deze link, of zijn eigen kleur zolang er geen logo is. */
+  function logoTone(link: Link | undefined): string {
+    if (!link) return COLOR_HEX.blue;
+    const tone = logoTones[link.id];
+    return tone && tone.icon === link.icon ? tone.color : COLOR_HEX[link.color];
+  }
+
+  function toneOf(card: StartCard): string {
+    const named = cardColor(card);
+    return named ? COLOR_HEX[named] : logoTone(findLink(card.id));
+  }
+
+  function restyle(patch: { style?: CardStyle; color?: ColorName | null }) {
+    onsave(
+      fitted.map((card) => {
+        if (card.id !== selected) return card;
+        const next = { ...card };
+        if (patch.style) next.style = patch.style;
+        // Een kleur kiezen op een glazen kaart zou niets tonen: dan krijgt ze meteen een tint.
+        if (patch.color !== undefined && cardStyle(card) === "glass") next.style = "tint";
+        if (patch.color === null) delete next.color;
+        else if (patch.color) next.color = patch.color;
+        return next;
+      }),
+    );
+  }
+
+  const KIND_LABELS: Record<CardKind, string> = { canvas: "Canvas", outlook: "Vandaag", clock: "Klok", photo: "Foto", link: "Link", group: "Map" };
+
+  function cardLabel(id: StartCardId): string {
+    const kind = cardKind(id);
+    if (kind === "link") return findLink(id)?.name ?? "Link";
+    if (kind === "group") return groupName(id);
+    return KIND_LABELS[kind];
+  }
+
+  /** Alleen de naam van de site, nooit de hele link: daar kan een sleutel in zitten. */
+  function host(url: string): string {
+    try {
+      return new URL(url).host.replace(/^www\./, "");
+    } catch {
+      return "";
+    }
   }
 
   // ---- Kaart toevoegen ----
@@ -347,7 +686,7 @@
     { kind: "group", label: "Map", hint: "Een groep links", color: "orange", icon: "folder" },
   ];
 
-  const missingGroups = $derived(groupNames(links).filter((name) => !visible.includes(`group:${name}`)));
+  const missingGroups = $derived(groupNames(links).filter((name) => !has(`group:${name}`)));
 
   function choose(kind: CardKind) {
     if (kind === "link") {
@@ -361,7 +700,7 @@
   }
 
   function chosen(kind: CardKind): boolean {
-    return SINGLE_CARDS.includes(kind) && visible.includes(kind);
+    return SINGLE_CARDS.includes(kind) && has(kind);
   }
 
   function findLink(id: StartCardId): Link | undefined {
@@ -372,14 +711,20 @@
     return links.filter((link) => link.group === groupName(id));
   }
 
-  // In de bewerkmodus opent een klik op een link het venster om hem aan te passen.
+  // In de bewerkmodus opent een klik op een link in een map het venster om hem aan te passen.
   function clickLink(link: Link) {
     if (editing) onlink(link);
     else onopen(link);
   }
 </script>
 
-<svelte:window onpointermove={pointerMove} onpointerup={pointerUp} onpointerdown={closeOnOutside} onkeydown={escapeKey} />
+<svelte:window
+  onpointermove={pointerMove}
+  onpointerup={pointerUp}
+  onpointercancel={cancelGesture}
+  onpointerdown={closeOnOutside}
+  onkeydown={escapeKey}
+/>
 
 {#snippet tile(link: Link, size: number)}
   {#if link.icon}
@@ -389,7 +734,7 @@
   {/if}
 {/snippet}
 
-<div class="start" class:editing>
+<div class="start" class:editing bind:this={scroller}>
   <header class="hero">
     <div class="hello">
       <h1>{greeting}</h1>
@@ -406,7 +751,7 @@
     </div>
 
     {#if editing}
-      <p class="edit-hint">Sleep een kaart om hem te verplaatsen</p>
+      <p class="edit-hint">Sleep een kaart, trek aan haar hoek</p>
       <div class="add-wrap">
         <button class="btn" aria-expanded={adding} onclick={() => ((adding = !adding), (pickingGroup = false))}>
           <Icon name="plus" size={13} /> Kaart toevoegen
@@ -501,34 +846,56 @@
     {/if}
   </header>
 
-  <div class="grid" role={editing ? "list" : undefined} onpointermove={glowMove}>
-    {#each shown as id, index (id)}
+  <div
+    class="grid"
+    role={editing ? "list" : undefined}
+    bind:this={gridEl}
+    style="--cols: {cols}; --rows: {rowsUsed(shown) + (gesture ? 2 : editing ? 1 : 0)}"
+  >
+    {#if moving}
+      {@const target = shown.find((card) => card.id === moving.id)}
+      <!-- Het vakje waar de kaart landt als je nu loslaat. -->
+      {#if target}<div class="slot" style={place(target)}></div>{/if}
+    {/if}
+
+    {#each shown as card, index (card.id)}
+      {@const id = card.id}
       {@const kind = cardKind(id)}
-      {@const size = cardSize(id)}
-      <!-- In de bewerkmodus krijgt een kaart de focus: pijltjes verplaatsen hem, Delete haalt hem weg. -->
+      {@const tone = toneOf(card)}
+      <!-- De kaart die je vasthebt blijft in haar oude vakje staan en volgt de muis met een transform. -->
+      {@const box = moving?.id === id ? moving.origin : card}
+      <!-- In de bewerkmodus krijgt een kaart de focus: pijltjes verplaatsen ze, Delete haalt ze weg. -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div
         class="card {kind}"
-        class:dragging={dragId === id}
-        style="grid-column: span {size.cols}; grid-row: span {size.rows}"
+        class:dragging={moving?.id === id}
+        class:landing={landing === id}
+        class:selected={editing && selected === id}
+        data-style={cardStyle(card)}
+        style="{place(box)}; --card-color: {tone}; --on-card: {textOn(tone)}"
         role={editing ? "listitem" : undefined}
         tabindex={editing ? 0 : undefined}
         data-card={id}
         onpointerdown={(event) => pointerDown(event, id)}
         onclickcapture={swallowClick}
-        onkeydown={(event) => cardKey(event, id)}
-        animate:flip={{ duration: ms(MEDIUM) }}
+        onclick={() => editing && (selected = id)}
+        onkeydown={(event) => cardKey(event, card)}
         in:pop={{ from: 0.97, delay: introDelay(index) }}
         out:pop={{ from: 0.9, duration: FAST }}
       >
-        <span class="glow" aria-hidden="true"></span>
         {#if editing}
           <button class="remove" aria-label="Kaart weghalen" title="Weghalen" onclick={() => remove(id)}>
             <Icon name="minus" size={12} />
           </button>
+          <!-- Trek aan de hoek om de kaart groter of kleiner te maken. Met het toetsenbord: Shift en een pijltje. -->
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <span class="grip" title="Trek om de grootte te kiezen" onpointerdown={(event) => sizeDown(event, card)}>
+            <Icon name="grip" size={14} />
+          </span>
         {/if}
 
         {#if kind === "canvas"}
+          {@const deadlines = allDeadlines.slice(0, deadlineRoom(card.h))}
           <h2><span class="mini" data-color={kindInfo("canvas").color}><Icon name={kindInfo("canvas").icon} size={11} /></span> Canvas</h2>
           {#if missing("canvas")}
             <button class="btn small connect" onclick={() => onconnect("canvas")}>Canvas koppelen</button>
@@ -551,6 +918,7 @@
           </div>
           {/if}
         {:else if kind === "outlook"}
+          {@const lessons = lessonsFor(card.h)}
           <h2><span class="mini" data-color="blue"><Icon name="calendar" size={11} /></span> Vandaag</h2>
           {#if missing("outlook") && allLessons.length === 0}
             <button class="btn small connect" onclick={() => onconnect("outlook")}>Outlook koppelen</button>
@@ -574,7 +942,7 @@
           </div>
           {/if}
         {:else if kind === "clock"}
-          <div class="clock">
+          <div class="clock" class:big={card.h > 1}>
             <span class="time">{clock}</span>
             <span class="quiet">{weeks[0] ? `Week ${weeks[0].week_number}` : ""}</span>
           </div>
@@ -591,9 +959,16 @@
         {:else if kind === "link"}
           {@const link = findLink(id)}
           {#if link}
-            <button class="link-card" title={link.url} onclick={() => clickLink(link)}>
-              {@render tile(link, 30)}
-              <span class="link-name">{link.name}</span>
+            <button class="link-card" class:tall={card.h > 1} class:tiny={card.w === 1} title={link.url} onclick={() => onopen(link)}>
+              <!-- Het logo nog eens, groot en vaag in de hoek: zo krijgt elke kaart haar eigen gezicht. -->
+              <span class="mark" aria-hidden="true">
+                {#if link.icon}<img src={link.icon} alt="" />{:else}{link.letter}{/if}
+              </span>
+              {@render tile(link, card.h > 1 ? 40 : card.w === 1 ? 32 : 30)}
+              <span class="link-text">
+                <span class="link-name">{link.name}</span>
+                {#if card.w > 1}<span class="link-host">{host(link.url)}</span>{/if}
+              </span>
               <span class="go" aria-hidden="true"><Icon name="arrowUpRight" size={14} /></span>
             </button>
           {/if}
@@ -628,10 +1003,67 @@
     {/if}
   </div>
 
-  {#if undo}
-    <div class="undo" role="status">
-      <span>Kaart weggehaald</span>
-      <button onclick={undoRemove}><Icon name="undo" size={13} /> Ongedaan maken</button>
+  {#if undo || editing}
+    <div class="bottom">
+      {#if undo}
+        <div class="undo" role="status">
+          <span>Kaart weggehaald</span>
+          <button onclick={undoRemove}><Icon name="undo" size={13} /> Ongedaan maken</button>
+        </div>
+      {/if}
+      {#if editing}
+        <!-- Stijl en kleur van de gekozen kaart. Onderaan, zodat de kaarten zelf vrij blijven. -->
+        <div class="dock" role="toolbar" aria-label="Kaart aanpassen">
+          {#if selectedCard}
+            {@const kind = cardKind(selectedCard.id)}
+            {@const style = cardStyle(selectedCard)}
+            <strong class="dock-name">{cardLabel(selectedCard.id)}</strong>
+            {#if kind !== "photo"}
+              <div class="seg" role="group" aria-label="Stijl">
+                {#each STYLE_CHOICES as choice (choice.style)}
+                  <button
+                    class:selected={style === choice.style}
+                    aria-pressed={style === choice.style}
+                    title={choice.hint}
+                    onclick={() => restyle({ style: choice.style })}>{choice.label}</button
+                  >
+                {/each}
+              </div>
+              <span class="dots" style="--dot-size: 14px">
+                {#if kind === "link"}
+                  <button
+                    class="auto"
+                    class:chosen={!selectedCard.color}
+                    aria-pressed={!selectedCard.color}
+                    title="De kleur van het logo"
+                    onclick={() => restyle({ color: null })}
+                  >
+                    <span class="auto-dot" style="background: {logoTone(findLink(selectedCard.id))}"></span> Logo
+                  </button>
+                {/if}
+                {#each COLORS as color (color)}
+                  <button
+                    class="dot-btn"
+                    class:chosen={cardColor(selectedCard) === color}
+                    data-color={color}
+                    aria-label={COLOR_NAMES[color]}
+                    aria-pressed={cardColor(selectedCard) === color}
+                    title={COLOR_NAMES[color]}
+                    onclick={() => restyle({ color })}
+                  ></button>
+                {/each}
+              </span>
+            {/if}
+            {#if kind === "link"}
+              {@const link = findLink(selectedCard.id)}
+              {#if link}<button class="btn small" onclick={() => onlink(link)}>Link aanpassen</button>{/if}
+            {/if}
+            <button class="btn small" onclick={() => remove(selectedCard.id)}><Icon name="trash" size={13} /> Weghalen</button>
+          {:else}
+            <span class="dock-hint">Klik op een kaart voor stijl en kleur. Sleep om te verplaatsen, trek aan de hoek voor de grootte.</span>
+          {/if}
+        </div>
+      {/if}
     </div>
   {/if}
 </div>
@@ -645,6 +1077,7 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+    scrollbar-width: thin;
     /* Wat ruimte opzij binnen het scrollvak, anders snijdt het de min-knopjes van de eerste kolom af. */
     margin: 0 -8px;
     padding: 0 8px;
@@ -917,37 +1350,39 @@
     color: var(--label);
   }
 
-  /* 12 kolommen. "dense" vult gaten op met kleinere kaarten die later komen. */
+  /* Elke kaart heeft een eigen plek (grid-column en grid-row in de style). Het aantal kolommen
+     komt uit de breedte van het venster (--cols, zie het script). */
   .grid {
+    --gap: 12px;
+    --row: 92px;
+    position: relative;
     display: grid;
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-auto-rows: 92px;
-    grid-auto-flow: row dense;
-    gap: 12px;
+    grid-template-columns: repeat(var(--cols), minmax(0, 1fr));
+    grid-template-rows: repeat(var(--rows), var(--row));
+    grid-auto-rows: var(--row);
+    gap: var(--gap);
   }
 
-  /* Smal venster: minder kolommen, zodat een kaart van 4 breed een halve of hele rij vult
-     in plaats van te krimpen tot ze onleesbaar is. De kaarten zelf weten hier niets van. */
-  @container start (max-width: 760px) {
-    .grid {
-      grid-template-columns: repeat(8, minmax(0, 1fr));
-    }
+  /* Bewerkmodus: een stip op elk kruispunt van het raster, zodat je ziet waar een kaart kan liggen. */
+  .editing .grid {
+    --step: calc((100% + var(--gap)) / var(--cols));
+    background-image: radial-gradient(circle, var(--field-border) 1.3px, transparent 1.7px);
+    background-size: var(--step) calc(var(--row) + var(--gap));
+    background-position: calc(var(--step) / -2 - var(--gap) / 2) calc((var(--row) + var(--gap)) / -2 - var(--gap) / 2);
+  }
 
+  @container start (max-width: 760px) {
     .search {
       width: 220px;
     }
 
-    /* Geen plaats naast de knoppen: de gestippelde randen zeggen het ook. */
+    /* Geen plaats naast de knoppen: de stippen zeggen het ook. */
     .edit-hint {
       display: none;
     }
   }
 
   @container start (max-width: 500px) {
-    .grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
-
     .dot,
     .next {
       display: none;
@@ -962,103 +1397,109 @@
     min-width: 0;
     box-sizing: border-box;
     padding: 12px 14px;
-    border-radius: 14px;
+    border-radius: 16px;
     background: var(--bg-panel);
-  }
-
-  /* Leven onder de muis. Elke kaart komt een klein beetje omhoog en krijgt een schaduw.
-     De schaduw is een eigen laagje dat vervaagt: een box-shadow zelf animeren zou de kaart
-     elk beeldje opnieuw laten tekenen. In de bewerkmodus liggen de kaarten stil. */
-  .card {
+    /* Eigen stapel, zodat wat in de kaart ligt nooit boven een andere kaart komt. */
     isolation: isolate;
-    transition: transform var(--dur-medium) var(--ease-out);
   }
 
-  .card::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: var(--card-lift-shadow);
-    opacity: 0;
-    transition: opacity var(--dur-medium) var(--ease-out);
-    pointer-events: none;
+  /* Tint: een zacht verloop van de kleur van de kaart, met een dunne lijn in dezelfde kleur. */
+  .card[data-style="tint"] {
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--card-color) 30%, var(--bg-panel)),
+      color-mix(in srgb, var(--card-color) 9%, var(--bg-panel))
+    );
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--card-color) 16%, transparent);
   }
 
-  /* Een strookje onder de kaart dat mee omhoog gaat. Zonder dit valt de muis aan de
-     onderrand van de kaart af zodra ze stijgt, en gaat ze knipperen. */
-  .card::before {
-    content: "";
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: -4px;
-    height: 4px;
+  /* Vol: de kleur zelf. De tekst (--on-card) is wit of donker, wat het best leest (tone.ts).
+     De grijzen en de accentkleur van de app worden hier tinten van die tekstkleur. */
+  .card[data-style="solid"] {
+    --label: var(--on-card);
+    --label-2: color-mix(in srgb, var(--on-card) 76%, transparent);
+    --accent-text: var(--on-card);
+    --bg-control: color-mix(in srgb, var(--on-card) 16%, transparent);
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--card-color) 86%, #fff),
+      var(--card-color) 55%,
+      color-mix(in srgb, var(--card-color) 82%, #000)
+    );
+    color: var(--on-card);
   }
 
-  .start:not(.editing) .card:hover {
-    transform: translateY(-2px);
-  }
-
-  .start:not(.editing) .card:hover::after {
-    opacity: 1;
-  }
-
-  /* Een link is een knop van een hele kaart: die stijgt iets meer en geeft mee als je klikt. */
-  .start:not(.editing) .card.link:hover {
-    transform: translateY(-3px);
-  }
-
-  .start:not(.editing) .card.link:active {
-    transform: translateY(-1px) scale(0.985);
-  }
-
-  /* De gloed: een ronde vlek achter de inhoud die naar de muis schuift (--mx en --my komen
-     uit glowMove). Het vakje eromheen knipt hem af op de ronde hoeken van de kaart. */
-  .glow {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    overflow: hidden;
-    border-radius: inherit;
-    pointer-events: none;
-  }
-
-  .glow::before {
-    content: "";
-    position: absolute;
-    top: -140px;
-    left: -140px;
-    width: 280px;
-    height: 280px;
-    border-radius: 50%;
-    background: radial-gradient(closest-side, var(--card-glow), transparent);
-    transform: translate(var(--mx, 0px), var(--my, 0px));
-    opacity: 0;
-    transition: opacity var(--dur-slow) var(--ease-out);
-  }
-
-  .start:not(.editing) .card:hover .glow::before {
-    opacity: 1;
-  }
-
-  /* Bewerkmodus: gestippelde rand, zodat je ziet dat de kaarten nu los liggen. */
+  /* Bewerkmodus: de kaarten liggen los. Ze krijgen een schaduw en een eigen laag (will-change),
+     zodat oppakken meteen soepel gaat: de browser heeft alles dan al klaar. */
   .editing .card {
-    outline: 1.5px dashed var(--field-border);
-    outline-offset: -1.5px;
     cursor: grab;
     user-select: none;
+    touch-action: none;
+    will-change: transform;
+    box-shadow: 0 10px 26px -14px rgb(0 0 0 / 0.3);
+  }
+
+  .editing .card[data-style="tint"] {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--card-color) 16%, transparent),
+      0 10px 26px -14px rgb(0 0 0 / 0.3);
+  }
+
+  /* Wat in een kaart zit doet niets in de bewerkmodus: een klik kiest de kaart, slepen verplaatst ze.
+     Links in een map blijven aanklikbaar om ze aan te passen. */
+  .editing .card :is(.entry, .lesson, .link-card, .connect, .photo .btn) {
+    pointer-events: none;
+  }
+
+  .card.selected {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  /* De kaart die je vasthebt: bovenop, met een diepere schaduw. De plek zelf komt uit het script. */
+  .card.dragging,
+  .card.landing {
+    z-index: 20;
   }
 
   .card.dragging {
-    opacity: 0.4;
+    cursor: grabbing;
+    box-shadow: 0 10px 26px -14px rgb(0 0 0 / 0.75);
+  }
+
+  /* Hier landt de kaart als je loslaat. */
+  .slot {
+    border-radius: 16px;
+    border: 2px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+  }
+
+  /* De hoek waaraan je de kaart groter of kleiner trekt. */
+  .grip {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 8px 0 16px 0;
+    color: var(--label-2);
+    cursor: nwse-resize;
+    touch-action: none;
+  }
+
+  .grip:hover {
+    background: var(--bg-control);
+    color: var(--accent);
   }
 
   .remove {
     position: absolute;
     top: -6px;
     left: -6px;
-    z-index: 1;
+    z-index: 2;
     display: grid;
     place-items: center;
     width: 20px;
@@ -1072,6 +1513,11 @@
 
   .remove:hover {
     background: var(--status-failed);
+  }
+
+  /* Het knopje verschijnt bij de kaart onder de muis of de gekozen kaart, niet op alle tegelijk. */
+  .card:not(:hover, .selected, :focus-visible) .remove {
+    visibility: hidden;
   }
 
   h2 {
@@ -1204,6 +1650,10 @@
     flex: 1;
   }
 
+  .clock.big .time {
+    font-size: 56px;
+  }
+
   .time {
     font-size: 34px;
     font-weight: 300;
@@ -1220,13 +1670,6 @@
     flex: 1;
     background-size: cover;
     background-position: center;
-    transition: transform var(--dur-slow) var(--ease-out);
-  }
-
-  /* De foto in de kaart komt een beetje dichterbij. Dit is de kleine afbeelding in de kaart,
-     niet de achtergrond van het venster: die beweegt nooit. */
-  .start:not(.editing) .card.photo:hover .photo:not(.empty) {
-    transform: scale(1.05);
   }
 
   .photo.empty {
@@ -1251,6 +1694,7 @@
   }
 
   .link-card {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 10px;
@@ -1258,9 +1702,35 @@
     min-width: 0;
     padding: 0 12px;
     border: none;
-    border-radius: 14px;
+    border-radius: 16px;
     background: none;
     text-align: left;
+    /* Knipt het grote logo in de hoek af op de ronde rand van de kaart. */
+    overflow: hidden;
+  }
+
+  /* Hoge kaart: logo boven, naam onderaan. */
+  .link-card.tall {
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: space-between;
+    padding: 14px;
+  }
+
+  /* Een vakje groot: alleen logo en naam, zoals een app op een telefoon. */
+  .link-card.tiny {
+    flex-direction: column;
+    justify-content: center;
+    gap: 5px;
+    padding: 6px 4px;
+    text-align: center;
+  }
+
+  .link-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    max-width: 100%;
   }
 
   .link-name {
@@ -1270,11 +1740,72 @@
     font-weight: 600;
   }
 
+  .tall .link-name {
+    font-size: 16px;
+  }
+
+  .tiny .link-name {
+    font-size: 11px;
+  }
+
+  .link-host {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--label-2);
+  }
+
+  /* Het grote, vage logo rechts. Achter de tekst, en nooit aanklikbaar. */
+  .mark {
+    position: absolute;
+    right: -20px;
+    bottom: -26px;
+    z-index: -1;
+    display: grid;
+    place-items: center;
+    width: 78px;
+    height: 78px;
+    font-size: 76px;
+    font-weight: 800;
+    line-height: 1;
+    color: var(--card-color);
+    opacity: 0.13;
+    transform: rotate(-12deg);
+    transition: transform var(--dur-slow) var(--ease-out);
+    pointer-events: none;
+  }
+
+  .mark img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .tall .mark {
+    right: -22px;
+    bottom: -28px;
+    width: 150px;
+    height: 150px;
+    font-size: 140px;
+  }
+
+  .tiny .mark,
+  .card[data-style="glass"] .mark {
+    display: none;
+  }
+
+  .card[data-style="solid"] .mark {
+    color: var(--on-card);
+    opacity: 0.2;
+  }
+
   /* Pijltje dat pas verschijnt onder de muis: deze kaart opent een site. */
   .go {
+    position: absolute;
+    top: 10px;
+    right: 10px;
     display: flex;
-    flex-shrink: 0;
-    margin-left: auto;
     color: var(--label-2);
     opacity: 0;
     transform: translate(-5px, 5px);
@@ -1283,29 +1814,41 @@
       transform var(--dur-medium) var(--ease-out);
   }
 
+  .tiny .go {
+    display: none;
+  }
+
+  /* Leven onder de muis, zonder dat de kaart zelf beweegt of een schaduw krijgt: dat liet de
+     app haperen bij de eerste keer na het opstarten (REPORT.md, 2026-12-09). Alleen kleine
+     dingen verschuiven: het logo, het pijltje, het grote logo in de hoek. Niets wordt groter. */
   .start:not(.editing) .link-card:hover .go {
     opacity: 1;
     transform: none;
   }
 
-  /* Het logo groeit een beetje, in een map komt het ook wat omhoog. */
   .link-card :global(.tile),
   .app :global(.tile) {
     transition: transform var(--dur-medium) var(--ease-out);
   }
 
-  .start:not(.editing) .link-card:hover :global(.tile) {
-    transform: scale(1.1);
+  .start:not(.editing) .link-card:hover :global(.tile),
+  .start:not(.editing) .app:hover :global(.tile) {
+    transform: translateY(-2px);
   }
 
-  .start:not(.editing) .app:hover :global(.tile) {
-    transform: translateY(-2px) scale(1.1);
+  .start:not(.editing) .link-card:hover .mark {
+    transform: translate(-6px, -4px) rotate(-12deg);
+  }
+
+  .start:not(.editing) .link-card:active :global(.tile) {
+    transform: translateY(0);
   }
 
   /* Meer dan twee rijen links: de map scrolt, zodat geen link (of "Toevoegen") buiten de kaart valt. */
   .apps {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    /* Een bredere map toont meer links naast elkaar. */
+    grid-template-columns: repeat(auto-fill, minmax(62px, 1fr));
     gap: 6px;
     min-height: 0;
     overflow-y: auto;
@@ -1367,7 +1910,7 @@
 
   .empty-start {
     grid-column: 1 / -1;
-    grid-row: span 2;
+    grid-row: 1 / span 2;
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1386,20 +1929,72 @@
     margin-top: 8px;
   }
 
-  /* Blijft onderaan in beeld terwijl je scrolt. Op een eigen vlak, nooit op de foto. */
-  .undo {
+  /* Blijft onderaan in beeld terwijl je scrolt: de melding na het weghalen en, in de
+     bewerkmodus, de balk met stijl en kleur. Op een eigen vlak, nooit op de foto. */
+  .bottom {
     position: sticky;
     bottom: 8px;
+    z-index: 30;
     align-self: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    margin-top: auto;
+  }
+
+  .undo,
+  .dock {
     display: flex;
     align-items: center;
     gap: 12px;
-    margin-top: auto;
     padding: 8px 8px 8px 14px;
-    border-radius: 10px;
+    border-radius: 12px;
     background: var(--bg-card);
     box-shadow: var(--shadow-popover);
     font-size: 12px;
+  }
+
+  .dock {
+    flex-wrap: wrap;
+    justify-content: center;
+    min-height: 30px;
+  }
+
+  .dock-name {
+    max-width: 160px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dock-hint {
+    padding-right: 6px;
+    color: var(--label-2);
+  }
+
+  /* "Logo": de kleur die uit het logo van de link komt. */
+  .auto {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px 0 6px;
+    border: none;
+    border-radius: 11px;
+    background: var(--bg-control);
+    font-size: 11px;
+  }
+
+  .auto.chosen {
+    box-shadow: 0 0 0 1.5px var(--accent);
+  }
+
+  .auto-dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
   }
 
   .undo button {

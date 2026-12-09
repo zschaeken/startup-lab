@@ -171,13 +171,30 @@ function buildMonth(offsetMonths: number) {
   return { month: dateText(first), weeks };
 }
 
+// Verzonnen logo's voor een paar demo-links, als kleine SVG. De rest houdt een letter.
+const DEMO_LOGOS: Record<string, [string, string]> = {
+  Canvas: ["#e4060f", "M16 7a9 9 0 1 0 9 9M16 12a4 4 0 1 0 4 4"],
+  Outlook: ["#0f6cbd", "M7 10h18v12H7zM7 10l9 7 9-7"],
+  Loonbrieven: ["#1f9d55", "M10 7h12v18H10zM13 12h6M13 16h6M13 20h3"],
+  Planning: ["#17171a", "M8 9h16v15H8zM8 14h16M12 6v5M20 6v5"],
+  Teams: ["#5b5fc7", "M9 11h14M16 11v12"],
+};
+
+function demoIcon(name: string): string | null {
+  const logo = DEMO_LOGOS[name];
+  if (!logo) return null;
+  const [color, path] = logo;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${color}"/><path d="${path}" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 function buildLinks(): Link[] {
   if (isEmpty()) return [];
   const links: Link[] = [];
   const add = (name: string, group: string, favorite = false) => {
     const id = links.length + 1;
     const host = name.toLowerCase().replace(/[^a-z]/g, "");
-    links.push({ id, name, url: `https://${host}.example.com/`, group, favorite, color: COLORS[id % 8], letter: name[0].toUpperCase(), icon: null });
+    links.push({ id, name, url: `https://${host}.example.com/`, group, favorite, color: COLORS[id % 8], letter: name[0].toUpperCase(), icon: demoIcon(name) });
   };
   const school = ["Canvas", "Outlook", "Teams", "Rooster", "Bibliotheek", "Printen op school", "Studentenkaart", "Een link met een heel lange naam"];
   school.forEach((name, index) => add(name, "School", index < 2));

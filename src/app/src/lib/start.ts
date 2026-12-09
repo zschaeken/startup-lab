@@ -1,26 +1,42 @@
-// Indeling van de pagina Start: welke kaarten er staan en in welke volgorde.
+// Indeling van de pagina Start: welke kaarten er staan, waar, hoe groot en in welke stijl.
 // Bewaard als JSON in de tabel `preferences` (sleutel "start_layout", zie store.rs).
 import { dayLabel } from "./format.ts";
-import type { DatedItem, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
+import { BASE_COLS, firstFree, placeAll, type CardStyle, type StartCard } from "./grid.ts";
+import type { ColorName, DatedItem, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
 export type CardKind = "canvas" | "outlook" | "clock" | "photo" | "link" | "group";
 
 /** Kaarten die maar een keer op Start kunnen staan. */
 export const SINGLE_CARDS: CardKind[] = ["canvas", "outlook", "clock", "photo"];
 
-// Grootte in kolommen (van 12) en rijen, zoals in Figma "1. Start".
-const SIZES: Record<CardKind, { cols: number; rows: number }> = {
-  canvas: { cols: 4, rows: 2 },
-  clock: { cols: 4, rows: 1 },
-  outlook: { cols: 4, rows: 1 },
-  photo: { cols: 4, rows: 2 },
-  // Twee kolommen: zes links naast elkaar, en samen met kaarten van 4 valt er geen gat (V10).
-  link: { cols: 2, rows: 1 },
-  group: { cols: 4, rows: 2 },
+type Size = { w: number; h: number; minW: number; minH: number; maxW: number; maxH: number };
+
+// Grootte in vakjes: waarmee een kaart begint, en hoe klein of groot je ze mag trekken.
+// De kleinste maat is wat de inhoud nog leesbaar houdt.
+const SIZES: Record<CardKind, Size> = {
+  canvas: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 5 },
+  outlook: { w: 4, h: 1, minW: 3, minH: 1, maxW: 8, maxH: 4 },
+  clock: { w: 4, h: 1, minW: 2, minH: 1, maxW: 6, maxH: 2 },
+  photo: { w: 4, h: 2, minW: 2, minH: 1, maxW: 12, maxH: 5 },
+  link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
+  group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },
+};
+
+// Hoe een kaart eruitziet zolang de gebruiker niets koos. Links krijgen de kleur van hun
+// logo, de rest blijft rustig glas.
+const STYLES: Record<CardKind, { style: CardStyle; color: ColorName | null }> = {
+  canvas: { style: "glass", color: "pink" },
+  outlook: { style: "glass", color: "blue" },
+  clock: { style: "glass", color: "indigo" },
+  photo: { style: "glass", color: null },
+  link: { style: "tint", color: null },
+  group: { style: "glass", color: "orange" },
 };
 
 // Een bewaarde indeling met meer kaarten is waarschijnlijk kapot: dan beginnen we opnieuw.
 const MAX_CARDS = 60;
+const MAX_ROW = 400;
+const MAX_COL = 48;
 
 export function cardKind(id: StartCardId): CardKind {
   if (id.startsWith("link:")) return "link";
@@ -28,8 +44,26 @@ export function cardKind(id: StartCardId): CardKind {
   return id as CardKind;
 }
 
-export function cardSize(id: StartCardId) {
+export function cardSize(id: StartCardId): Size {
   return SIZES[cardKind(id)];
+}
+
+export function cardStyle(card: StartCard): CardStyle {
+  return card.style ?? STYLES[cardKind(card.id)].style;
+}
+
+/** De gekozen kleur, of de vaste kleur van dat soort kaart. Null: de kleur van het logo. */
+export function cardColor(card: StartCard): ColorName | null {
+  return card.color ?? STYLES[cardKind(card.id)].color;
+}
+
+/** Houdt een gevraagde grootte binnen wat dat soort kaart aankan. */
+export function clampSize(id: StartCardId, w: number, h: number): { w: number; h: number } {
+  const size = cardSize(id);
+  return {
+    w: Math.max(size.minW, Math.min(w, size.maxW)),
+    h: Math.max(size.minH, Math.min(h, size.maxH)),
+  };
 }
 
 export function linkId(id: StartCardId): number {
@@ -45,39 +79,73 @@ export function groupNames(links: Link[]): string[] {
   return [...new Set(links.map((link) => link.group))];
 }
 
+/** Kaarten in hun begingrootte, een voor een op het eerste vrije plekje. */
+function placeIds(ids: StartCardId[]): StartCard[] {
+  return placeAll(ids.map((id) => ({ id, w: cardSize(id).w, h: cardSize(id).h })), BASE_COLS);
+}
+
 /** Wat Start toont zolang de gebruiker niets verplaatste. */
-export function defaultLayout(links: Link[], hasPhoto: boolean): StartCardId[] {
+export function defaultLayout(links: Link[], hasPhoto: boolean): StartCard[] {
   const cards: StartCardId[] = ["canvas", "clock", "outlook"];
   if (hasPhoto) cards.push("photo");
   const favorites = links.filter((link) => link.favorite).slice(0, 4);
   cards.push(...favorites.map((link) => `link:${link.id}`));
   cards.push(...groupNames(links).slice(0, 3).map((name) => `group:${name}`));
-  return cards;
+  return placeIds(cards);
 }
 
-/** Leest de bewaarde JSON. Null als er niets of iets onbruikbaars bewaard is. */
-export function parseLayout(json: string | null): StartCardId[] | null {
+/** Een nieuwe kaart erbij, op het eerste vrije plekje. */
+export function addCard(cards: StartCard[], id: StartCardId, cols = BASE_COLS): StartCard[] {
+  if (cards.some((card) => card.id === id)) return cards;
+  const { w, h } = cardSize(id);
+  const width = Math.min(w, cols);
+  return [...cards, { id, w: width, h, ...firstFree(cards, width, h, cols) }];
+}
+
+const STYLE_NAMES: CardStyle[] = ["glass", "tint", "solid"];
+const COLOR_NAMES: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
+
+function whole(value: unknown, min: number, max: number): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+}
+
+/** Een kaart uit de bewaarde JSON, of null als er iets niet klopt. */
+function readCard(data: unknown): StartCard | null {
+  if (typeof data !== "object" || data === null) return null;
+  const { id, x, y, w, h, style, color } = data as Record<string, unknown>;
+  if (typeof id !== "string" || !whole(x, 0, MAX_COL) || !whole(y, 0, MAX_ROW)) return null;
+  if (!whole(w, 1, MAX_COL) || !whole(h, 1, 12)) return null;
+  const card: StartCard = { id, x, y, w, h };
+  if (STYLE_NAMES.includes(style as CardStyle)) card.style = style as CardStyle;
+  if (COLOR_NAMES.includes(color as ColorName)) card.color = color as ColorName;
+  return card;
+}
+
+/** Leest de bewaarde JSON. Null als er niets of iets onbruikbaars bewaard is.
+ *  Versie 1 bewaarde alleen de volgorde: die kaarten krijgen een plek zoals ze toen stonden. */
+export function parseLayout(json: string | null): StartCard[] | null {
   if (!json) return null;
   try {
     const data = JSON.parse(json);
     const cards = data?.cards;
     if (!Array.isArray(cards) || cards.length > MAX_CARDS) return null;
-    if (!cards.every((card) => typeof card === "string")) return null;
-    return cards;
+    if (cards.every((card) => typeof card === "string")) return placeIds(cards);
+    const read = cards.map(readCard);
+    return read.every((card) => card !== null) ? (read as StartCard[]) : null;
   } catch {
     return null;
   }
 }
 
-export function layoutJson(cards: StartCardId[]): string {
-  return JSON.stringify({ version: 1, cards });
+export function layoutJson(cards: StartCard[]): string {
+  return JSON.stringify({ version: 2, cards });
 }
 
 /** Haalt kaarten weg van links of mappen die niet meer bestaan, en dubbels. */
-export function cleanLayout(cards: StartCardId[], links: Link[]): StartCardId[] {
+export function cleanLayout(cards: StartCard[], links: Link[]): StartCard[] {
   const groups = new Set(groupNames(links));
   const seen = new Set<StartCardId>();
-  return cards.filter((id) => {
+  return cards.filter(({ id }) => {
     if (seen.has(id)) return false;
     seen.add(id);
     const kind = cardKind(id);
@@ -85,25 +153,6 @@ export function cleanLayout(cards: StartCardId[], links: Link[]): StartCardId[] 
     if (kind === "group") return groups.has(groupName(id));
     return SINGLE_CARDS.includes(kind);
   });
-}
-
-/** Zet de kaart `id` op de plaats van `target`. */
-export function moveCard(cards: StartCardId[], id: StartCardId, target: StartCardId): StartCardId[] {
-  const from = cards.indexOf(id);
-  const to = cards.indexOf(target);
-  if (from < 0 || to < 0 || from === to) return cards;
-  const result = [...cards];
-  result.splice(from, 1);
-  result.splice(to, 0, id);
-  return result;
-}
-
-/** Een stap naar voor (-1) of naar achter (1), voor wie met het toetsenbord werkt. */
-export function stepCard(cards: StartCardId[], id: StartCardId, step: number): StartCardId[] {
-  const from = cards.indexOf(id);
-  const to = from + step;
-  if (from < 0 || to < 0 || to >= cards.length) return cards;
-  return moveCard(cards, id, cards[to]);
 }
 
 // ---- Wat komt er nu ----
