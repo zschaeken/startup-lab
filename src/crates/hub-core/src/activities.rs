@@ -221,6 +221,27 @@ pub fn plan_edit<Tz: TimeZone>(edit: &ActivityEdit, tz: &Tz) -> Result<PlannedAc
     })
 }
 
+/// Waar een versleept event terechtkomt: een nieuwe dag en een nieuw beginuur (lokale tijd),
+/// met dezelfde duur. Geldt voor eigen activiteiten en voor gesyncte lessen.
+pub fn plan_move<Tz: TimeZone>(
+    start: EventTime,
+    end: EventTime,
+    date: &str,
+    start_time: &str,
+    tz: &Tz,
+) -> Result<(EventTime, EventTime), String> {
+    let (EventTime::At(old_start), EventTime::At(old_end)) = (start, end) else {
+        return Err("iets dat een hele dag duurt kan je niet verslepen".to_string());
+    };
+    let day = parse_date(date)?;
+    let Some(time) = parse_time(start_time)? else {
+        return Err("kies een beginuur".to_string());
+    };
+    let new_start = to_utc(day.and_time(time), tz)?;
+    // De duur in echte minuten: een les van twee uur blijft twee uur, ook rond de zomertijd.
+    Ok((EventTime::At(new_start), EventTime::At(new_start + (old_end - old_start))))
+}
+
 /// Shift en training heten zoals hun template. Een match krijgt de tegenstander in de titel,
 /// want die verschilt elke week. Een eigen titel gaat altijd voor.
 fn activity_title(kind: ActivityKind, input: &ActivityInput, template: Option<&Template>) -> Result<String, String> {
@@ -391,6 +412,25 @@ fn optional_text(input: &str, max: usize, what: &str) -> Result<Option<String>, 
 mod tests {
     use super::*;
     use chrono_tz::Europe::Brussels;
+
+    #[test]
+    fn a_dragged_event_keeps_its_length() {
+        let start = EventTime::from_db_text("2026-12-09T08:00:00Z").unwrap();
+        let end = EventTime::from_db_text("2026-12-09T10:00:00Z").unwrap();
+        // 14:15 in Brussel is 13:15 UTC in de winter.
+        let (new_start, new_end) = plan_move(start, end, "2026-12-11", "14:15", &Brussels).unwrap();
+        assert_eq!(new_start, EventTime::from_db_text("2026-12-11T13:15:00Z").unwrap());
+        assert_eq!(new_end, EventTime::from_db_text("2026-12-11T15:15:00Z").unwrap());
+    }
+
+    #[test]
+    fn a_whole_day_cannot_be_dragged() {
+        let day = EventTime::from_db_text("2026-12-09").unwrap();
+        assert!(plan_move(day, day, "2026-12-11", "14:15", &Brussels).is_err());
+        let start = EventTime::from_db_text("2026-12-09T08:00:00Z").unwrap();
+        assert!(plan_move(start, start, "2026-12-11", "", &Brussels).is_err());
+        assert!(plan_move(start, start, "geen datum", "14:15", &Brussels).is_err());
+    }
 
     fn template(kind: ActivityKind) -> Template {
         Template {

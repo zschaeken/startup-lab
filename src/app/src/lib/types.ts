@@ -37,7 +37,23 @@ export type WeekItem = {
   yielded: boolean;
   /** Zelf aangeduid als "gaat niet door": vager en doorstreept. */
   cancelled: boolean;
+  /** Een gesyncte les die je zelf op een ander uur zette. */
+  moved: boolean;
   overlaps: { key: string; title: string; priority: boolean }[];
+};
+
+/** Wordt er in de agenda gesleept, en hangt het blok boven de prullenbak? */
+export type DragState = "none" | "drag" | "trash";
+
+/** Een regel in de prullenbak van de agenda. */
+export type TrashItem = {
+  item_key: string;
+  title: string;
+  source: string;
+  date: string;
+  start_time: string | null;
+  end_time: string | null;
+  days_left: number;
 };
 
 export type DayView = { date: string; is_today: boolean; top: WeekItem[]; timed: WeekItem[] };

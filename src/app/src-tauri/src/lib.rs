@@ -26,6 +26,7 @@ use hub_core::settings::{self, FeedKind};
 use hub_core::status::{self, StatusSummary, StatusView};
 use hub_core::store::Store;
 use hub_core::sync;
+use hub_core::trash::{self, TrashItem};
 use hub_core::week::{self, MonthView, WeekView};
 
 /// Alles wat de statusbalk nodig heeft.
@@ -193,10 +194,45 @@ fn update_activity(id: i64, edit: ActivityEdit) -> Result<(), String> {
     open_store()?.update_activity(id, &planned)
 }
 
-/// `following`: ook de latere activiteiten van dezelfde wekelijkse reeks.
+/// Zet een event op een andere dag en een ander beginuur (slepen in de agenda). De duur blijft.
+/// Werkt ook voor een gesyncte les: die verplaatsing onthouden we apart van de bron.
 #[tauri::command(async)]
-fn delete_activity(id: i64, following: bool) -> Result<usize, String> {
-    open_store()?.delete_activity(id, following)
+fn move_item(item: String, date: String, start_time: String) -> Result<(), String> {
+    let store = open_store()?;
+    let (start, end) = store.item_times(&item)?;
+    let (start, end) = activities::plan_move(start, end, &date, &start_time, &Local)?;
+    store.move_item(&item, start, end)
+}
+
+/// Zet een gesyncte les terug op het uur van de bron.
+#[tauri::command(async)]
+fn reset_move(item: String) -> Result<(), String> {
+    open_store()?.reset_move(&item)
+}
+
+/// Legt een event in de prullenbak. `following`: ook de latere activiteiten van dezelfde
+/// wekelijkse reeks. Geeft terug wat er weg is, zodat "ongedaan maken" alles kan terugzetten.
+#[tauri::command(async)]
+fn trash_item(item: String, following: bool) -> Result<Vec<String>, String> {
+    open_store()?.trash_item(&item, following)
+}
+
+#[tauri::command(async)]
+fn restore_items(items: Vec<String>) -> Result<(), String> {
+    let store = open_store()?;
+    for item in &items {
+        store.restore_item(item)?;
+    }
+    Ok(())
+}
+
+/// Wat er in de prullenbak ligt. Ruimt meteen op wat er te lang in ligt: dat hoeft alleen
+/// hier, want wat te oud is tonen we toch al niet meer.
+#[tauri::command(async)]
+fn load_trash() -> Result<Vec<TrashItem>, String> {
+    let store = open_store()?;
+    store.purge_trash()?;
+    Ok(trash::trash_view(&store.trash_rows()?, Utc::now(), &Local))
 }
 
 /// Voorrang geven aan een event (of weghalen). `others` overlappen ermee en verliezen hun voorrang.
@@ -523,7 +559,11 @@ pub fn run() {
             delete_template,
             add_activities,
             update_activity,
-            delete_activity,
+            move_item,
+            reset_move,
+            trash_item,
+            restore_items,
+            load_trash,
             set_priority,
             set_cancelled,
             load_appearance,

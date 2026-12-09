@@ -21,4 +21,5 @@ pub mod store;
 pub mod sync;
 pub mod tasks;
 pub mod titles;
+pub mod trash;
 pub mod week;

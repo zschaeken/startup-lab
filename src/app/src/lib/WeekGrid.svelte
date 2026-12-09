@@ -1,19 +1,32 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
-  import { WEEKDAYS, pad, parseDate } from "./format.ts";
-  import type { DayView, WeekItem, WeekView } from "./types.ts";
+  import { WEEKDAYS, pad, parseDate, timeText } from "./format.ts";
+  import { MEDIUM, ms } from "./motion.ts";
+  import type { DayView, DragState, WeekItem, WeekView } from "./types.ts";
 
   let {
     week,
     now,
+    trash,
     onselect,
     onadd,
+    onmove,
+    ontrash,
+    ondrag,
   }: {
     week: WeekView;
     now: Date;
+    /** De prullenbakknop van de werkbalk: daar kan je een blok op laten vallen. */
+    trash: HTMLElement | null;
     onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
     /** Dubbelklik op een lege plek: nieuwe activiteit op die dag en dat uur. */
     onadd: (date: string, minute: number) => void;
+    /** Een blok is versleept naar een andere dag of een ander uur. */
+    onmove: (item: WeekItem, from: string, to: string, minute: number) => Promise<void>;
+    /** Een blok is op de prullenbak losgelaten. */
+    ontrash: (item: WeekItem, date: string) => Promise<void>;
+    /** Zegt de pagina of er gesleept wordt, zodat de prullenbak kan oplichten. */
+    ondrag: (state: DragState) => void;
   } = $props();
 
   // Een uur is minstens zo hoog: kleiner wordt een les van een uur onleesbaar.
@@ -87,9 +100,206 @@
       `--lines: ${titleLines(item)}`,
     ].join("; ");
   }
+
+  // ---- Slepen ----
+  // Een blok met een begin- en einduur kan je verslepen: naar een ander uur, een andere dag
+  // of naar de prullenbak. Met pointer events, niet met HTML drag and drop: dat start niet in
+  // de WebView van Windows. Het blok zelf blijft staan (vager). Wat de muis volgt is een kopie
+  // die boven alles ligt, want het rooster knipt af wat buiten zijn rand komt.
+  const DRAG_THRESHOLD = 5;
+  const SNAP_MINUTES = 15;
+  // Zo ver rond de prullenbakknop telt nog als "erop".
+  const TRASH_REACH = 16;
+
+  type Press = { item: WeekItem; date: string; el: HTMLElement; x: number; y: number };
+  type Drag = { item: WeekItem; date: string; grabX: number; grabY: number; fromLeft: number; fromTop: number };
+  type Target = { date: string; minute: number };
+
+  // Waar de muis neerging. Pas na een paar pixels is het slepen, anders is het een klik.
+  let press: Press | null = null;
+  let drag = $state.raw<Drag | null>(null);
+  // Waar het blok zou landen, afgerond op een kwartier. Leeg buiten het rooster.
+  let target = $state.raw<Target | null>(null);
+  let overTrash = $state(false);
+  // Losgelaten: de kopie vliegt nog naar haar plek en de pagina bewaart. Even niets nieuws oppakken.
+  let settling = false;
+  // Na het slepen volgt nog een klik op het blok. Die mag de popover niet openen.
+  let justDragged = false;
+  let flight: Animation | null = null;
+  let pointerX = 0;
+  let pointerY = 0;
+  let trashBox: DOMRect | null = null;
+  let bodyEl = $state<HTMLElement | null>(null);
+  let scrollEl = $state<HTMLElement | null>(null);
+  let ghostEl = $state<HTMLElement | null>(null);
+
+  const dragLength = $derived(drag ? (drag.item.end_minute ?? 0) - (drag.item.start_minute ?? 0) : 0);
+  const ghostTime = $derived.by(() => {
+    if (!drag) return "";
+    if (overTrash) return "Naar de prullenbak";
+    if (!target) return `${drag.item.start_time} - ${drag.item.end_time}`;
+    return `${timeText(target.minute)} - ${timeText(target.minute + dragLength)}`;
+  });
+
+  // Een deadline heeft geen duur en een hele dag geen uur: die versleep je niet.
+  function canDrag(item: WeekItem): boolean {
+    return item.start_minute !== null && item.end_minute !== null && !item.is_deadline;
+  }
+
+  function blockDown(event: PointerEvent, item: WeekItem, date: string) {
+    if (event.button !== 0 || drag || settling || !canDrag(item)) return;
+    // Geselecteerde tekst laat de WebView zijn eigen tekst-sleep beginnen en breekt de onze af.
+    getSelection()?.removeAllRanges();
+    press = { item, date, el: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY };
+  }
+
+  function startDrag(from: Press): Drag | null {
+    if (!ghostEl) return null;
+    const box = from.el.getBoundingClientRect();
+    ghostEl.style.width = `${box.width}px`;
+    ghostEl.style.height = `${box.height}px`;
+    // Boven de prullenbak krimpt de kopie naar het punt waar je ze vasthebt.
+    ghostEl.style.transformOrigin = `${from.x - box.left}px ${from.y - box.top}px`;
+    trashBox = trash?.getBoundingClientRect() ?? null;
+    drag = { item: from.item, date: from.date, grabX: from.x - box.left, grabY: from.y - box.top, fromLeft: box.left, fromTop: box.top };
+    ondrag("drag");
+    return drag;
+  }
+
+  function ghostAt(active: Drag): string {
+    return `translate(${pointerX - active.grabX}px, ${pointerY - active.grabY}px)`;
+  }
+
+  function insideTrash(): boolean {
+    const box = trashBox;
+    if (!box) return false;
+    return (
+      pointerX >= box.left - TRASH_REACH &&
+      pointerX <= box.right + TRASH_REACH &&
+      pointerY >= box.top - TRASH_REACH &&
+      pointerY <= box.bottom + TRASH_REACH
+    );
+  }
+
+  /** De dag en het uur onder het versleepte blok. Het uur volgt de bovenrand van het blok. */
+  function findTarget(active: Drag): Target | null {
+    const view = scrollEl?.getBoundingClientRect();
+    const columns = [...(bodyEl?.querySelectorAll<HTMLElement>(".column") ?? [])];
+    if (!view || columns.length === 0) return null;
+    if (pointerX < view.left || pointerX > view.right || pointerY < view.top || pointerY > view.bottom) return null;
+    // Links van de eerste kolom (bij de uren) telt als de eerste dag.
+    let index = 0;
+    let top = 0;
+    columns.forEach((column, position) => {
+      const box = column.getBoundingClientRect();
+      if (pointerX >= box.left) index = position;
+      top = box.top;
+    });
+    const first = week.first_hour * 60;
+    const length = (active.item.end_minute ?? 0) - (active.item.start_minute ?? 0);
+    const last = Math.max(first, week.last_hour * 60 - length);
+    const raw = first + ((pointerY - active.grabY - top) / hourPx) * 60;
+    const minute = Math.min(last, Math.max(first, Math.round(raw / SNAP_MINUTES) * SNAP_MINUTES));
+    return { date: days[index].day.date, minute };
+  }
+
+  function pointerMove(event: PointerEvent) {
+    if (!press || settling) return;
+    pointerX = event.clientX;
+    pointerY = event.clientY;
+    if (!drag && Math.hypot(pointerX - press.x, pointerY - press.y) < DRAG_THRESHOLD) return;
+    const active = drag ?? startDrag(press);
+    if (!active || !ghostEl) return;
+    ghostEl.style.transform = ghostAt(active);
+
+    const inTrash = insideTrash();
+    if (inTrash !== overTrash) {
+      overTrash = inTrash;
+      ondrag(inTrash ? "trash" : "drag");
+    }
+    // Alleen bij een ander vakje iets veranderen: zo tekent de pagina niet bij elke muisbeweging.
+    const next = inTrash ? null : findTarget(active);
+    if (next?.date !== target?.date || next?.minute !== target?.minute) target = next;
+  }
+
+  /** De kopie vliegt naar `to` en blijft daar tot `endDrag`. Alleen transform en opacity. */
+  async function fly(from: string, to: string, fade = false) {
+    if (!ghostEl) return;
+    flight = ghostEl.animate(
+      [{ transform: from }, fade ? { transform: to, opacity: 0 } : { transform: to }],
+      { duration: ms(MEDIUM), easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", fill: "forwards" },
+    );
+    await flight.finished.catch(() => {});
+  }
+
+  function endDrag() {
+    flight?.cancel();
+    flight = null;
+    drag = null;
+    target = null;
+    overTrash = false;
+    settling = false;
+    ondrag("none");
+  }
+
+  function sameSpot(active: Drag, spot: Target): boolean {
+    return spot.date === active.date && spot.minute === active.item.start_minute;
+  }
+
+  async function pointerUp() {
+    const active = drag;
+    press = null;
+    if (!active || settling) return;
+    settling = true;
+    justDragged = true;
+    // Volgt er geen klik, dan mag de volgende klik gewoon weer werken.
+    setTimeout(() => (justDragged = false), 0);
+
+    const from = ghostAt(active);
+    const home = `translate(${active.fromLeft}px, ${active.fromTop}px)`;
+    const spot = target;
+    if (overTrash && trashBox) {
+      await Promise.all([fly(from, `${from} scale(0.3)`, true), ontrash(active.item, active.date)]);
+    } else if (spot && !sameSpot(active, spot)) {
+      const slot = bodyEl?.querySelector(".slot")?.getBoundingClientRect();
+      const landing = slot ? `translate(${slot.left}px, ${slot.top}px)` : from;
+      // De kopie blijft op de nieuwe plek liggen tot de week opnieuw geladen is: geen flits.
+      await Promise.all([fly(from, landing), onmove(active.item, active.date, spot.date, spot.minute)]);
+    } else {
+      await fly(from, home);
+    }
+    endDrag();
+  }
+
+  /** Escape, of de WebView breekt het slepen af: alles terug zoals het stond. */
+  async function cancelDrag() {
+    press = null;
+    const active = drag;
+    if (!active || settling) return;
+    settling = true;
+    target = null;
+    await fly(ghostAt(active), `translate(${active.fromLeft}px, ${active.fromTop}px)`);
+    endDrag();
+  }
+
+  function dragKey(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !drag) return;
+    event.preventDefault();
+    cancelDrag();
+  }
+
+  function blockClick(event: MouseEvent, item: WeekItem, date: string) {
+    if (justDragged) {
+      justDragged = false;
+      return;
+    }
+    onselect(item, date, event.currentTarget as HTMLElement);
+  }
 </script>
 
-<div class="calendar" bind:clientWidth={calendarWidth}>
+<svelte:window onpointermove={pointerMove} onpointerup={pointerUp} onpointercancel={cancelDrag} onkeydown={dragKey} />
+
+<div class="calendar" class:dragging={drag !== null} bind:clientWidth={calendarWidth}>
   <div class="row head" style="grid-template-columns: {columns}">
     <div></div>
     {#each days as { day, weekday } (day.date)}
@@ -138,8 +348,15 @@
     </div>
   {/if}
 
-  <div class="scroll" bind:clientHeight={scrollHeight}>
-    <div class="row body" style="grid-template-columns: {columns}; height: {gridHeight}px">
+  <div class="scroll" bind:clientHeight={scrollHeight} bind:this={scrollEl}>
+    <!-- De WebView mag hier nooit zelf iets gaan slepen (tekst): dat breekt ons slepen af. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="row body"
+      style="grid-template-columns: {columns}; height: {gridHeight}px"
+      bind:this={bodyEl}
+      ondragstart={(event) => event.preventDefault()}
+    >
       <div class="hours">
         {#each hours.slice(1) as hour (hour)}
           <span class="hour" style="top: {y(hour * 60)}px">{pad(hour)}:00</span>
@@ -161,10 +378,12 @@
               class:priority={item.priority && item.overlaps.length > 0}
               class:yielded={item.yielded || item.cancelled}
               class:cancelled={item.cancelled}
+              class:lifted={drag?.item.item_key === item.item_key}
               data-color={item.color}
               style={blockStyle(item)}
-              title="{item.title}, {item.start_time} - {item.end_time}{item.priority && item.overlaps.length > 0 ? ' (voorrang)' : ''}{item.yielded ? ' (een ander event gaat voor)' : ''}{item.cancelled ? ' (gaat niet door)' : ''}"
-              onclick={(event) => onselect(item, day.date, event.currentTarget)}
+              title="{item.title}, {item.start_time} - {item.end_time}{item.priority && item.overlaps.length > 0 ? ' (voorrang)' : ''}{item.yielded ? ' (een ander event gaat voor)' : ''}{item.cancelled ? ' (gaat niet door)' : ''}{item.moved ? ' (zelf verplaatst)' : ''}"
+              onpointerdown={(event) => blockDown(event, item, day.date)}
+              onclick={(event) => blockClick(event, item, day.date)}
             >
               <span class="block-title">{item.title}</span>
               <!-- Als een tekst: binnen een {#if} gooit Svelte de spatie voor het puntje weg. -->
@@ -172,11 +391,27 @@
             </button>
           {/each}
 
+          {#if drag && target?.date === day.date}
+            <!-- Waar het blok landt als je nu loslaat. Een effen vlak, geen lijn of schaduw. -->
+            <div class="slot" data-color={drag.item.color} style="top: {y(target.minute) + 1}px; height: {blockHeight(drag.item)}px"></div>
+          {/if}
+
           {#if day.is_today && showNow}
             <div class="now" style="top: {y(nowMinute)}px"><span class="now-dot"></span></div>
           {/if}
         </div>
       {/each}
+    </div>
+  </div>
+
+  <!-- De kopie die de muis volgt. Ze staat er altijd (onzichtbaar), zodat er bij het oppakken
+       niets nieuws opgebouwd moet worden: dat gaf op Start een hapering bij de eerste sleep. -->
+  <div class="ghost" class:on={drag !== null} class:binned={overTrash} bind:this={ghostEl} aria-hidden="true">
+    <!-- De buitenste laag volgt de muis. De binnenste krimpt boven de prullenbak, met een
+         overgang die het volgen van de muis niet vertraagt. -->
+    <div class="ghost-card" data-color={drag?.item.color ?? "blue"}>
+      <span class="ghost-title">{drag?.item.title ?? ""}</span>
+      <span class="ghost-time">{ghostTime}</span>
     </div>
   </div>
 </div>
@@ -368,6 +603,92 @@
   .block:hover {
     z-index: 2;
     transform: translateY(-1px);
+  }
+
+  /* Het blok dat je versleept blijft vaag staan, zodat je ziet waar het vandaan komt.
+     Met .calendar ervoor: sterker dan de 0.6 van een blok dat wijkt of niet doorgaat. */
+  .calendar .block.lifted {
+    opacity: 0.35;
+  }
+
+  /* Tijdens het slepen reageren de andere blokken niet op de muis die erover gaat. */
+  .dragging {
+    cursor: grabbing;
+  }
+
+  .dragging .block {
+    pointer-events: none;
+  }
+
+  /* Geen tekst selecteren in het rooster: een selectie zou het slepen afbreken. */
+  .body {
+    user-select: none;
+  }
+
+  .slot {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    border-radius: 6px;
+    /* In de kleur van het blok zelf, zodat je ziet wat er landt. */
+    background: color-mix(in srgb, var(--solid) 24%, transparent);
+    pointer-events: none;
+  }
+
+  /* position: fixed, zodat de kopie ook buiten het rooster zichtbaar blijft (tot op de
+     prullenbak). Ze beweegt alleen met transform. */
+  .ghost {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 30;
+    opacity: 0;
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .ghost.on {
+    opacity: 0.94;
+  }
+
+  .ghost-card {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    box-sizing: border-box;
+    height: 100%;
+    padding: 4px 6px 4px 8px;
+    border-left: 3px solid var(--solid);
+    border-radius: 6px;
+    /* De tint is doorschijnend: een dichte laag eronder houdt de tekst leesbaar boven andere blokken. */
+    background: linear-gradient(var(--tint), var(--tint)), var(--bg-card);
+    color: var(--text);
+    overflow: hidden;
+    transform-origin: inherit;
+    transition:
+      transform var(--dur-fast) var(--ease-out),
+      opacity var(--dur-fast) var(--ease-out);
+  }
+
+  .ghost.binned .ghost-card {
+    transform: scale(0.45);
+    opacity: 0.7;
+  }
+
+  .ghost-title {
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .ghost-time {
+    font-size: 11px;
+    line-height: 14px;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
 
   .block-title {

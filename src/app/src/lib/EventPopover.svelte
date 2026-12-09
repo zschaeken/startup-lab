@@ -11,6 +11,7 @@
     oncolor,
     onedit,
     ondelete,
+    onreset,
     onpriority,
     oncancel,
     onopenurl,
@@ -20,8 +21,10 @@
     oncolor: (course: string, color: ColorName | null) => void;
     /** Alleen voor eigen activiteiten. */
     onedit: (item: WeekItem, date: string) => void;
-    /** `following`: ook de volgende activiteiten van dezelfde wekelijkse reeks. */
+    /** Naar de prullenbak. `following`: ook de volgende activiteiten van dezelfde wekelijkse reeks. */
     ondelete: (item: WeekItem, following: boolean) => void;
+    /** Een verplaatste les terug naar het uur van de bron. */
+    onreset: (item: WeekItem) => void;
     onpriority: (item: WeekItem, priority: boolean) => void;
     oncancel: (item: WeekItem, cancelled: boolean) => void;
     /** Opent de link in de browser. De pagina toont de fout als dat mislukt. */
@@ -32,7 +35,8 @@
   const MARGIN = 12;
 
   let height = $state(0);
-  // Verwijderen in twee klikken. Bij een reeks kies je in de tweede klik hoeveel.
+  // Weghalen gaat meteen: het ligt nog 30 dagen in de prullenbak. Alleen bij een reeks
+  // kies je eerst hoeveel.
   let confirmDelete = $state(false);
   const item = $derived(selection.item);
   const isActivity = $derived(item.activity_id !== null);
@@ -111,6 +115,12 @@
     </span>
     <span class="time">{when}</span>
     {#if item.cancelled}<span class="time">Gaat niet door. Het blijft staan tot de bron het weghaalt.</span>{/if}
+    {#if item.moved}
+      <span class="time">
+        Zelf verplaatst.
+        <button class="text-btn" onclick={() => onreset(item)}>Terug naar het uur van {item.source}</button>
+      </span>
+    {/if}
   </div>
 
   {#if item.overlaps.length > 0}
@@ -167,12 +177,8 @@
 
   <footer>
     {#if confirmDelete}
-      {#if item.repeats}
-        <button class="btn small" onclick={() => ondelete(item, false)}>Alleen deze</button>
-        <button class="btn small danger" onclick={() => ondelete(item, true)}>Deze en volgende</button>
-      {:else}
-        <button class="btn small danger" onclick={() => ondelete(item, false)}>Verwijderen</button>
-      {/if}
+      <button class="btn small" onclick={() => ondelete(item, false)}>Alleen deze</button>
+      <button class="btn small danger" onclick={() => ondelete(item, true)}>Deze en volgende</button>
       <span class="grow"></span>
       <button class="btn small" onclick={() => (confirmDelete = false)}>Annuleren</button>
     {:else}
@@ -191,13 +197,15 @@
         </button>
       {/if}
       <span class="grow"></span>
-      {#if isActivity}
-        <button class="btn small icon-only" aria-label="Verwijderen" title="Verwijderen" onclick={() => (confirmDelete = true)}>
-          <Icon name="trash" size={13} />
-        </button>
-      {:else}
-        <span class="source">{item.source}</span>
-      {/if}
+      {#if !isActivity}<span class="source">{item.source}</span>{/if}
+      <button
+        class="btn small icon-only"
+        aria-label="Naar de prullenbak"
+        title="Naar de prullenbak"
+        onclick={() => (item.repeats ? (confirmDelete = true) : ondelete(item, false))}
+      >
+        <Icon name="trash" size={13} />
+      </button>
     {/if}
   </footer>
 </div>

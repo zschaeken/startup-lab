@@ -15,9 +15,11 @@
   import StartPage from "#lib/StartPage.svelte";
   import TemplateDialog from "#lib/TemplateDialog.svelte";
   import TitleBar from "#lib/TitleBar.svelte";
+  import TrashPopover from "#lib/TrashPopover.svelte";
   import WeekGrid from "#lib/WeekGrid.svelte";
   import WelcomeScreen from "#lib/WelcomeScreen.svelte";
   import {
+    WEEKDAYS,
     dateText,
     monthYear,
     monthsBetween,
@@ -25,9 +27,10 @@
     rangeTitle,
     sentence,
     timeText,
+    weekdayIndex,
     weeksBetween,
   } from "#lib/format.ts";
-  import { viewTransition } from "#lib/motion.ts";
+  import { drop, viewTransition } from "#lib/motion.ts";
   import { shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
   import { addCard, defaultLayout, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
   import type { StartCard } from "#lib/grid.ts";
@@ -39,6 +42,7 @@
     CalendarView,
     ColorName,
     DatedItem,
+    DragState,
     FeedKind,
     FeedRow,
     Link,
@@ -49,6 +53,7 @@
     SettingsCategory,
     StartCardId,
     Template,
+    TrashItem,
     WeekItem,
     WeekView,
   } from "#lib/types.ts";
@@ -81,6 +86,15 @@
   let deadlineOffset = $state(0);
   let deadlineWeek = $state.raw<WeekView | null>(null);
   let selection = $state<Selection | null>(null);
+  // De prullenbakknop in de werkbalk is het doel van het slepen en de ingang van de lijst.
+  let trashButton = $state<HTMLElement | null>(null);
+  let dragState = $state<DragState>("none");
+  let trashOpen = $state<DOMRect | null>(null);
+  let trashItems = $state<TrashItem[] | null>(null);
+  // De laatste verplaatsing of verwijdering kan je even ongedaan maken (balk onderaan, Ctrl Z).
+  const UNDO_MS = 6000;
+  let agendaUndo = $state<{ text: string; back: () => Promise<boolean> } | null>(null);
+  let undoTimer = 0;
   let syncing = $state(false);
   // De laatste fout, met de opdracht die ze gaf. Ze blijft staan tot die opdracht weer lukt
   // of tot je ze sluit. Vroeger wiste elke andere geslaagde opdracht ze meteen weer.
@@ -133,7 +147,7 @@
 
   // Er staat een venster of popover open. Dan zijn sneltoetsen en Escape voor dat venster.
   const modalOpen = $derived(
-    Boolean(selection || draft || editing || guide || editingFeed || linkEdit || templateEdit),
+    Boolean(selection || draft || editing || guide || editingFeed || linkEdit || templateEdit || trashOpen),
   );
 
   const deadlines = $derived<DatedItem[]>(
@@ -175,6 +189,18 @@
     } catch (err) {
       report(command, err);
       return null;
+    }
+  }
+
+  // Voor een opdracht zonder antwoord: lukte ze of niet? (`call` geeft in beide gevallen null.)
+  async function done(command: string, args?: Record<string, unknown>): Promise<boolean> {
+    try {
+      await invoke(command, args);
+      solved(command);
+      return true;
+    } catch (err) {
+      report(command, err);
+      return false;
     }
   }
 
@@ -384,9 +410,71 @@
     editing = { item, date };
   }
 
-  async function deleteActivity(item: WeekItem, following: boolean) {
+  // ---- Slepen en de prullenbak ----
+
+  function offerUndo(text: string, back: () => Promise<boolean>) {
+    clearTimeout(undoTimer);
+    agendaUndo = { text, back };
+    undoTimer = window.setTimeout(() => (agendaUndo = null), UNDO_MS);
+  }
+
+  async function runUndo() {
+    const undo = agendaUndo;
+    if (!undo) return;
+    clearTimeout(undoTimer);
+    agendaUndo = null;
+    await undo.back();
+    await agendaChanged();
+  }
+
+  // Slepen in de week: een andere dag of een ander uur. De duur blijft.
+  async function moveItem(item: WeekItem, from: string, to: string, minute: number) {
     selection = null;
-    await call("delete_activity", { id: item.activity_id, following });
+    const key = item.item_key;
+    const moved = await done("move_item", { item: key, date: to, startTime: timeText(minute) });
+    await agendaChanged();
+    if (!moved) return;
+    // Een les uit een agenda die nog op het uur van de bron stond, gaat daar gewoon naar terug.
+    const back =
+      item.activity_id === null && !item.moved
+        ? () => done("reset_move", { item: key })
+        : () => done("move_item", { item: key, date: from, startTime: item.start_time });
+    offerUndo(`Verplaatst naar ${WEEKDAYS[weekdayIndex(parseDate(to))]} ${timeText(minute)}`, back);
+  }
+
+  async function resetMove(item: WeekItem) {
+    // De les springt terug naar een andere dag of een ander uur: de popover hangt dan fout.
+    selection = null;
+    clearTimeout(undoTimer);
+    agendaUndo = null;
+    await done("reset_move", { item: item.item_key });
+    await agendaChanged();
+  }
+
+  // Naar de prullenbak, ook voor iets uit een gekoppelde agenda. `following`: ook de latere
+  // activiteiten van dezelfde wekelijkse reeks.
+  async function trashItem(item: WeekItem, following: boolean) {
+    selection = null;
+    const gone = await call<string[]>("trash_item", { item: item.item_key, following });
+    await agendaChanged();
+    if (!gone || gone.length === 0) return;
+    const text = gone.length > 1 ? `${gone.length} activiteiten in de prullenbak` : `"${item.title}" in de prullenbak`;
+    offerUndo(text, () => done("restore_items", { items: gone }));
+  }
+
+  async function openTrash() {
+    if (!trashButton) return;
+    // De lijst zelf is nu de manier om iets terug te halen: de balk onderaan mag weg.
+    clearTimeout(undoTimer);
+    agendaUndo = null;
+    trashItems = null;
+    trashOpen = trashButton.getBoundingClientRect();
+    trashItems = (await call<TrashItem[]>("load_trash")) ?? [];
+  }
+
+  async function restoreItem(item: TrashItem) {
+    await done("restore_items", { items: [item.item_key] });
+    trashItems = (await call<TrashItem[]>("load_trash")) ?? [];
     await agendaChanged();
   }
 
@@ -563,6 +651,13 @@
     }
     const target = event.target as HTMLElement;
     if (place !== "agenda" || modalOpen || onboarding || target.closest("input, textarea")) return;
+    // Tijdens het slepen geen andere week of weergave: het blok hangt nog aan de muis.
+    if (dragState !== "none") return;
+    if (event.key === "z" && (event.ctrlKey || event.metaKey) && agendaUndo) {
+      event.preventDefault();
+      runUndo();
+      return;
+    }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === "ArrowLeft") move(-1);
     else if (event.key === "ArrowRight") move(1);
@@ -729,13 +824,43 @@
               <button class="sync" class:spinning={syncing} title={syncTitle} aria-label={syncTitle} onclick={syncNow}>
                 <Icon name="refresh" />
               </button>
+              <!-- Altijd zichtbaar: je sleept er een blok naartoe, of je klikt om terug te zetten. -->
+              <button
+                class="bin"
+                class:ready={dragState === "drag"}
+                class:over={dragState === "trash"}
+                title="Prullenbak. Sleep een blok hierheen om het weg te halen."
+                aria-label="Prullenbak"
+                bind:this={trashButton}
+                onclick={openTrash}
+              >
+                <Icon name="trash" />
+              </button>
             </div>
           </header>
 
           {#if view === "week" && week}
-            <WeekGrid {week} {now} onselect={select} onadd={addAt} />
+            <WeekGrid
+              {week}
+              {now}
+              trash={trashButton}
+              onselect={select}
+              onadd={addAt}
+              onmove={moveItem}
+              ontrash={(item) => trashItem(item, false)}
+              ondrag={(state) => (dragState = state)}
+            />
           {:else if view === "month" && month}
             <MonthGrid {month} onday={openDay} />
+          {/if}
+
+          {#if agendaUndo}
+            <div class="undo-row">
+              <div class="undo" role="status" in:drop={{ y: 8 }}>
+                <span>{agendaUndo.text}</span>
+                <button onclick={runUndo}><Icon name="undo" size={13} /> Ongedaan maken</button>
+              </div>
+            </div>
           {/if}
         {/if}
       </main>
@@ -783,11 +908,16 @@
     onclose={() => (selection = null)}
     oncolor={setColor}
     onedit={editActivity}
-    ondelete={deleteActivity}
+    ondelete={trashItem}
+    onreset={resetMove}
     onpriority={setPriority}
     oncancel={setCancelled}
     onopenurl={openExternal}
   />
+{/if}
+
+{#if trashOpen}
+  <TrashPopover items={trashItems} anchor={trashOpen} onclose={() => (trashOpen = null)} onrestore={restoreItem} />
 {/if}
 
 {#if draft || editing}
@@ -803,7 +933,7 @@
     }}
     ondelete={(item, following) => {
       closeDialog();
-      deleteActivity(item, following);
+      trashItem(item, following);
     }}
   />
 {/if}
@@ -942,11 +1072,85 @@
 
   .nav button:hover,
   .sync:hover,
+  .bin:hover,
   .round:hover {
     background: var(--bg-control);
   }
 
+  /* De prullenbak licht op zodra je een blok vasthebt, en wordt vol rood als je erboven hangt.
+     Alleen kleur en een kleine transform: niets nieuws om op te bouwen tijdens het slepen. */
+  .bin {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .bin.ready {
+    background: color-mix(in srgb, var(--status-failed) 14%, var(--bg-card));
+    color: var(--status-failed);
+  }
+
+  /* Boven de kopie van het blok, zodat je ziet waar het in valt. */
+  .bin.over {
+    position: relative;
+    z-index: 31;
+    background: var(--status-failed);
+    color: #fff;
+    transform: scale(1.18);
+  }
+
+  /* De balk "ongedaan maken" hangt onderaan over het rooster, zonder plaats in te nemen. */
+  main {
+    position: relative;
+  }
+
+  .undo-row {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 32px;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .undo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: calc(100% - 60px);
+    padding: 8px 8px 8px 14px;
+    border: 1px solid var(--field-border);
+    border-radius: 12px;
+    background: var(--bg-card);
+    font-size: 12px;
+    pointer-events: auto;
+  }
+
+  .undo span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .undo button {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-shrink: 0;
+    padding: 4px 8px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--accent-text);
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .undo button:hover {
+    background: var(--bg-control);
+  }
+
   .sync,
+  .bin,
   .round {
     display: grid;
     place-items: center;

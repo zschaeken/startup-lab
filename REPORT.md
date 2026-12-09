@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-09: Agenda: drag and drop and a trash of 30 days
+- What: in the week view you can drag a block (own activity or a lesson from Canvas or Outlook) to another day or hour. It snaps to 15 minutes and keeps its length. A trash button in the toolbar is the drop target and opens a list with "Terugzetten". What you delete stays there 30 days. After a move or a delete an undo bar shows for 6 seconds (also Ctrl Z). The popover has a trash button for every item and a "Terug naar het uur van ..." link for a moved lesson.
+- Why: Zjef asked for it: changing a time or deleting must be easy, an accidental delete must be reversible, also for synced items.
+- How: schema version 9. Own activities get `deleted_at` (soft delete) and are changed directly by a move. Feed events cannot be changed (an update replaces them), so the app stores a move in table `moves` and a delete in table `hidden`, by item key. A move stops counting when the source changes the start time itself. Decision 0012.
+- Check: `npm run check` and `npm test` pass. Tried in a headless browser with demo data: click still opens the popover, Escape cancels, move to another day, undo by Ctrl Z and by the button, drag to the trash, delete through the popover, the list, restore, the series question, back to the source time. New Rust tests are written (store, trash view, move maths) but not run on the laptop: the Mac build on GitHub runs them after the push.
+- Not checked: the real app (needs a build), the first drag after a fresh start, the look on a photo background.
+- Not built: dragging in the month view or to another week, dragging whole-day items and deadlines, resizing, a swing.
+- Files: src/crates/hub-core/src/store.rs, trash.rs, activities.rs, week.rs, lib.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/WeekGrid.svelte, TrashPopover.svelte, EventPopover.svelte, types.ts, dev/mock.ts, src/app/src/routes/+page.svelte, docs/decisions/0012-agenda-drag-and-trash.md, CLAUDE.md, REPORT.md
+- Next: read the result of the Mac build, then one release build with this and the text selection fix (ask Zjef first).
+
 ## 2026-12-09: second build installed, drag on Start made safe against selected text
 - What: Zjef said "Ja, bouw opnieuw". Build of 17:37 made and installed. The first run of the install script kept the old program file without any error: the app had to be closed by force and the file was still locked one second later, and the silent setup skips a locked file. A second run replaced it. The script now waits three seconds after a forced close and writes a warning in its log when the installed file is not the built one.
 - Measured in the build of 17:37 after a fresh start: first hover per card 17 to 34 ms (2 pipelines), opening edit mode 0,43 s, first drag slowest frame 100 ms (was 217 ms), 8 pipelines. Not the 33 ms of the injected test: Zjef's first card is the photo card, and that card has no style or colour, so the bar at the bottom was still filled at the first pick-up.

@@ -89,6 +89,8 @@ pub struct WeekItem {
     pub yielded: bool,
     /// De gebruiker duidde aan dat het niet doorgaat: vager en doorstreept.
     pub cancelled: bool,
+    /// Een gesyncte les die de gebruiker zelf op een ander uur zette.
+    pub moved: bool,
     /// De events op dezelfde dag die echt overlappen in tijd (niet via via).
     pub overlaps: Vec<Overlap>,
 }
@@ -280,6 +282,7 @@ fn item(event: &StoredEvent, chosen: &HashMap<String, String>) -> WeekItem {
         priority: event.priority,
         yielded: false,
         cancelled: event.cancelled,
+        moved: event.moved,
         overlaps: Vec::new(),
     }
 }
@@ -413,6 +416,7 @@ mod tests {
             item_key: format!("feed:Test:{title}"),
             priority: false,
             cancelled: false,
+            moved: false,
         }
     }
 

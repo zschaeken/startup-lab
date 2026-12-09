@@ -4,7 +4,7 @@
 //
 // Kies een scenario in de adresbalk, bv. http://localhost:1420/?demo=many
 //   full (standaard), late, many, empty, welcome, failed, syncfail, savefail
-import type { ColorName, DayView, FeedRow, Link, Template, WeekItem, WeekView } from "../types.ts";
+import type { ColorName, DayView, FeedRow, Link, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
 
 const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
 
@@ -55,6 +55,7 @@ function item(fields: Partial<WeekItem> & { title: string }): WeekItem {
     priority: false,
     yielded: false,
     cancelled: false,
+    moved: false,
     overlaps: [],
     ...fields,
   };
@@ -114,11 +115,9 @@ function fillDay(day: DayView, index: number) {
     day.top.push(deadline("Reflectieverslag stage", "Professional Skills", "brown"));
   }
   if (index === 2) {
-    const first = lesson("Cloud Platforms", 600, 720, "orange", { lane: 0, lanes: 2, item_key: "demo-overlap-1" });
-    const second = activity("Tandarts", 630, 690, "pink", 7, { lane: 1, lanes: 2, item_key: "demo-overlap-2", location: "Geel" });
-    first.overlaps = [{ key: second.item_key, title: second.title, priority: false }];
-    second.overlaps = [{ key: first.item_key, title: first.title, priority: false }];
-    day.timed.push(first, second, lesson("Kort overleg", 780, 810, "brown"));
+    // Deze twee overlappen. Banen en "overlapt met" rekent `layoutDay` uit, zoals hub-core.
+    day.timed.push(lesson("Cloud Platforms", 600, 720, "orange"), activity("Tandarts", 630, 690, "pink", 7, { location: "Geel" }));
+    day.timed.push(lesson("Kort overleg", 780, 810, "brown"));
     day.top.push(item({ title: "Studiedag (geen les voor het eerste jaar)", color: "green" }));
     day.top.push(deadline("Quiz hoofdstuk 5", "Data Science", "green", "12:00"));
   }
@@ -143,6 +142,87 @@ function addLateLessons(day: DayView) {
   day.timed.push(lesson("Avondles twee", 1400, 1420, "green"), lesson("Avondles drie", 1420, 1439, "orange"));
 }
 
+// ---- Slepen en de prullenbak, nagespeeld ----
+// De echte app bewaart dit in de database. Hier onthouden we het tot de pagina herlaadt.
+type Known = { item: WeekItem; date: string };
+const known = new Map<string, Known>();
+const moves = new Map<string, { date: string; minute: number }>();
+const trashed = new Map<string, Known>();
+
+/** Een vaste sleutel per dag en plaats, zodat een verplaatsing een herlading overleeft. */
+function nameItems(day: DayView) {
+  [...day.top, ...day.timed].forEach((entry, index) => {
+    const prefix = entry.activity_id !== null ? "activity" : "feed";
+    entry.item_key = `${prefix}:${day.date}:${index}`;
+    known.set(entry.item_key, { item: entry, date: day.date });
+  });
+}
+
+/** Haalt weg wat in de prullenbak ligt en zet versleepte blokken op hun nieuwe dag en uur. */
+function applyChanges(days: DayView[]) {
+  const all = days.flatMap((day) => day.timed.map((entry) => ({ entry, day })));
+  for (const day of days) {
+    day.top = day.top.filter((entry) => !trashed.has(entry.item_key));
+    day.timed = day.timed.filter((entry) => !trashed.has(entry.item_key) && !moves.has(entry.item_key));
+  }
+  for (const { entry } of all) {
+    const move = moves.get(entry.item_key);
+    const target = move && days.find((day) => day.date === move.date);
+    if (!move || !target || trashed.has(entry.item_key)) continue;
+    const length = (entry.end_minute ?? 0) - (entry.start_minute ?? 0);
+    const moved = { ...entry, start_minute: move.minute, end_minute: move.minute + length };
+    moved.start_time = timeText(move.minute);
+    moved.end_time = timeText(move.minute + length);
+    // Alleen een les uit een agenda onthoudt dat ze afwijkt van de bron.
+    moved.moved = entry.activity_id === null;
+    target.timed.push(moved);
+  }
+}
+
+/** Banen naast elkaar voor blokken die overlappen, en wie met wie overlapt. */
+function layoutDay(day: DayView) {
+  day.timed.sort((a, b) => (a.start_minute ?? 0) - (b.start_minute ?? 0));
+  let group: WeekItem[] = [];
+  let groupEnd = 0;
+  const close = () => {
+    const lanes = Math.max(1, ...group.map((entry) => entry.lane + 1));
+    for (const entry of group) entry.lanes = lanes;
+    group = [];
+  };
+  for (const entry of day.timed) {
+    const start = entry.start_minute ?? 0;
+    const end = entry.end_minute ?? start;
+    if (group.length > 0 && start >= groupEnd) close();
+    const taken = group.filter((other) => (other.end_minute ?? 0) > start).map((other) => other.lane);
+    let lane = 0;
+    while (taken.includes(lane)) lane++;
+    entry.lane = lane;
+    entry.overlaps = [];
+    group.push(entry);
+    groupEnd = Math.max(groupEnd, end);
+  }
+  close();
+  for (const entry of day.timed) {
+    if (entry.cancelled) continue;
+    entry.overlaps = day.timed
+      .filter((other) => other !== entry && !other.cancelled)
+      .filter((other) => (other.start_minute ?? 0) < (entry.end_minute ?? 0) && (other.end_minute ?? 0) > (entry.start_minute ?? 0))
+      .map((other) => ({ key: other.item_key, title: other.title, priority: other.priority }));
+  }
+}
+
+function buildTrash(): TrashItem[] {
+  return [...trashed.entries()].reverse().map(([key, { item: entry, date }]) => ({
+    item_key: key,
+    title: entry.title,
+    source: entry.source,
+    date,
+    start_time: entry.start_minute !== null ? entry.start_time : null,
+    end_time: entry.end_time,
+    days_left: 30,
+  }));
+}
+
 function buildWeek(start: Date): WeekView {
   const today = dateText(new Date());
   const days: DayView[] = [];
@@ -152,8 +232,11 @@ function buildWeek(start: Date): WeekView {
     const day: DayView = { date: dateText(date), is_today: dateText(date) === today, top: [], timed: [] };
     if (!isEmpty()) fillDay(day, index);
     if (scenario() === "late" && day.is_today) addLateLessons(day);
+    nameItems(day);
     days.push(day);
   }
+  applyChanges(days);
+  days.forEach(layoutDay);
   return { start: dateText(start), week_number: weekNumber(start), first_hour: 8, last_hour: scenario() === "late" ? 24 : 21, days };
 }
 
@@ -287,6 +370,33 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       await wait(1500);
       if (scenario() === "syncfail") throw "de gegevens zijn even bezet, wellicht werkt de app net bij. Probeer het zo opnieuw";
       return null;
+    case "move_item": {
+      const key = String(args.item);
+      const [hours, minutes] = String(args.startTime).split(":").map(Number);
+      moves.set(key, { date: String(args.date), minute: hours * 60 + minutes });
+      return null;
+    }
+    case "reset_move":
+      moves.delete(String(args.item));
+      return null;
+    case "trash_item": {
+      const key = String(args.item);
+      const found = known.get(key);
+      if (!found) throw "dat staat niet meer in de agenda";
+      // Het uur van nu onthouden, ook als het blok versleept was.
+      const move = moves.get(key);
+      const length = (found.item.end_minute ?? 0) - (found.item.start_minute ?? 0);
+      const shown = move
+        ? { ...found.item, start_time: timeText(move.minute), end_time: timeText(move.minute + length) }
+        : found.item;
+      trashed.set(key, { item: shown, date: move?.date ?? found.date });
+      return [key];
+    }
+    case "restore_items":
+      for (const key of args.items as string[]) trashed.delete(key);
+      return null;
+    case "load_trash":
+      return buildTrash();
     case "add_activities":
     case "update_activity":
       if (scenario() === "savefail") throw "het einduur moet na het beginuur liggen";

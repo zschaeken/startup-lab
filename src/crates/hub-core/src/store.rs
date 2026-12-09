@@ -19,7 +19,7 @@ use crate::feeds::{self, Feed};
 use crate::settings::{FeedKind, FeedSettings};
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-const SCHEMA_VERSION: i32 = 8;
+const SCHEMA_VERSION: i32 = 9;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -140,6 +140,34 @@ CREATE TABLE feeds (
 );
 ";
 
+/// Versie 9: slepen en de prullenbak in de agenda.
+/// Een eigen activiteit die je weghaalt krijgt `deleted_at` en blijft zo lang staan.
+/// Een gesynct event kunnen we niet aanpassen: de volgende keer bijwerken zet het terug.
+/// Daarom bewaren we apart wat de gebruiker ermee deed: `moves` (ander uur) en `hidden`
+/// (weggehaald). `original_start` is het uur van de bron toen je het verplaatste: zet de
+/// bron het event zelf op een ander uur, dan geldt jouw verplaatsing niet meer.
+const SCHEMA_V9: &str = "
+ALTER TABLE activities ADD COLUMN deleted_at TEXT;
+CREATE TABLE moves (
+    item           TEXT PRIMARY KEY,
+    original_start TEXT NOT NULL,
+    start_at       TEXT NOT NULL,
+    end_at         TEXT NOT NULL,
+    created_at     TEXT NOT NULL
+);
+CREATE TABLE hidden (
+    item       TEXT PRIMARY KEY,
+    source     TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    start_at   TEXT NOT NULL,
+    end_at     TEXT NOT NULL,
+    deleted_at TEXT NOT NULL
+);
+";
+
+/// Zo lang blijft iets in de prullenbak staan.
+pub const TRASH_DAYS: u64 = 30;
+
 /// Na zoveel dagen proberen we een ontbrekend logo opnieuw (de site kan er intussen een hebben).
 const ICON_RETRY_DAYS: i64 = 7;
 
@@ -190,6 +218,22 @@ pub struct StoredEvent {
     pub priority: bool,
     /// De gebruiker duidde aan dat dit event niet doorgaat.
     pub cancelled: bool,
+    /// Een gesynct event dat de gebruiker zelf op een ander uur zette.
+    pub moved: bool,
+}
+
+/// Iets dat in de prullenbak ligt: een eigen activiteit of een gesynct event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashRow {
+    pub item_key: String,
+    pub source: String,
+    /// "canvas", "outlook" of het soort activiteit. Leeg als de agenda intussen weg is.
+    pub kind: String,
+    pub title: String,
+    pub start: EventTime,
+    pub end: EventTime,
+    /// UTC-tijd waarop het werd weggehaald, als tekst zoals `now_text`.
+    pub deleted_at: String,
 }
 
 pub struct Store {
@@ -253,6 +297,9 @@ impl Store {
         }
         if version < 8 {
             self.conn.execute_batch(SCHEMA_V8).map_err(db_error)?;
+        }
+        if version < 9 {
+            self.conn.execute_batch(SCHEMA_V9).map_err(db_error)?;
         }
         // Alleen schrijven als er iets veranderde. Het venster opent de database bij elke vraag:
         // zonder deze test was elke vraag ook een kleine schrijfactie, die moest wachten als
@@ -362,13 +409,19 @@ impl Store {
         let mut statement = self
             .conn
             .prepare(
-                "SELECT e.source, s.kind, e.title, e.description, e.location, e.url, e.start_at, e.end_at,
-                        e.key, p.item IS NOT NULL, c.item IS NOT NULL
+                // Een verplaatsing telt alleen zolang de bron het event op hetzelfde uur laat staan.
+                // Wat in de prullenbak ligt (hidden) tonen we niet.
+                "SELECT e.source, s.kind, e.title, e.description, e.location, e.url,
+                        COALESCE(m.start_at, e.start_at), COALESCE(m.end_at, e.end_at),
+                        e.key, p.item IS NOT NULL, c.item IS NOT NULL, m.item IS NOT NULL
                  FROM events e JOIN sources s ON s.name = e.source
                  LEFT JOIN priorities p ON p.item = 'feed:' || e.source || ':' || e.key
                  LEFT JOIN cancellations c ON c.item = 'feed:' || e.source || ':' || e.key
-                 WHERE e.start_at < ?2 AND e.end_at >= ?1
-                 ORDER BY e.start_at",
+                 LEFT JOIN moves m ON m.item = 'feed:' || e.source || ':' || e.key AND m.original_start = e.start_at
+                 LEFT JOIN hidden h ON h.item = 'feed:' || e.source || ':' || e.key
+                 WHERE h.item IS NULL
+                   AND COALESCE(m.start_at, e.start_at) < ?2 AND COALESCE(m.end_at, e.end_at) >= ?1
+                 ORDER BY COALESCE(m.start_at, e.start_at)",
             )
             .map_err(db_error)?;
         let rows = statement
@@ -385,13 +438,14 @@ impl Store {
                     row.get::<_, String>(8)?,
                     row.get::<_, bool>(9)?,
                     row.get::<_, bool>(10)?,
+                    row.get::<_, bool>(11)?,
                 ))
             })
             .map_err(db_error)?;
 
         let mut events = Vec::new();
         for row in rows {
-            let (source, kind, title, description, location, url, start, end, key, priority, cancelled) =
+            let (source, kind, title, description, location, url, start, end, key, priority, cancelled, moved) =
                 row.map_err(db_error)?;
             // Een rij met een kapotte datum slaan we over in plaats van de hele week te laten falen.
             let (Some(start), Some(end)) = (EventTime::from_db_text(&start), EventTime::from_db_text(&end)) else {
@@ -413,6 +467,7 @@ impl Store {
                 item_key,
                 priority,
                 cancelled,
+                moved,
             });
         }
         Ok(events)
@@ -604,7 +659,7 @@ impl Store {
                  FROM activities a LEFT JOIN templates t ON t.id = a.template_id
                  LEFT JOIN priorities p ON p.item = 'activity:' || a.id
                  LEFT JOIN cancellations c ON c.item = 'activity:' || a.id
-                 WHERE a.start_at < ?2 AND a.end_at >= ?1
+                 WHERE a.start_at < ?2 AND a.end_at >= ?1 AND a.deleted_at IS NULL
                  ORDER BY a.start_at",
             )
             .map_err(db_error)?;
@@ -648,6 +703,8 @@ impl Store {
                 item_key: activity_item_key(id),
                 priority,
                 cancelled,
+                // Een eigen activiteit heeft geen bron om van af te wijken: slepen past ze gewoon aan.
+                moved: false,
             });
         }
         Ok(activities)
@@ -934,6 +991,234 @@ impl Store {
         result.map(|_| ()).map_err(db_error)
     }
 
+    /// Begin en einde van een event zoals de agenda het nu toont (een verplaatsing telt mee).
+    pub fn item_times(&self, item: &str) -> Result<(EventTime, EventTime), String> {
+        check_item_key(item)?;
+        let found: Option<(String, String)> = match activity_id(item) {
+            Some(id) => self
+                .conn
+                .query_row(
+                    "SELECT start_at, end_at FROM activities WHERE id = ?1 AND deleted_at IS NULL",
+                    params![id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(db_error)?,
+            None => self
+                .conn
+                .query_row(
+                    "SELECT COALESCE(m.start_at, e.start_at), COALESCE(m.end_at, e.end_at)
+                     FROM events e
+                     LEFT JOIN moves m ON m.item = ?1 AND m.original_start = e.start_at
+                     WHERE 'feed:' || e.source || ':' || e.key = ?1",
+                    params![item],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()
+                .map_err(db_error)?,
+        };
+        let Some((start, end)) = found else {
+            return Err(GONE.to_string());
+        };
+        match (EventTime::from_db_text(&start), EventTime::from_db_text(&end)) {
+            (Some(start), Some(end)) => Ok((start, end)),
+            _ => Err(GONE.to_string()),
+        }
+    }
+
+    /// Zet een event op een ander uur. Een eigen activiteit passen we zelf aan. Voor een gesynct
+    /// event onthouden we de verplaatsing apart, want bijwerken vervangt alle events van de bron.
+    pub fn move_item(&self, item: &str, start: EventTime, end: EventTime) -> Result<(), String> {
+        check_item_key(item)?;
+        let (start, end) = (start.to_db_text(), end.to_db_text());
+        let result = match activity_id(item) {
+            Some(id) => self.conn.execute(
+                "UPDATE activities SET all_day = 0, start_at = ?2, end_at = ?3
+                 WHERE id = ?1 AND deleted_at IS NULL",
+                params![id, start, end],
+            ),
+            None => self.conn.execute(
+                "INSERT INTO moves (item, original_start, start_at, end_at, created_at)
+                 SELECT ?1, e.start_at, ?2, ?3, ?4 FROM events e
+                 WHERE 'feed:' || e.source || ':' || e.key = ?1
+                 ON CONFLICT(item) DO UPDATE SET original_start = excluded.original_start,
+                                                 start_at = excluded.start_at, end_at = excluded.end_at",
+                params![item, start, end, now_text()],
+            ),
+        };
+        if result.map_err(db_error)? == 0 {
+            return Err(GONE.to_string());
+        }
+        Ok(())
+    }
+
+    /// Zet een gesynct event terug op het uur van de bron.
+    pub fn reset_move(&self, item: &str) -> Result<(), String> {
+        check_item_key(item)?;
+        self.conn.execute("DELETE FROM moves WHERE item = ?1", params![item]).map(|_| ()).map_err(db_error)
+    }
+
+    /// Legt een event in de prullenbak. Met `following` ook de latere activiteiten van dezelfde
+    /// reeks. Geeft de sleutels terug van alles wat weg is, zodat de UI het kan terugzetten.
+    pub fn trash_item(&self, item: &str, following: bool) -> Result<Vec<String>, String> {
+        check_item_key(item)?;
+        let now = now_text();
+        let Some(id) = activity_id(item) else {
+            // Titel en uur bewaren we erbij: de prullenbak moet het ook kunnen tonen als de
+            // bron het event intussen zelf heeft weggehaald.
+            let hidden = self
+                .conn
+                .execute(
+                    "INSERT OR REPLACE INTO hidden (item, source, title, start_at, end_at, deleted_at)
+                     SELECT ?1, e.source, e.title, COALESCE(m.start_at, e.start_at), COALESCE(m.end_at, e.end_at), ?2
+                     FROM events e
+                     LEFT JOIN moves m ON m.item = ?1 AND m.original_start = e.start_at
+                     WHERE 'feed:' || e.source || ':' || e.key = ?1",
+                    params![item, now],
+                )
+                .map_err(db_error)?;
+            if hidden == 0 {
+                return Err(GONE.to_string());
+            }
+            return Ok(vec![item.to_string()]);
+        };
+
+        let found: Option<(Option<i64>, String)> = self
+            .conn
+            .query_row(
+                "SELECT series, start_at FROM activities WHERE id = ?1 AND deleted_at IS NULL",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some((series, start)) = found else {
+            return Err(GONE.to_string());
+        };
+        let ids = match series {
+            Some(series) if following => self.series_from(series, &start)?,
+            _ => vec![id],
+        };
+        let tx = self.conn.unchecked_transaction().map_err(db_error)?;
+        for id in &ids {
+            tx.execute("UPDATE activities SET deleted_at = ?2 WHERE id = ?1", params![id, now])
+                .map_err(db_error)?;
+        }
+        tx.commit().map_err(db_error)?;
+        Ok(ids.into_iter().map(activity_item_key).collect())
+    }
+
+    /// De activiteiten van een reeks vanaf `start` die nog niet in de prullenbak liggen.
+    fn series_from(&self, series: i64, start: &str) -> Result<Vec<i64>, String> {
+        let mut statement = self
+            .conn
+            .prepare(
+                "SELECT id FROM activities
+                 WHERE series = ?1 AND start_at >= ?2 AND deleted_at IS NULL ORDER BY start_at",
+            )
+            .map_err(db_error)?;
+        let ids = statement
+            .query_map(params![series, start], |row| row.get(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<i64>, _>>()
+            .map_err(db_error)?;
+        Ok(ids)
+    }
+
+    /// Haalt een event terug uit de prullenbak.
+    pub fn restore_item(&self, item: &str) -> Result<(), String> {
+        check_item_key(item)?;
+        let result = match activity_id(item) {
+            Some(id) => self.conn.execute(
+                "UPDATE activities SET deleted_at = NULL WHERE id = ?1 AND deleted_at IS NOT NULL",
+                params![id],
+            ),
+            None => self.conn.execute("DELETE FROM hidden WHERE item = ?1", params![item]),
+        };
+        if result.map_err(db_error)? == 0 {
+            return Err("dat ligt niet meer in de prullenbak".to_string());
+        }
+        Ok(())
+    }
+
+    /// Wat er in de prullenbak ligt, het laatst weggehaalde eerst.
+    pub fn trash_rows(&self) -> Result<Vec<TrashRow>, String> {
+        let mut statement = self
+            .conn
+            .prepare(
+                "SELECT 'activity:' || id, ?2, kind, title, start_at, end_at, deleted_at
+                 FROM activities WHERE deleted_at >= ?1
+                 UNION ALL
+                 SELECT h.item, h.source, COALESCE(s.kind, ''), h.title, h.start_at, h.end_at, h.deleted_at
+                 FROM hidden h LEFT JOIN sources s ON s.name = h.source
+                 WHERE h.deleted_at >= ?1
+                 ORDER BY 7 DESC",
+            )
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map(params![trash_cutoff(), activities::SOURCE_NAME], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                ))
+            })
+            .map_err(db_error)?;
+
+        let mut trash = Vec::new();
+        for row in rows {
+            let (item_key, source, kind, title, start, end, deleted_at) = row.map_err(db_error)?;
+            let (Some(start), Some(end)) = (EventTime::from_db_text(&start), EventTime::from_db_text(&end)) else {
+                continue;
+            };
+            trash.push(TrashRow { item_key, source, kind, title, start, end, deleted_at });
+        }
+        Ok(trash)
+    }
+
+    /// Ruimt op wat langer dan `TRASH_DAYS` in de prullenbak ligt. Geeft het aantal eigen
+    /// activiteiten terug dat nu echt weg is.
+    ///
+    /// Een weggehaald gesynct event blijft verborgen zolang de bron het nog aanbiedt, anders
+    /// zou het na dertig dagen vanzelf terugkomen. Het verdwijnt alleen uit de lijst.
+    pub fn purge_trash(&self) -> Result<usize, String> {
+        let cutoff = trash_cutoff();
+        let tx = self.conn.unchecked_transaction().map_err(db_error)?;
+        // Eerst voorrang en "gaat niet door" opruimen, zie `delete_activity`.
+        for table in MARK_TABLES {
+            tx.execute(
+                &format!(
+                    "DELETE FROM {table} WHERE item IN
+                     (SELECT 'activity:' || id FROM activities WHERE deleted_at < ?1)"
+                ),
+                params![cutoff],
+            )
+            .map_err(db_error)?;
+        }
+        let removed = tx
+            .execute("DELETE FROM activities WHERE deleted_at < ?1", params![cutoff])
+            .map_err(db_error)?;
+        tx.execute(
+            "DELETE FROM hidden WHERE deleted_at < ?1
+             AND item NOT IN (SELECT 'feed:' || source || ':' || key FROM events)",
+            params![cutoff],
+        )
+        .map_err(db_error)?;
+        // Een verplaatsing van een event dat de bron niet meer kent en dat al lang voorbij is.
+        tx.execute(
+            "DELETE FROM moves WHERE start_at < ?1
+             AND item NOT IN (SELECT 'feed:' || source || ':' || key FROM events)",
+            params![cutoff],
+        )
+        .map_err(db_error)?;
+        tx.commit().map_err(db_error)?;
+        Ok(removed)
+    }
+
     /// De keuze voor de achtergrond. Ontbreekt ze of is de waarde onbekend,
     /// dan geldt de standaard: een rare waarde mag het venster nooit breken.
     pub fn appearance(&self) -> Result<Appearance, String> {
@@ -1019,7 +1304,7 @@ impl Store {
         // De events verdwijnen mee door ON DELETE CASCADE.
         tx.execute("DELETE FROM sources WHERE name = ?1", params![feed.name]).map_err(db_error)?;
         let prefix = feed_item_key(&feed.name, "");
-        for table in MARK_TABLES {
+        for table in FEED_KEY_TABLES {
             tx.execute(
                 &format!("DELETE FROM {table} WHERE substr(item, 1, length(?1)) = ?1"),
                 params![prefix],
@@ -1099,6 +1384,23 @@ impl Store {
 /// Tabellen met een keuze per event (sleutel `item`). Een vaste lijst, dus veilig om in SQL te zetten.
 const MARK_TABLES: [&str; 2] = ["priorities", "cancellations"];
 
+/// Alle tabellen met een sleutel van een gesynct event. Die sleutel bevat de naam van de
+/// agenda, dus bij een nieuwe naam moeten ze allemaal mee.
+const FEED_KEY_TABLES: [&str; 4] = ["priorities", "cancellations", "moves", "hidden"];
+
+/// Foutmelding als iemand iets wil doen met een event dat intussen weg is.
+const GONE: &str = "dat staat niet meer in de agenda";
+
+/// Het nummer uit de sleutel van een eigen activiteit, of `None` bij een gesynct event.
+fn activity_id(item: &str) -> Option<i64> {
+    item.strip_prefix("activity:")?.parse().ok()
+}
+
+/// Wat voor dit moment in de prullenbak kwam, is te oud.
+fn trash_cutoff() -> String {
+    (Utc::now() - Days::new(TRASH_DAYS)).format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
 fn check_item_key(key: &str) -> Result<(), String> {
     if key.starts_with("feed:") || key.starts_with("activity:") {
         Ok(())
@@ -1136,8 +1438,9 @@ fn rename_source(conn: &Connection, old: &str, new: &str) -> Result<(), String> 
     .map_err(db_error)?;
     conn.execute("UPDATE events SET source = ?2 WHERE source = ?1", params![old, new]).map_err(db_error)?;
     conn.execute("DELETE FROM sources WHERE name = ?1", params![old]).map_err(db_error)?;
+    conn.execute("UPDATE hidden SET source = ?2 WHERE source = ?1", params![old, new]).map_err(db_error)?;
     let (old_prefix, new_prefix) = (feed_item_key(old, ""), feed_item_key(new, ""));
-    for table in MARK_TABLES {
+    for table in FEED_KEY_TABLES {
         conn.execute(
             &format!(
                 "UPDATE {table} SET item = ?2 || substr(item, length(?1) + 1) WHERE substr(item, 1, length(?1)) = ?1"
@@ -1713,6 +2016,220 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         store.finish_onboarding().unwrap();
         assert!(!store.needs_onboarding().unwrap());
+    }
+
+    fn lesson(key: &str, start: &str, end: &str) -> Event {
+        let mut event = sample_event(key);
+        event.start = EventTime::from_db_text(start).unwrap();
+        event.end = EventTime::from_db_text(end).unwrap();
+        event
+    }
+
+    fn time(text: &str) -> EventTime {
+        EventTime::from_db_text(text).unwrap()
+    }
+
+    fn december_events(store: &Store) -> Vec<StoredEvent> {
+        let from = NaiveDate::from_ymd_opt(2026, 12, 1).unwrap();
+        store.events_between(from, from + Days::new(31)).unwrap()
+    }
+
+    /// Doet alsof iets `days` dagen geleden in de prullenbak kwam.
+    fn age_trash(store: &Store, days: u64) {
+        let old = (Utc::now() - Days::new(days)).format("%Y-%m-%dT%H:%M:%SZ").to_string();
+        store.conn.execute("UPDATE activities SET deleted_at = ?1 WHERE deleted_at IS NOT NULL", params![old]).unwrap();
+        store.conn.execute("UPDATE hidden SET deleted_at = ?1", params![old]).unwrap();
+    }
+
+    #[test]
+    fn version_8_database_gets_the_trash() {
+        let conn = Connection::open_in_memory().unwrap();
+        for schema in [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8] {
+            conn.execute_batch(schema).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 8).unwrap();
+        conn.execute(
+            "INSERT INTO activities (kind, title, all_day, start_at, end_at, created_at)
+             VALUES ('free', 'Oud', 0, '2026-12-12T08:00:00Z', '2026-12-12T09:00:00Z', '2026-12-01T08:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        let store = Store::init(conn).unwrap();
+        let found = december(&store);
+        assert_eq!(found.len(), 1, "een activiteit van voor de prullenbak blijft staan");
+        assert!(store.trash_rows().unwrap().is_empty());
+    }
+
+    #[test]
+    fn moved_lesson_survives_a_sync_until_the_source_moves_it() {
+        let mut store = Store::open_in_memory().unwrap();
+        let first = lesson("les", "2026-12-09T08:00:00Z", "2026-12-09T10:00:00Z");
+        store.replace_events("Outlook", FeedKind::Outlook, std::slice::from_ref(&first)).unwrap();
+        let key = feed_item_key("Outlook", "les");
+
+        store.move_item(&key, time("2026-12-10T13:00:00Z"), time("2026-12-10T15:00:00Z")).unwrap();
+        let moved = december_events(&store);
+        assert_eq!(moved[0].start, time("2026-12-10T13:00:00Z"));
+        assert!(moved[0].moved);
+        assert_eq!(store.item_times(&key).unwrap().0, time("2026-12-10T13:00:00Z"));
+
+        // Bijwerken met hetzelfde uur in de bron: de verplaatsing blijft.
+        store.replace_events("Outlook", FeedKind::Outlook, std::slice::from_ref(&first)).unwrap();
+        assert_eq!(december_events(&store)[0].start, time("2026-12-10T13:00:00Z"));
+
+        // Een tweede keer slepen onthoudt nog altijd het uur van de bron.
+        store.move_item(&key, time("2026-12-11T09:00:00Z"), time("2026-12-11T11:00:00Z")).unwrap();
+        assert_eq!(december_events(&store)[0].start, time("2026-12-11T09:00:00Z"));
+
+        // De school verzet de les zelf: dat gaat voor op wat de gebruiker sleepte.
+        let changed = lesson("les", "2026-12-09T12:00:00Z", "2026-12-09T14:00:00Z");
+        store.replace_events("Outlook", FeedKind::Outlook, &[changed]).unwrap();
+        let after = december_events(&store);
+        assert_eq!(after[0].start, time("2026-12-09T12:00:00Z"));
+        assert!(!after[0].moved);
+    }
+
+    #[test]
+    fn moved_lesson_can_go_back_to_the_source_time() {
+        let mut store = Store::open_in_memory().unwrap();
+        let first = lesson("les", "2026-12-09T08:00:00Z", "2026-12-09T10:00:00Z");
+        store.replace_events("Outlook", FeedKind::Outlook, &[first]).unwrap();
+        let key = feed_item_key("Outlook", "les");
+        store.move_item(&key, time("2026-12-10T13:00:00Z"), time("2026-12-10T15:00:00Z")).unwrap();
+        store.reset_move(&key).unwrap();
+        let back = december_events(&store);
+        assert_eq!(back[0].start, time("2026-12-09T08:00:00Z"));
+        assert!(!back[0].moved);
+        assert!(store.move_item(&feed_item_key("Outlook", "weg"), time("2026-12-10T13:00:00Z"), time("2026-12-10T15:00:00Z")).is_err());
+    }
+
+    #[test]
+    fn moving_an_activity_changes_it_directly() {
+        let mut store = Store::open_in_memory().unwrap();
+        let shift = planned("Shift", "2026-12-12T08:00:00Z", "2026-12-12T16:00:00Z");
+        store.insert_activities(None, ActivityKind::Work, &[shift]).unwrap();
+        let key = december(&store)[0].item_key.clone();
+        store.move_item(&key, time("2026-12-13T09:00:00Z"), time("2026-12-13T17:00:00Z")).unwrap();
+        let found = december(&store);
+        assert_eq!(found[0].start, time("2026-12-13T09:00:00Z"));
+        assert!(!found[0].moved, "een eigen activiteit heeft geen bron om van af te wijken");
+    }
+
+    #[test]
+    fn trashed_lesson_stays_away_after_a_sync_and_can_come_back() {
+        let mut store = Store::open_in_memory().unwrap();
+        let events = [
+            lesson("a", "2026-12-09T08:00:00Z", "2026-12-09T10:00:00Z"),
+            lesson("b", "2026-12-09T11:00:00Z", "2026-12-09T12:00:00Z"),
+        ];
+        store.replace_events("Outlook", FeedKind::Outlook, &events).unwrap();
+        let key = feed_item_key("Outlook", "a");
+
+        assert_eq!(store.trash_item(&key, false).unwrap(), vec![key.clone()]);
+        store.replace_events("Outlook", FeedKind::Outlook, &events).unwrap();
+        assert_eq!(december_events(&store).len(), 1);
+
+        let trash = store.trash_rows().unwrap();
+        assert_eq!(trash.len(), 1);
+        assert_eq!(trash[0].item_key, key);
+        assert_eq!(trash[0].title, "Test a");
+        assert_eq!(trash[0].source, "Outlook");
+
+        store.restore_item(&key).unwrap();
+        assert_eq!(december_events(&store).len(), 2);
+        assert!(store.trash_rows().unwrap().is_empty());
+        assert!(store.restore_item(&key).is_err(), "twee keer terugzetten kan niet");
+    }
+
+    #[test]
+    fn trashed_activity_can_be_restored_and_a_series_goes_together() {
+        let mut store = Store::open_in_memory().unwrap();
+        let weeks = [
+            planned("Training", "2026-12-03T18:00:00Z", "2026-12-03T19:30:00Z"),
+            planned("Training", "2026-12-10T18:00:00Z", "2026-12-10T19:30:00Z"),
+            planned("Training", "2026-12-17T18:00:00Z", "2026-12-17T19:30:00Z"),
+        ];
+        store.insert_activities(None, ActivityKind::Training, &weeks).unwrap();
+        let second = december(&store)[1].item_key.clone();
+
+        // Vanaf de tweede: de eerste blijft staan.
+        let gone = store.trash_item(&second, true).unwrap();
+        assert_eq!(gone.len(), 2);
+        assert_eq!(december(&store).len(), 1);
+        assert_eq!(store.trash_rows().unwrap().len(), 2);
+        assert!(store.trash_item(&second, false).is_err(), "ligt al in de prullenbak");
+        assert!(store.move_item(&second, time("2026-12-11T18:00:00Z"), time("2026-12-11T19:30:00Z")).is_err());
+
+        for key in &gone {
+            store.restore_item(key).unwrap();
+        }
+        assert_eq!(december(&store).len(), 3);
+        assert!(december(&store).iter().all(|activity| activity.repeats));
+
+        // Alleen deze: de andere twee blijven.
+        assert_eq!(store.trash_item(&second, false).unwrap(), vec![second]);
+        assert_eq!(december(&store).len(), 2);
+    }
+
+    #[test]
+    fn trash_is_emptied_after_thirty_days() {
+        let mut store = Store::open_in_memory().unwrap();
+        let events = [lesson("a", "2026-12-09T08:00:00Z", "2026-12-09T10:00:00Z")];
+        store.replace_events("Outlook", FeedKind::Outlook, &events).unwrap();
+        let shift = planned("Shift", "2026-12-12T08:00:00Z", "2026-12-12T16:00:00Z");
+        store.insert_activities(None, ActivityKind::Work, &[shift]).unwrap();
+        let activity = december(&store)[0].item_key.clone();
+        let hidden = feed_item_key("Outlook", "a");
+        store.set_cancelled(&activity, true).unwrap();
+        store.trash_item(&activity, false).unwrap();
+        store.trash_item(&hidden, false).unwrap();
+
+        // Nog geen dertig dagen: alles blijft.
+        age_trash(&store, TRASH_DAYS - 1);
+        assert_eq!(store.purge_trash().unwrap(), 0);
+        assert_eq!(store.trash_rows().unwrap().len(), 2);
+
+        age_trash(&store, TRASH_DAYS + 1);
+        assert_eq!(store.purge_trash().unwrap(), 1);
+        assert!(store.trash_rows().unwrap().is_empty());
+        assert!(store.restore_item(&activity).is_err(), "de activiteit is nu echt weg");
+        let marks: i64 = store.conn.query_row("SELECT COUNT(*) FROM cancellations", [], |row| row.get(0)).unwrap();
+        assert_eq!(marks, 0, "de markering gaat mee weg, zie delete_activity");
+
+        // De les staat nog in de bron: ze mag niet vanzelf terugkomen.
+        assert!(december_events(&store).is_empty());
+        // Biedt de bron ze niet meer aan, dan ruimen we ook dat spoor op.
+        store.replace_events("Outlook", FeedKind::Outlook, &[]).unwrap();
+        store.purge_trash().unwrap();
+        let left: i64 = store.conn.query_row("SELECT COUNT(*) FROM hidden", [], |row| row.get(0)).unwrap();
+        assert_eq!(left, 0);
+    }
+
+    #[test]
+    fn renaming_or_deleting_a_feed_takes_moves_and_trash_along() {
+        let mut store = Store::open_in_memory().unwrap();
+        let feed = store.add_feed("Canvas", FeedKind::Canvas, CANVAS_URL).unwrap();
+        let events = [
+            lesson("a", "2026-12-09T08:00:00Z", "2026-12-09T10:00:00Z"),
+            lesson("b", "2026-12-09T11:00:00Z", "2026-12-09T12:00:00Z"),
+        ];
+        store.replace_events("Canvas", FeedKind::Canvas, &events).unwrap();
+        store.move_item(&feed_item_key("Canvas", "a"), time("2026-12-10T13:00:00Z"), time("2026-12-10T15:00:00Z")).unwrap();
+        store.trash_item(&feed_item_key("Canvas", "b"), false).unwrap();
+
+        store.update_feed(feed.id, "School", None).unwrap();
+        let shown = december_events(&store);
+        assert_eq!(shown.len(), 1);
+        assert!(shown[0].moved);
+        let trash = store.trash_rows().unwrap();
+        assert_eq!(trash[0].item_key, feed_item_key("School", "b"));
+        assert_eq!(trash[0].source, "School");
+
+        store.delete_feed(feed.id).unwrap();
+        assert!(store.trash_rows().unwrap().is_empty());
+        let moves: i64 = store.conn.query_row("SELECT COUNT(*) FROM moves", [], |row| row.get(0)).unwrap();
+        assert_eq!(moves, 0);
     }
 
     #[test]
