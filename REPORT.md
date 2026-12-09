@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-09: hover motion measured in the real app (no code change)
+- What: Zjef asked if the new hover motion is smooth. Measured in the installed app, with his photo and the blur, by loading the new hover styles by hand through the DevTools port (the installed build does not have them yet) and sweeping the mouse over the nine cards on Start while counting frames.
+- Result: 60 frames per second, median 16,7 ms per frame, with and without the new styles. In about 480 frames per sweep there was at most one frame of 34 ms, and the app at rest shows the same now and then. Per card, first hover and later ones: 17 ms each, except once 117 ms on the first hover of the photo card (not seen again in four sweeps).
+- A wrong first reading: the very first sweep showed nine slow frames, one of 634 ms. That was the test itself: it started right after the styles were loaded. With a pause of 1,5 s it did not come back.
+- Limits: the frame count comes from `requestAnimationFrame` in the page, so it shows the app keeps up, not what the screen itself drew. The styles were a hand copy, not the built ones. When the laptop CPU is on its brake (1,4 GHz) everything can stutter, also this.
+- How to repeat: start the installed app with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9333` through `explorer.exe`, connect with a WebSocket from node, move the mouse with `Input.dispatchMouseEvent`. Close the app after and start it normally, so the port is gone.
+- Files: REPORT.md
+- Next: build and install when Zjef says so.
+
 ## 2026-12-09: hover and card motion, so the app feels more alive
 - What: Zjef saw no animations in the installed app. Measured through the DevTools port of the real app: they do run (crossfade of 16 frames between Start and Agenda, sliding sidebar marker, windows that grow in, 60 fps, Windows has animations on), but they are short and calm. He asked for hover and card animations. Built: every card on Start rises 2 px with a shadow layer and a soft orange glow that follows the mouse, link cards rise 3 px, grow their logo, show an arrow and give a little on a click, the row under the mouse shifts 3 px, a folder logo hops up, the photo in the photo card zooms 5 %, agenda blocks come forward, the plus turns, the arrows point further, the sidebar icons grow.
 - How: only `transform` and `opacity`. The shadow and the glow are own layers that fade. The glow position comes from one `pointermove` listener on the grid (`glowMove`), no timer and no loop, and it is off with "minder beweging". Nothing moves in edit mode. The linkcard no longer turns grey under the mouse.
