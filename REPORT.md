@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-09: Build of 21:51 installed, release v0.1.0 and the page online
+- Installed: release build of 21:51 (news card and the five small cards) through `scripts\install-local.cmd`. The installed program is 6.002.176 bytes with today's time (the old one was 5.882.368), and the app runs. The log said "LET OP: het programma is niet vervangen": a false alarm. The check compared times to the minute, and the bundler stamps the program in the setup just before packing, so it was 21:50 against 21:51. The script now compares sizes. Setup 2,26 MiB, exe 5,72 MiB.
+- Release: https://github.com/zschaeken/startup-lab/releases/tag/v0.1.0 with `Onefold-Windows-setup.exe` (the build above) and `Onefold-Mac.dmg` (the universal dmg of Mac build 48397597617, same source). Both download links answer (checked with curl).
+- Hosting (decision 0014): Vercel project `onefold`, linked to this repo, root directory `site`, live at https://onefold-livid.vercel.app (checked: page and pictures answer without a login). couchfrog.com is not in this Vercel account and its DNS is at Cloudflare, so the subdomain could not be finished from here: `onefold.couchfrog.com` is added to the project and waits for one CNAME record that Zjef adds at Cloudflare (name `onefold`, target `94f4e560167ca849.vercel-dns-017.com`, proxy off).
+- Not checked: the new cards inside the installed app (not looked at, it shows Zjef's own data), a real news fetch, the Windows setup on another computer, the dmg on a real Mac, the page in Safari and Firefox.
+- Files: scripts/install-local.cmd, site/index.html, docs/decisions/0014-download-page.md, CLAUDE.md
+- Next: Zjef adds the CNAME record and looks at the new cards in the app. Then the trial of a moving background.
+
 ## 2026-12-09: Download page for Windows and Mac (`site/`)
 - What: a static page in `site/` (one `index.html`, one `style.css`, the logo and three pictures of the app). Same look as the app: light, glass cards with 16 px corners, the orange accent, the system font, the coloured squares from the Start cards. Dutch text. Sections: what it does (two big cards with a picture, six small ones), three steps, download for Windows and Mac with what to do at the warning of Windows and macOS, and what does and does not leave the computer.
 - Pictures: made with a new demo scenario `?demo=show` in `lib/dev/mock.ts` (a tidy week without the edge cases of the other scenarios), in a headless browser with the clock set to a Wednesday morning. Made-up data only.
