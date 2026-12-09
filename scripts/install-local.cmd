@@ -25,7 +25,8 @@ rem Eerst netjes vragen om te sluiten, daarna pas afdwingen.
 taskkill /im hub-app.exe >> "%LOG%" 2>&1
 timeout /t 3 /nobreak > nul
 taskkill /f /im hub-app.exe >> "%LOG%" 2>&1
-timeout /t 1 /nobreak > nul
+rem Na afdwingen blijft het programma nog even bezet. Te vroeg installeren slaat het dan stil over.
+timeout /t 3 /nobreak > nul
 
 echo backup >> "%LOG%"
 robocopy "%APPDATA%\%ID%" "%BACKUP%\Roaming" /E /R:1 /W:1 /XD EBWebView /NFL /NDL /NP /NJH >> "%LOG%" 2>&1
@@ -35,6 +36,11 @@ echo install >> "%LOG%"
 start "" /wait "%SETUP%" /S
 echo setup exit code %errorlevel% >> "%LOG%"
 dir "%LOCALAPPDATA%\Onefold" >> "%LOG%" 2>&1
+
+rem De setup meldt geen fout als het programma bezet was: zelf nakijken of het vervangen is.
+for %%F in ("%ROOT%\src\target\release\hub-app.exe") do set BUILT=%%~tF
+for %%F in ("%LOCALAPPDATA%\Onefold\hub-app.exe") do set INSTALLED=%%~tF
+if not "%BUILT%"=="%INSTALLED%" echo LET OP: het programma is niet vervangen. Voer dit script opnieuw uit. >> "%LOG%"
 
 start "" "%LOCALAPPDATA%\Onefold\hub-app.exe"
 echo klaar %date% %time% >> "%LOG%"

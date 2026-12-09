@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-09: second build installed, drag on Start made safe against selected text
+- What: Zjef said "Ja, bouw opnieuw". Build of 17:37 made and installed. The first run of the install script kept the old program file without any error: the app had to be closed by force and the file was still locked one second later, and the silent setup skips a locked file. A second run replaced it. The script now waits three seconds after a forced close and writes a warning in its log when the installed file is not the built one.
+- Measured in the build of 17:37 after a fresh start: first hover per card 17 to 34 ms (2 pipelines), opening edit mode 0,43 s, first drag slowest frame 100 ms (was 217 ms), 8 pipelines. Not the 33 ms of the injected test: Zjef's first card is the photo card, and that card has no style or colour, so the bar at the bottom was still filled at the first pick-up.
+- Found while measuring: after the first test drag no drag started anymore. Cause: text was selected on the page (453 characters). With a selection the WebView starts its own text drag on mouse down and move, and sends `pointercancel`, which ends our drag. A click on a card does not clear a selection because cards are `user-select: none` in edit mode. This can happen to a user too.
+- Fix in the code (not in the installed app, it goes along with the next build): the selection is cleared when edit mode opens and on every pointer down on a card, `dragstart` is blocked in edit mode, the whole page is `user-select: none` in edit mode, and the card chosen at the start is the first one that is not the photo.
+- Check: `npm run check` passes. The fix itself is not tested in the real app.
+- Files: src/app/src/lib/StartPage.svelte, scripts/install-local.cmd, CLAUDE.md, REPORT.md
+- Next: drag and drop and a trash can in the Agenda (asked by Zjef), then one build for both.
+
 ## 2026-12-09: Start v7 installed and measured, edit mode made cheaper to draw
 - What: Zjef said "Ja, bouw en installeer". Release build made (17:07, exe 5,84 MB, setup 2,21 MiB) and installed with `scripts\install-local.cmd` through `explorer.exe`. Then measured in the installed app after fresh starts (debug port, closed again afterwards, the app runs normally).
 - Measured in the build of 17:07 (two runs, the same picture): first hover per card: slowest frame 50 ms, 3 to 4 pipelines (the build of 15:31 had frames of 100 to 500 ms). Second hover: 17 ms everywhere. Opening edit mode for the first time: one frame of 0,65 s, 24 pipelines. First drag: one frame of 0,2 s, 12 pipelines. Second drag: 117 ms. Drag, tilt (9 to 12 degrees) and the landing slot work in the real app.

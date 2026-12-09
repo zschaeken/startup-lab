@@ -285,12 +285,21 @@
   let selected = $state<StartCardId | null>(null);
   const selectedCard = $derived(editing ? (fitted.find((card) => card.id === selected) ?? null) : null);
 
-  // De eerste kaart is meteen gekozen. Zo staat de balk onderaan er al helemaal als je iets
+  // Er is meteen een kaart gekozen. Zo staat de balk onderaan er al helemaal als je iets
   // oppakt: wat pas tijdens het slepen verschijnt, moet de WebView dan nog opbouwen en dat
-  // gaf een hapering bij de eerste sleep (gemeten in de geinstalleerde app).
+  // gaf een hapering bij de eerste sleep (gemeten in de geinstalleerde app). De foto slaan
+  // we over: die heeft geen stijl of kleur, dus dan zou de balk bijna leeg zijn.
   function startEditing() {
     editing = true;
-    selected = inReadingOrder(fitted)[0]?.id ?? null;
+    const ordered = inReadingOrder(fitted);
+    selected = (ordered.find((card) => cardKind(card.id) !== "photo") ?? ordered[0])?.id ?? null;
+    clearTextSelection();
+  }
+
+  // Staat er tekst geselecteerd, dan begint de WebView bij het slepen zijn eigen tekst-sleep
+  // en breekt hij de onze af (pointercancel). Daarom halen we een selectie altijd eerst weg.
+  function clearTextSelection() {
+    getSelection()?.removeAllRanges();
   }
 
   function stopEditing() {
@@ -392,6 +401,7 @@
   function pointerDown(event: PointerEvent, id: StartCardId) {
     if (!editing || event.button !== 0 || gesture) return;
     if ((event.target as HTMLElement).closest(".remove, .grip")) return;
+    clearTextSelection();
     press = { id, el: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY };
   }
 
@@ -742,7 +752,9 @@
   {/if}
 {/snippet}
 
-<div class="start" class:editing bind:this={scroller}>
+<!-- In de bewerkmodus mag de WebView nooit zelf iets gaan slepen (tekst, een logo, een link). -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="start" class:editing bind:this={scroller} ondragstart={(event) => editing && event.preventDefault()}>
   <header class="hero">
     <div class="hello">
       <h1>{greeting}</h1>
@@ -1089,6 +1101,11 @@
     /* Wat ruimte opzij binnen het scrollvak, anders snijdt het de min-knopjes van de eerste kolom af. */
     margin: 0 -8px;
     padding: 0 8px;
+  }
+
+  /* In de bewerkmodus selecteer je nergens tekst: een selectie zou het slepen afbreken. */
+  .start.editing {
+    user-select: none;
   }
 
   .hero {
