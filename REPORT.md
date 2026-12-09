@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-09: Build of 18:44 installed, Agenda drag measured in the real app
+- What: release build made (`CARGO_BUILD_JOBS=2`, exe 5.88 MB, setup 2.22 MiB) and installed with `scripts\install-local.cmd`. The log shows the program of 18:44 and no "LET OP" line. The build holds the Agenda drag and trash and the text selection fix for Start.
+- Measured in the installed app after a fresh start, every drag cancelled with Escape and released outside the grid, so nothing was saved: the copy shows, the landing slot shows, the trash button goes from "ready" to "over" and everything is back at rest afterwards. First pick-up: slowest frames 67 and 50 ms, 8 pipelines. Second and third drag: no frame over 30 ms, 0 pipelines. The trash list opens (empty). On Start a drag starts for three cards while text is selected (it did not in the build of 17:37).
+- Honest note: a first run read styles in the middle of each drag and showed 233 ms and 150 ms. The second run without those reads gave the numbers above. I take the second as the real one, but it is one run.
+- Not checked: a real drop, a real delete and a restore on Zjef's own data (the measurement may not change his agenda), a moved lesson after an update of the feed in the real app (covered by a store test only), the look on a photo.
+- After the measurement the app was started normally, port 9333 is closed and the temporary launcher is deleted.
+- Files: CLAUDE.md, REPORT.md, docs/decisions/0012-agenda-drag-and-trash.md
+- Next: Zjef tries it on his own agenda.
+
 ## 2026-12-09: Mac build confirms the Agenda drag and trash code
 - What: the Mac build on GitHub for commit d57a448 passed: 174 hub-core tests, clippy on the whole workspace and the universal app build.
 - Why: the Rust side of the drag and trash feature was written without a local build, to spare the laptop.

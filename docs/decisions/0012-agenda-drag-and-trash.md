@@ -1,7 +1,7 @@
 # 0012: Drag and drop in the Agenda, with a trash of 30 days
 
 - Date: 2026-12-09
-- Status: accepted (built, Rust side checked by the Mac build on GitHub, not in the installed app yet)
+- Status: accepted (built, in the installed app since the build of 2026-12-09 18:44)
 
 ## Context
 Zjef wants to change the time of an activity by dragging it, and to delete by dragging to a trash can. The trash must keep what was deleted for a while, in case it was an accident. This must also work for items from a linked agenda (Canvas, Outlook). Those come from a feed: every update replaces all events of that source, so the app cannot simply change or delete them.
@@ -25,5 +25,5 @@ Zjef wants to change the time of an activity by dragging it, and to delete by dr
 ## Consequences
 - Schema version 9: column `activities.deleted_at`, tables `moves` and `hidden`. Renaming or deleting an agenda takes them along (`FEED_KEY_TABLES`).
 - Every query on activities that shows them must filter `deleted_at IS NULL`.
-- The drag copy is a small layer that is always there (invisible), so the first pick-up builds nothing new. Not measured in the installed app yet.
+- The drag copy is a small layer that is always there (invisible), so the first pick-up builds little: measured in the installed app, the first pick-up after a start has a slowest frame of 67 ms, later drags none over 30 ms.
 - Not in this version: dragging in the month view, dragging to another week, dragging whole-day items and deadlines, resizing a block, a swing like on Start.
