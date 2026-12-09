@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-09: Mac build confirms the Agenda drag and trash code
+- What: the Mac build on GitHub for commit d57a448 passed: 174 hub-core tests, clippy on the whole workspace and the universal app build.
+- Why: the Rust side of the drag and trash feature was written without a local build, to spare the laptop.
+- Not checked: Windows itself (the code has no Windows-only parts), the real app.
+- Files: CLAUDE.md, REPORT.md
+- Next: one release build with this and the text selection fix, when Zjef says so.
+
 ## 2026-12-09: Agenda: drag and drop and a trash of 30 days
 - What: in the week view you can drag a block (own activity or a lesson from Canvas or Outlook) to another day or hour. It snaps to 15 minutes and keeps its length. A trash button in the toolbar is the drop target and opens a list with "Terugzetten". What you delete stays there 30 days. After a move or a delete an undo bar shows for 6 seconds (also Ctrl Z). The popover has a trash button for every item and a "Terug naar het uur van ..." link for a moved lesson.
 - Why: Zjef asked for it: changing a time or deleting must be easy, an accidental delete must be reversible, also for synced items.
