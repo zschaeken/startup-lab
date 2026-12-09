@@ -19,6 +19,7 @@ Format:
 - Honest note: a first run read styles in the middle of each drag and showed 233 ms and 150 ms. The second run without those reads gave the numbers above. I take the second as the real one, but it is one run.
 - Not checked: a real drop, a real delete and a restore on Zjef's own data (the measurement may not change his agenda), a moved lesson after an update of the feed in the real app (covered by a store test only), the look on a photo.
 - After the measurement the app was started normally, port 9333 is closed and the temporary launcher is deleted.
+- Small repair right after: two paths in the new CLAUDE.md text had lost a backslash (a script wrote a tab and a bell character).
 - Files: CLAUDE.md, REPORT.md, docs/decisions/0012-agenda-drag-and-trash.md
 - Next: Zjef tries it on his own agenda.
 
