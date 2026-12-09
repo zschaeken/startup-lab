@@ -10,6 +10,8 @@
   import Icon from "#lib/Icon.svelte";
   import LinkDialog from "#lib/LinkDialog.svelte";
   import NewsDialog from "#lib/NewsDialog.svelte";
+  import CountdownDialog from "#lib/CountdownDialog.svelte";
+  import { parseCountdowns, type Countdown } from "#lib/cards.ts";
   import MonthGrid from "#lib/MonthGrid.svelte";
   import SettingsPage from "#lib/SettingsPage.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
@@ -53,6 +55,7 @@
     Place,
     Selection,
     SettingsCategory,
+    StartExtras,
     StartCardId,
     Template,
     TrashItem,
@@ -82,6 +85,12 @@
   // Nieuws voor de kaart op Start, en het venster om onderwerpen te kiezen.
   let news = $state.raw<NewsFeed | null>(null);
   let newsEdit = $state(false);
+  // Gegevens van de kleine kaarten op Start (aftellen, kladblok, werkuren, fotorol).
+  let extras = $state.raw<StartExtras | null>(null);
+  let countdownEdit = $state(false);
+  // Geladen foto's van de fotorol. Ze blijven staan als je Start verlaat, zodat ze maar een keer laden.
+  let rollUrls = $state.raw<Record<number, string>>({});
+  const rollLoading = new Set<number>();
   let templateEdit = $state<{ template: Template | null } | null>(null);
   // Open venster voor een nieuwe activiteit (draft) of om er een aan te passen (editing).
   let draft = $state<ActivityDraft | null>(null);
@@ -152,7 +161,7 @@
 
   // Er staat een venster of popover open. Dan zijn sneltoetsen en Escape voor dat venster.
   const modalOpen = $derived(
-    Boolean(selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || templateEdit || trashOpen),
+    Boolean(selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || countdownEdit || templateEdit || trashOpen),
   );
 
   const deadlines = $derived<DatedItem[]>(
@@ -348,8 +357,55 @@
     templates = (await call<Template[]>("load_templates")) ?? templates;
   }
 
+  // De werkuren hangen af van de agenda, dus de kleine kaarten laden mee.
   function reloadAgenda() {
-    return Promise.all([loadCalendar(), loadDeadlines(), loadStartWeeks()]);
+    return Promise.all([loadCalendar(), loadDeadlines(), loadStartWeeks(), loadExtras()]);
+  }
+
+  async function loadExtras() {
+    extras = (await call<StartExtras>("load_start_extras")) ?? extras;
+  }
+
+  // De kaart toont de nieuwe tekst meteen. Lukt het bewaren niet, dan meldt `call` dat.
+  function saveCardData(name: "countdown" | "notes" | "hours", data: string) {
+    if (extras) extras = { ...extras, [name]: data };
+    call("save_card_data", { name, data });
+  }
+
+  function saveCountdowns(list: Countdown[]) {
+    saveCardData("countdown", JSON.stringify(list));
+  }
+
+  async function loadRollPhoto(id: number) {
+    if (rollUrls[id] || rollLoading.has(id)) return;
+    rollLoading.add(id);
+    const bytes = await call<ArrayBuffer>("load_roll_photo", { id });
+    rollLoading.delete(id);
+    if (bytes && bytes.byteLength > 0) rollUrls = { ...rollUrls, [id]: URL.createObjectURL(new Blob([bytes])) };
+  }
+
+  // Een foto per keer: zo staat er nooit meer dan een grote foto tegelijk in het geheugen.
+  async function addRollPhotos(files: File[]) {
+    for (const file of files) {
+      try {
+        const small = await shrinkPhoto(new Uint8Array(await file.arrayBuffer()));
+        await invoke("add_roll_photo", small);
+        solved("add_roll_photo");
+      } catch (err) {
+        report("add_roll_photo", err);
+        break;
+      }
+    }
+    await loadExtras();
+  }
+
+  async function removeRollPhoto(id: number) {
+    if (!(await done("remove_roll_photo", { id }))) return;
+    // De oude URL vrijgeven: een latere foto kan hetzelfde nummer krijgen.
+    const { [id]: gone, ...rest } = rollUrls;
+    if (gone) URL.revokeObjectURL(gone);
+    rollUrls = rest;
+    await loadExtras();
   }
 
   async function loadStartWeeks() {
@@ -744,6 +800,7 @@
     loadCalendar();
     loadDeadlines();
     loadStartWeeks();
+    loadExtras();
     loadTemplates();
     refresh();
     // Op de minuut zelf, zodat de klok en de rode "nu"-lijn niet tot een minuut achterlopen.
@@ -831,6 +888,13 @@
             onphoto={() => openSettings("weergave")}
             onnews={() => (newsEdit = true)}
             onread={openExternal}
+            {extras}
+            {rollUrls}
+            oncarddata={saveCardData}
+            oncountdown={() => (countdownEdit = true)}
+            onrollwant={loadRollPhoto}
+            onrolladd={addRollPhotos}
+            onrollremove={removeRollPhoto}
           />
         {:else}
           <header class="toolbar">
@@ -974,6 +1038,10 @@
       trashItem(item, following);
     }}
   />
+{/if}
+
+{#if countdownEdit}
+  <CountdownDialog value={parseCountdowns(extras?.countdown ?? null)} {now} onclose={() => (countdownEdit = false)} onsave={saveCountdowns} />
 {/if}
 
 {#if newsEdit}

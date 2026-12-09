@@ -13,6 +13,7 @@ use crate::activities::{self, ActivityKind, PlannedActivity, Template, TemplateI
 use crate::appearance::{Appearance, BackgroundMode, PhotoStyle};
 use crate::colors;
 use crate::favicon::Icon;
+use crate::cards;
 use crate::links::{self, Link};
 use crate::model::{Event, EventTime};
 use crate::news::{NewsItem, NewsSource};
@@ -1394,6 +1395,19 @@ impl Store {
         set_preference(&self.conn, "sync_registration", key)
     }
 
+    // ---- Kaarten op Start met eigen gegevens ----
+
+    /// Wat een kaart (aftellen, kladblok, werkuren) bewaard heeft, of None.
+    pub fn card_data(&self, name: &str) -> Result<Option<String>, String> {
+        cards::check_card_data(name, "")?;
+        self.preference(&format!("card:{name}"))
+    }
+
+    pub fn set_card_data(&self, name: &str, data: &str) -> Result<(), String> {
+        cards::check_card_data(name, data)?;
+        set_preference(&self.conn, &format!("card:{name}"), data)
+    }
+
     // ---- Nieuws ----
 
     /// De gekozen onderwerpen (namen uit `news::TOPICS`).
@@ -2437,6 +2451,18 @@ mod tests {
             minutes: Some(4),
             deep: true,
         }
+    }
+
+    #[test]
+    fn card_data_is_kept_per_card() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.card_data("notes").unwrap(), None);
+        store.set_card_data("notes", "melk kopen").unwrap();
+        store.set_card_data("countdown", "[]").unwrap();
+        assert_eq!(store.card_data("notes").unwrap().as_deref(), Some("melk kopen"));
+        assert_eq!(store.card_data("countdown").unwrap().as_deref(), Some("[]"));
+        assert!(store.set_card_data("start_layout", "{}").is_err(), "alleen kaarten uit de lijst");
+        assert!(store.card_data("onbekend").is_err());
     }
 
     #[test]

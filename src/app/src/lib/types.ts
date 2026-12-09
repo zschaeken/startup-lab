@@ -118,6 +118,27 @@ export interface Appearance {
   photo_style: "soft" | "clear";
 }
 
+/** Gewerkte en geplande minuten van de studentenjob, zie hub-core/src/cards.rs. */
+export type WorkHours = {
+  week_done: number;
+  week_planned: number;
+  month_done: number;
+  month_planned: number;
+  year_done: number;
+  year_planned: number;
+};
+
+/** Wat de kleine kaarten op Start nodig hebben (commando `load_start_extras`). */
+export type StartExtras = {
+  /** Bewaarde tekst (JSON) van de kaarten Aftellen en Werkuren, en de tekst van het Kladblok. */
+  countdown: string | null;
+  notes: string | null;
+  hours: string | null;
+  work: WorkHours;
+  /** Nummers van de foto's in de fotorol. */
+  roll: number[];
+};
+
 /** Een nieuwsstuk voor de kaart op Start, zie hub-core/src/news.rs. */
 export type NewsItem = {
   link: string;

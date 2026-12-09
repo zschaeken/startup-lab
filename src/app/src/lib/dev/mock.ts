@@ -342,6 +342,25 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return 0;
     case "load_templates":
       return buildTemplates();
+    case "load_start_extras":
+      return {
+        countdown: cardData.countdown,
+        notes: cardData.notes,
+        hours: cardData.hours,
+        work: { week_done: 270, week_planned: 480, month_done: 1110, month_planned: 960, year_done: 12480, year_planned: 960 },
+        roll: [...rollPhotos],
+      };
+    case "save_card_data":
+      cardData[String(args.name)] = String(args.data);
+      return null;
+    case "load_roll_photo":
+      return demoPhoto(Number(args.id));
+    case "add_roll_photo":
+      rollPhotos.push(Math.max(0, ...rollPhotos) + 1);
+      return rollPhotos[rollPhotos.length - 1];
+    case "remove_roll_photo":
+      rollPhotos = rollPhotos.filter((id) => id !== Number(args.id));
+      return null;
     case "load_news":
       return { items: newsTopics.length > 0 ? buildNews() : [], active: newsTopics.length > 0 };
     case "load_news_settings":
@@ -419,6 +438,62 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
     default:
       return null;
   }
+}
+
+// ---- Kleine kaarten: aftellen, kladblok, werkuren en fotorol ----
+function dayFromNow(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+const cardData: Record<string, string | null> = isEmpty()
+  ? { countdown: null, notes: null, hours: null }
+  : {
+      countdown: JSON.stringify([
+        { title: "Examen Data Science", date: dayFromNow(5) },
+        { title: "Kerstvakantie", date: dayFromNow(10) },
+        { title: "Deadline IT Project", date: dayFromNow(23) },
+      ]),
+      notes: "Boek terugbrengen naar de bib\nVragen aan de docent: mag de bijlage in het Engels?\nMelk kopen",
+      hours: null,
+    };
+
+let rollPhotos: number[] = isEmpty() ? [] : [1, 2, 3];
+const ROLL_TONES = [
+  ["#f6b26b", "#c2410c"],
+  ["#7dd3c0", "#0f766e"],
+  ["#a5b4fc", "#4338ca"],
+  ["#f9a8d4", "#be185d"],
+];
+
+/** Een getekende "foto" als JPEG-bytes, zodat de demo de fotorol toont zonder echte foto's. */
+async function demoPhoto(id: number): Promise<ArrayBuffer> {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 360;
+  const context = canvas.getContext("2d");
+  if (!context) return new ArrayBuffer(0);
+  const [from, to] = ROLL_TONES[id % ROLL_TONES.length];
+  const gradient = context.createLinearGradient(0, 0, 640, 360);
+  gradient.addColorStop(0, from);
+  gradient.addColorStop(1, to);
+  context.fillStyle = gradient;
+  context.fillRect(0, 0, 640, 360);
+  // Een zon en twee heuvels, zodat je ziet dat de foto wisselt.
+  context.fillStyle = "rgba(255, 255, 255, 0.55)";
+  context.beginPath();
+  context.arc(120 + id * 90, 110, 46, 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "rgba(0, 0, 0, 0.18)";
+  context.beginPath();
+  context.moveTo(0, 360);
+  context.quadraticCurveTo(180, 170 + id * 12, 380, 360);
+  context.moveTo(240, 360);
+  context.quadraticCurveTo(470, 200 - id * 8, 640, 360);
+  context.fill();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+  return blob ? blob.arrayBuffer() : new ArrayBuffer(0);
 }
 
 // ---- Nieuws: verzonnen koppen en getekende beelden, er gaat niets naar buiten ----

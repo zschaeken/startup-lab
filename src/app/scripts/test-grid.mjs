@@ -5,6 +5,19 @@ import { test } from "node:test";
 import { fitColumns, firstFree, moveCard, overlaps, placeAll, resizeCard, rowsUsed, trimRows } from "../src/lib/grid.ts";
 import { dominantColor, textOn } from "../src/lib/tone.ts";
 import { ago, mixSources, newsSlot, pickNews } from "../src/lib/news.ts";
+import {
+  barHeight,
+  busiest,
+  busyDays,
+  daysUntil,
+  hoursText,
+  limitShare,
+  parseCountdowns,
+  parseHourLimit,
+  rollIndex,
+  untilText,
+  upcoming,
+} from "../src/lib/cards.ts";
 
 const card = (id, x, y, w, h) => ({ id, x, y, w, h });
 const noOverlap = (cards) => cards.every((a, i) => cards.every((b, j) => i === j || !overlaps(a, b)));
@@ -135,4 +148,87 @@ test("newsSlot verspringt om de twee uur en ago zegt hoe oud een stuk is", () =>
   assert.equal(ago("2026-12-08T10:00:00Z", now), "gisteren");
   assert.equal(ago("2026-12-05T10:00:00Z", now), "4 dagen geleden");
   assert.equal(ago("geen datum", now), "zonet");
+});
+
+// ---- Kleine kaarten ----
+const planned = (start, end, extra = {}) => ({ start_minute: start, end_minute: end, is_deadline: false, cancelled: false, yielded: false, ...extra });
+const weekOf = (days) => ({
+  days: days.map((timed, index) => ({ date: `2026-12-${String(7 + index).padStart(2, "0")}`, is_today: index === 2, top: [], timed })),
+});
+
+test("busyDays telt overlap een keer en laat een leeg weekend weg", () => {
+  const week = weekOf([
+    [planned(480, 600), planned(540, 660)], // 8-10 en 9-11: samen 3 uur
+    [planned(480, 600), planned(600, 720, { cancelled: true }), planned(780, 840, { yielded: true })],
+    [planned(600, 600, { is_deadline: true })],
+    [],
+    [planned(480, 1020)],
+    [],
+    [],
+  ]);
+  const days = busyDays(week);
+  assert.equal(days.length, 5, "weekend zonder iets valt weg");
+  assert.deepEqual(days.map((day) => day.minutes), [180, 120, 0, 0, 540]);
+  assert.equal(days[2].deadlines, 1);
+  assert.equal(busiest(days).date, "2026-12-11");
+  assert.equal(barHeight(days[4], days), 1, "de drukste dag is een volle balk als hij langer is dan 8 uur");
+  assert.equal(barHeight(days[0], days), 180 / 540);
+  assert.deepEqual(busyDays(undefined), []);
+  assert.equal(busiest(busyDays(weekOf([[], [], [], [], [], [], []]))), null);
+});
+
+test("busyDays toont het weekend als er dan iets staat", () => {
+  const week = weekOf([[], [], [], [], [], [planned(600, 720)], []]);
+  assert.equal(busyDays(week).length, 7);
+  assert.equal(barHeight(busyDays(week)[5], busyDays(week)), 120 / 480, "een rustige week vult de balk niet");
+});
+
+test("hoursText schrijft minuten als uren", () => {
+  assert.equal(hoursText(0), "0 min");
+  assert.equal(hoursText(45), "45 min");
+  assert.equal(hoursText(420), "7 u");
+  assert.equal(hoursText(455), "7 u 35");
+  assert.equal(hoursText(425), "7 u 05");
+});
+
+test("aftellen: alleen wat nog komt, de dichtste dag eerst", () => {
+  const list = parseCountdowns(
+    JSON.stringify([
+      { title: "Kerstvakantie", date: "2026-12-19" },
+      { title: " Examen Data Science ", date: "2026-12-14" },
+      { title: "Voorbij", date: "2026-12-01" },
+      { title: "", date: "2026-12-20" },
+      { title: "Fout", date: "volgende week" },
+      "geen object",
+    ]),
+  );
+  assert.deepEqual(list.map((entry) => entry.title), ["Kerstvakantie", "Examen Data Science", "Voorbij"]);
+  const next = upcoming(list, "2026-12-09");
+  assert.deepEqual(next.map((entry) => [entry.title, entry.days]), [["Examen Data Science", 5], ["Kerstvakantie", 10]]);
+  assert.equal(daysUntil("2027-01-01", "2026-12-31"), 1);
+  assert.equal(daysUntil("2026-03-30", "2026-03-28"), 2, "ook over het zomeruur heen");
+  assert.deepEqual([untilText(0), untilText(1), untilText(12)], ["vandaag", "morgen", "over 12 dagen"]);
+  assert.deepEqual(parseCountdowns("kapot"), []);
+  assert.deepEqual(parseCountdowns(null), []);
+  assert.equal(parseCountdowns(JSON.stringify(Array(9).fill({ title: "x", date: "2026-12-10" }))).length, 4);
+});
+
+test("werkuren: de limiet en het deel dat op is", () => {
+  assert.equal(parseHourLimit(null), 650);
+  assert.equal(parseHourLimit(JSON.stringify({ limit: 475 })), 475);
+  assert.equal(parseHourLimit(JSON.stringify({ limit: null })), null, "de gebruiker wil geen limiet");
+  assert.equal(parseHourLimit(JSON.stringify({ limit: -3 })), 650);
+  assert.equal(parseHourLimit("kapot"), 650);
+  const work = { week_done: 0, week_planned: 0, month_done: 0, month_planned: 0, year_done: 325 * 60, year_planned: 65 * 60 };
+  assert.deepEqual(limitShare(work, 650), { done: 0.5, planned: 0.1 });
+  assert.deepEqual(limitShare({ ...work, year_done: 700 * 60 }, 650), { done: 1, planned: 0 });
+});
+
+test("de fotorol schuift elk kwartier een foto op", () => {
+  const at = (text) => new Date(text);
+  const first = rollIndex(at("2026-12-09T10:00:00Z"), 0, 3);
+  assert.equal(rollIndex(at("2026-12-09T10:14:00Z"), 0, 3), first);
+  assert.equal(rollIndex(at("2026-12-09T10:15:00Z"), 0, 3), (first + 1) % 3);
+  assert.equal(rollIndex(at("2026-12-09T10:00:00Z"), -1, 3), (first + 2) % 3);
+  assert.equal(rollIndex(at("2026-12-09T10:00:00Z"), 5, 0), 0);
 });

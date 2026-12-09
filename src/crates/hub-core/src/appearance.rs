@@ -162,6 +162,82 @@ pub fn remove_photo(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+// ---- Fotorol: de foto's van de kaart op Start ----
+
+/// Map onder de app-gegevens waarin de foto's van de fotorol staan.
+const ROLL_DIR: &str = "fotorol";
+/// Meer foto's maakt de map groot zonder dat de kaart er beter van wordt.
+pub const MAX_ROLL_PHOTOS: usize = 12;
+/// Het venster verkleint een foto eerst (lib/photo.ts). Groter dan dit is dus een fout.
+const MAX_ROLL_BYTES: usize = 4 * 1024 * 1024;
+
+fn roll_dir(dir: &Path) -> PathBuf {
+    dir.join(ROLL_DIR)
+}
+
+fn roll_file(dir: &Path, id: u32, kind: PhotoKind) -> PathBuf {
+    roll_dir(dir).join(format!("{id}.{}", kind.extension()))
+}
+
+/// Het nummer van een bestand in de fotorol ("7.jpg" wordt 7). Iets anders in de map telt niet.
+fn roll_id(path: &Path) -> Option<u32> {
+    let extension = path.extension()?.to_str()?;
+    if !ALL_KINDS.iter().any(|kind| kind.extension() == extension) {
+        return None;
+    }
+    path.file_stem()?.to_str()?.parse().ok()
+}
+
+/// De nummers van de foto's in de fotorol, in de volgorde waarin ze toegevoegd zijn.
+pub fn roll_photos(dir: &Path) -> Result<Vec<u32>, String> {
+    let entries = match fs::read_dir(roll_dir(dir)) {
+        Ok(entries) => entries,
+        // Nog geen map: er is nog nooit een foto toegevoegd.
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(err) => return Err(format!("fotorol lezen mislukt: {err}")),
+    };
+    let mut ids: Vec<u32> = entries.filter_map(|entry| roll_id(&entry.ok()?.path())).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
+}
+
+/// Zet een foto achteraan in de fotorol en geeft haar nummer terug.
+pub fn add_roll_photo(dir: &Path, bytes: &[u8]) -> Result<u32, String> {
+    let kind = detect_photo(bytes)?;
+    if bytes.len() > MAX_ROLL_BYTES {
+        return Err("de foto is te groot voor de fotorol".to_string());
+    }
+    let known = roll_photos(dir)?;
+    if known.len() >= MAX_ROLL_PHOTOS {
+        return Err(format!("de fotorol is vol ({MAX_ROLL_PHOTOS} foto's). Haal er eerst een weg"));
+    }
+    // Een nummer hoger dan het hoogste: zo blijft de volgorde die van het toevoegen.
+    let id = known.last().map_or(1, |last| last + 1);
+    let folder = roll_dir(dir);
+    fs::create_dir_all(&folder).map_err(|err| format!("map voor de fotorol maken mislukt: {err}"))?;
+    let temp = folder.join(format!("{id}.tmp"));
+    fs::write(&temp, bytes).map_err(|err| format!("foto bewaren mislukt: {err}"))?;
+    fs::rename(&temp, roll_file(dir, id, kind)).map_err(|err| format!("foto bewaren mislukt: {err}"))?;
+    Ok(id)
+}
+
+/// Een foto uit de fotorol, of `None` als ze er niet (meer) is of geen foto blijkt.
+pub fn load_roll_photo(dir: &Path, id: u32) -> Result<Option<Vec<u8>>, String> {
+    let Some(path) = ALL_KINDS.into_iter().map(|kind| roll_file(dir, id, kind)).find(|path| path.exists()) else {
+        return Ok(None);
+    };
+    let bytes = fs::read(&path).map_err(|err| format!("foto lezen mislukt: {err}"))?;
+    Ok(detect_photo(&bytes).is_ok().then_some(bytes))
+}
+
+pub fn remove_roll_photo(dir: &Path, id: u32) -> Result<(), String> {
+    for kind in ALL_KINDS {
+        remove_if_exists(&roll_file(dir, id, kind))?;
+    }
+    Ok(())
+}
+
 fn remove_if_exists(path: &Path) -> Result<(), String> {
     match fs::remove_file(path) {
         Ok(()) => Ok(()),
@@ -183,6 +259,37 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hub-core-test-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn roll_keeps_photos_in_the_order_they_were_added() {
+        let dir = temp_dir("roll");
+        assert!(roll_photos(&dir).unwrap().is_empty(), "zonder map is de rol leeg");
+        assert_eq!(add_roll_photo(&dir, JPEG).unwrap(), 1);
+        assert_eq!(add_roll_photo(&dir, PNG).unwrap(), 2);
+        assert_eq!(add_roll_photo(&dir, WEBP).unwrap(), 3);
+        assert!(add_roll_photo(&dir, b"GIF89a").is_err());
+        // Een vreemd bestand in de map telt niet mee.
+        fs::write(dir.join(ROLL_DIR).join("notities.txt"), "x").unwrap();
+        assert_eq!(roll_photos(&dir).unwrap(), vec![1, 2, 3]);
+        assert_eq!(load_roll_photo(&dir, 2).unwrap().as_deref(), Some(PNG));
+        assert_eq!(load_roll_photo(&dir, 9).unwrap(), None);
+
+        remove_roll_photo(&dir, 3).unwrap();
+        remove_roll_photo(&dir, 1).unwrap();
+        assert_eq!(roll_photos(&dir).unwrap(), vec![2]);
+        assert_eq!(add_roll_photo(&dir, JPEG).unwrap(), 3);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_full_roll_refuses_more_photos() {
+        let dir = temp_dir("roll-full");
+        for _ in 0..MAX_ROLL_PHOTOS {
+            add_roll_photo(&dir, JPEG).unwrap();
+        }
+        assert!(add_roll_photo(&dir, JPEG).is_err());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

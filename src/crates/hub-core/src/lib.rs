@@ -5,6 +5,7 @@
 
 pub mod activities;
 pub mod appearance;
+pub mod cards;
 pub mod colors;
 pub mod favicon;
 pub mod feed;

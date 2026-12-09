@@ -16,6 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use hub_core::activities::{self, ActivityEdit, ActivityInput, Template, TemplateInput};
 use hub_core::appearance::{self, Appearance, BackgroundMode};
+use hub_core::cards::{self, WorkHours};
 use hub_core::favicon::{self, Icon};
 use hub_core::feeds::FeedSummary;
 use hub_core::links::Link;
@@ -161,6 +162,60 @@ fn fetch_icons_until_done() -> Result<usize, String> {
             store.set_link_icon(id, icon.as_ref())?;
         }
     }
+}
+
+/// Wat de kleine kaarten op Start nodig hebben, in een keer: zo vraagt de pagina het maar een keer.
+#[derive(Serialize)]
+struct StartExtras {
+    /// Bewaarde tekst (JSON) van de kaarten Aftellen, Kladblok en Werkuren.
+    countdown: Option<String>,
+    notes: Option<String>,
+    hours: Option<String>,
+    work: WorkHours,
+    /// Nummers van de foto's in de fotorol.
+    roll: Vec<u32>,
+}
+
+#[tauri::command(async)]
+fn load_start_extras() -> Result<StartExtras, String> {
+    let store = open_store()?;
+    let now = Utc::now();
+    let (from, to) = cards::hours_range(now.with_timezone(&Local).date_naive());
+    let shifts = cards::shifts(&store.activities_between(from, to)?);
+    Ok(StartExtras {
+        countdown: store.card_data("countdown")?,
+        notes: store.card_data("notes")?,
+        hours: store.card_data("hours")?,
+        work: cards::work_hours(&shifts, now, &Local),
+        roll: appearance::roll_photos(&data_dir()?)?,
+    })
+}
+
+#[tauri::command(async)]
+fn save_card_data(name: String, data: String) -> Result<(), String> {
+    open_store()?.set_card_data(&name, &data)
+}
+
+/// Krijgt een foto voor de fotorol als ruwe bytes en geeft haar nummer terug.
+/// Blijft op de hoofdthread, zoals `set_background_photo`: het leent de bytes uit de aanvraag.
+#[tauri::command]
+fn add_roll_photo(request: tauri::ipc::Request<'_>) -> Result<u32, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("geen foto ontvangen".to_string());
+    };
+    appearance::add_roll_photo(&data_dir()?, bytes)
+}
+
+/// Een foto uit de fotorol als ruwe bytes. Leeg als ze er niet meer is.
+#[tauri::command(async)]
+fn load_roll_photo(id: u32) -> Result<tauri::ipc::Response, String> {
+    let bytes = appearance::load_roll_photo(&data_dir()?, id)?.unwrap_or_default();
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command(async)]
+fn remove_roll_photo(id: u32) -> Result<(), String> {
+    appearance::remove_roll_photo(&data_dir()?, id)
 }
 
 /// Het bewaarde nieuws voor de kaart op Start. Leest alleen de database.
@@ -604,6 +659,11 @@ pub fn run() {
             save_start_layout,
             set_link_favorite,
             fetch_link_icons,
+            load_start_extras,
+            save_card_data,
+            add_roll_photo,
+            load_roll_photo,
+            remove_roll_photo,
             load_news,
             load_news_settings,
             save_news_topics,

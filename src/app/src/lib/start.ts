@@ -4,10 +4,22 @@ import { dayLabel } from "./format.ts";
 import { BASE_COLS, firstFree, placeAll, type CardStyle, type StartCard } from "./grid.ts";
 import type { ColorName, DatedItem, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
-export type CardKind = "canvas" | "outlook" | "clock" | "photo" | "news" | "link" | "group";
+export type CardKind =
+  | "canvas"
+  | "outlook"
+  | "clock"
+  | "photo"
+  | "news"
+  | "busy"
+  | "countdown"
+  | "hours"
+  | "notes"
+  | "roll"
+  | "link"
+  | "group";
 
 /** Kaarten die maar een keer op Start kunnen staan. */
-export const SINGLE_CARDS: CardKind[] = ["canvas", "outlook", "clock", "photo", "news"];
+export const SINGLE_CARDS: CardKind[] = ["canvas", "outlook", "clock", "photo", "news", "busy", "countdown", "hours", "notes", "roll"];
 
 type Size = { w: number; h: number; minW: number; minH: number; maxW: number; maxH: number };
 
@@ -19,6 +31,11 @@ const SIZES: Record<CardKind, Size> = {
   clock: { w: 4, h: 1, minW: 2, minH: 1, maxW: 6, maxH: 2 },
   photo: { w: 4, h: 2, minW: 2, minH: 1, maxW: 12, maxH: 5 },
   news: { w: 4, h: 4, minW: 3, minH: 2, maxW: 8, maxH: 5 },
+  busy: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 3 },
+  countdown: { w: 2, h: 2, minW: 2, minH: 1, maxW: 4, maxH: 3 },
+  hours: { w: 3, h: 2, minW: 2, minH: 2, maxW: 6, maxH: 3 },
+  notes: { w: 3, h: 2, minW: 2, minH: 1, maxW: 8, maxH: 5 },
+  roll: { w: 4, h: 2, minW: 2, minH: 1, maxW: 12, maxH: 5 },
   link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
   group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },
 };
@@ -31,6 +48,11 @@ const STYLES: Record<CardKind, { style: CardStyle; color: ColorName | null }> = 
   clock: { style: "glass", color: "indigo" },
   photo: { style: "glass", color: null },
   news: { style: "glass", color: "orange" },
+  busy: { style: "glass", color: "teal" },
+  countdown: { style: "tint", color: "purple" },
+  hours: { style: "glass", color: "green" },
+  notes: { style: "tint", color: "brown" },
+  roll: { style: "glass", color: null },
   link: { style: "tint", color: null },
   group: { style: "glass", color: "orange" },
 };

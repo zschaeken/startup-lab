@@ -13,12 +13,26 @@ Format:
 
 ---
 
+## 2026-12-09: Five more cards on Start: Drukte, Aftellen, Werkuren, Kladblok, Fotorol
+- What: five new single cards under "Kaart toevoegen".
+  - Drukte ("busy"): a bar per day of this week with the planned hours (overlap counts once, cancelled items do not count), today darker, a red dot when something is due, and the busiest day in words. The weekend shows only when something is planned.
+  - Aftellen ("countdown"): up to four own days with a name. The nearest is big, the others are rows. Window "Aftellen aanpassen" with the own date picker.
+  - Werkuren ("hours"): hours of the student job this week, this month and this year, from own activities of the kind Werk, split in done and planned, with a bar against a yearly limit. The limit starts at 650 hours (the number in `docs/brainstorm/research-2026-12.md`, source vlaanderen.be) and the user can change or clear it in the bar of edit mode.
+  - Kladblok ("notes"): a text field that is the card. It saves 0,8 s after the last key, on leaving the field and on leaving Start.
+  - Fotorol ("roll"): up to 12 own photos, the next one every 15 minutes by the clock, arrows to step. Photos are shrunk by `shrinkPhoto` and stored as files in the data folder (`fotorol/`).
+- How: no new schema. Card texts are preferences `card:<name>` (`cards::CARD_NAMES`, at most 20 kB). New module `hub-core/src/cards.rs` (work hours with tests), roll storage in `appearance.rs`, commands `load_start_extras`, `save_card_data`, `add_roll_photo`, `load_roll_photo`, `remove_roll_photo`. The maths for the window is in `lib/cards.ts` with tests.
+- Why: Zjef chose these five from the proposal (not Focus and not Volgende vrije blok).
+- Checked: the Mac build for the news card passed (188 tests, clippy, app build). For these five: `npm run check` (0 errors), `npm test` (22 tests, 6 new), and a headless browser with demo data: all five cards, typing in the Kladblok saves, removing a photo works, the countdown window, the empty states. Picture: `src/target/shots/news/onefold-vijf-kaarten.png` (not in git).
+- Not checked: the Rust side of these five was not compiled on the laptop (the Mac build after this push does that). Real photos in the Fotorol, real shifts in Werkuren, the look on a photo background, the first-use cost in the installed app. The work hours only know the shifts that are in Onefold: the official counter is Student@work.
+- Files: src/crates/hub-core/src/cards.rs (new), appearance.rs, store.rs, lib.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/cards.ts (new), CountdownDialog.svelte (new), StartPage.svelte, start.ts, types.ts, icons.ts, dev/mock.ts, routes/+page.svelte, scripts/test-grid.mjs, CLAUDE.md
+- Next: read the Mac build. Then ask Zjef for a release build and install. After that the trial of a moving background.
+
 ## 2026-12-09: News card with an image on Start
 - What: a new card "Nieuws" for Start. The user picks topics (8, with 33 fixed RSS and Atom sources, all checked today) and can add own feeds in the window "Nieuws aanpassen". The card shows one long piece with its picture, the label "Diepgang", source, reading time and age, and under it short news. It changes by itself every two hours and has a small arrow for the next piece. A click opens the piece in the browser. Low or wide cards put the picture next to the text.
 - How: own feed reader in `hub-core/src/news.rs` (no crate), schema version 10 (`news_sources`, `news_items`), commands `load_news`, `load_news_settings`, `save_news_topics`, `add_news_source`, `delete_news_source`, `refresh_news`. Fetching is apart from "bijwerken" (at most once per 50 minutes, only with the card on Start and a topic chosen). The pick per two hours is plain maths in `lib/news.ts`, without a timer. The CSP now allows https pictures.
 - Why: Zjef asked for more cards, the news card with an image first, with depth in a niche mixed with short news. Decision 0013.
 - Checked: `npm run check` (0 errors), `npm test` (16 tests, 4 new for the pick), and in a headless browser with demo data: the card in five sizes, the three styles, the empty state, the window, the Ctrl K action, the arrow. Picture for the phone: `src/target/shots/news/onefold-nieuwskaart.png` (not in git).
-- Not checked: the Rust side was not compiled on the laptop (the Mac build on GitHub does that after this push). No real feed was fetched by the app yet, so real pictures, real titles and the speed of a round are unseen. The look on a photo background. Not in the installed app.
+- Not checked: the Rust side was not compiled on the laptop when this was written. The Mac build on GitHub passed afterwards (188 tests, clippy, app build). No real feed was fetched by the app yet, so real pictures, real titles and the speed of a round are unseen. The look on a photo background. Not in the installed app.
 - Found on the way: the photo card clips its remove button in edit mode (it has `overflow: hidden`). Not changed here.
 - Files: src/crates/hub-core/src/news.rs (new), store.rs, fetch.rs, lib.rs, src/app/src-tauri/src/lib.rs, tauri.conf.json, src/app/src/lib/news.ts (new), NewsDialog.svelte (new), StartPage.svelte, start.ts, types.ts, icons.ts, dev/mock.ts, routes/+page.svelte, scripts/test-grid.mjs, docs/decisions/0013-news-card.md, CLAUDE.md
 - Next: read the Mac build, then the cards Fotorol, Drukte deze week, Aftellen, Werkuren and Kladblok.

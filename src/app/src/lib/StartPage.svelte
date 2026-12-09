@@ -6,7 +6,7 @@
 
 <script lang="ts">
   import Icon, { type IconName } from "./Icon.svelte";
-  import { COLORS, COLOR_NAMES, dayLabel, dateText, longDay } from "./format.ts";
+  import { COLORS, COLOR_NAMES, WEEKDAYS, dayLabel, dateText, longDay, parseDate, weekdayIndex } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import {
     BASE_COLS,
@@ -40,9 +40,21 @@
   } from "./start.ts";
   import { COLOR_HEX, logoColor, textOn } from "./tone.ts";
   import { ago, newsSlot, pickNews } from "./news.ts";
+  import {
+    barHeight,
+    busiest,
+    busyDays,
+    hoursText,
+    limitShare,
+    parseCountdowns,
+    parseHourLimit,
+    rollIndex,
+    untilText,
+    upcoming,
+  } from "./cards.ts";
   import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
   import { tick, untrack } from "svelte";
-  import type { ColorName, DatedItem, FeedKind, Link, NewsFeed, StartCardId, WeekItem, WeekView } from "./types.ts";
+  import type { ColorName, DatedItem, FeedKind, Link, NewsFeed, StartCardId, StartExtras, WeekItem, WeekView } from "./types.ts";
 
   // Start (v7): een begroeting met wat er nu komt, een zoekbalk die ook de agenda en de
   // acties vindt (Ctrl K), en kaarten op een vrij raster.
@@ -55,6 +67,8 @@
     now,
     photoUrl,
     news,
+    extras,
+    rollUrls,
     ready,
     modalOpen,
     connected,
@@ -68,6 +82,11 @@
     onphoto,
     onnews,
     onread,
+    oncarddata,
+    oncountdown,
+    onrollwant,
+    onrolladd,
+    onrollremove,
   }: {
     /** Bewaarde kaarten met hun plek, grootte en stijl. */
     cards: StartCard[];
@@ -78,6 +97,10 @@
     photoUrl: string | null;
     /** Het bewaarde nieuws. Null zolang het nog niet geladen is. */
     news: NewsFeed | null;
+    /** Gegevens van de kaarten Aftellen, Kladblok, Werkuren en Fotorol. Null zolang ze laden. */
+    extras: StartExtras | null;
+    /** Geladen foto's van de fotorol, per nummer. */
+    rollUrls: Record<number, string>;
     /** De indeling is geladen. Daarvoor tonen we geen "Start is leeg". */
     ready: boolean;
     /** Er staat een venster of popover open: Escape is dan voor dat venster. */
@@ -101,6 +124,14 @@
     onnews: () => void;
     /** Opent een nieuwsstuk in de browser. */
     onread: (url: string) => void;
+    /** Bewaart de tekst van een kaart ("notes", "hours"). */
+    oncarddata: (name: "notes" | "hours", data: string) => void;
+    /** Venster om de dagen van de kaart Aftellen te kiezen. */
+    oncountdown: () => void;
+    /** De fotorol wil deze foto tonen: de pagina laadt haar. */
+    onrollwant: (id: number) => void;
+    onrolladd: (files: File[]) => void;
+    onrollremove: (id: number) => void;
   } = $props();
 
   const visible = $derived(cleanLayout(cards, links));
@@ -618,6 +649,80 @@
     return Math.max(0, Math.min(room, 3));
   }
 
+  // ---- Kleine kaarten: Drukte, Aftellen, Werkuren, Kladblok, Fotorol ----
+  const days = $derived(busyDays(weeks[0]));
+  const countdowns = $derived(upcoming(parseCountdowns(extras?.countdown ?? null), today));
+  const hourLimit = $derived(parseHourLimit(extras?.hours ?? null));
+
+  function weekdayName(date: string): string {
+    return parseDate(date).toLocaleDateString("nl-BE", { weekday: "long" });
+  }
+
+  /** "ma 14 dec": zonder jaar, de kaart is smal. */
+  function dayMonth(date: string): string {
+    return parseDate(date).toLocaleDateString("nl-BE", { weekday: "short", day: "numeric", month: "short" });
+  }
+
+  /** Dezelfde uitleg als de balken, voor wie ze niet ziet. */
+  function busySummary(): string {
+    return days.map((day) => `${weekdayName(day.date)} ${hoursText(day.minutes)}`).join(", ");
+  }
+
+  function saveHourLimit(event: Event) {
+    const hoursTyped = Number((event.currentTarget as HTMLInputElement).value);
+    // Leeg of 0: de gebruiker wil geen limiet zien.
+    oncarddata("hours", JSON.stringify({ limit: hoursTyped > 0 ? Math.round(hoursTyped) : null }));
+  }
+
+  // Kladblok: de tekst leeft hier terwijl je typt. Bewaren gebeurt even nadat je stopt,
+  // en zeker als je het vak verlaat of naar een andere plek gaat.
+  const NOTES_SAVE_MS = 800;
+  let notesText = $state("");
+  let notesSaved = "";
+  let notesLoaded = false;
+  let notesTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    if (!extras || notesLoaded) return;
+    notesLoaded = true;
+    notesSaved = extras.notes ?? "";
+    notesText = notesSaved;
+  });
+
+  function saveNotes() {
+    clearTimeout(notesTimer);
+    notesTimer = undefined;
+    if (!notesLoaded || notesText === notesSaved) return;
+    notesSaved = notesText;
+    oncarddata("notes", notesText);
+  }
+
+  function notesTyped() {
+    clearTimeout(notesTimer);
+    notesTimer = setTimeout(saveNotes, NOTES_SAVE_MS);
+  }
+
+  // Wie van Start weggaat terwijl de klok nog loopt, verliest zijn laatste woorden niet.
+  $effect(() => saveNotes);
+
+  // Fotorol: elk kwartier de volgende foto, en met de pijltjes blader je zelf.
+  let rollStep = $state(0);
+  let rollInput = $state<HTMLInputElement | null>(null);
+  const rollIds = $derived(extras?.roll ?? []);
+  const rollId = $derived(rollIds.length > 0 ? rollIds[rollIndex(now, rollStep, rollIds.length)] : null);
+
+  $effect(() => {
+    if (rollId !== null && !rollUrls[rollId] && has("roll")) onrollwant(rollId);
+  });
+
+  function rollPicked(event: Event) {
+    const input = event.currentTarget as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    // Leegmaken, zodat dezelfde foto daarna opnieuw gekozen kan worden.
+    input.value = "";
+    if (files.length > 0) onrolladd(files);
+  }
+
   // ---- Weghalen en terugzetten ----
   // De indeling van voor het weghalen. Zes seconden lang kan je ze terugzetten.
   const UNDO_MS = 6000;
@@ -709,6 +814,11 @@
     clock: "Klok",
     photo: "Foto",
     news: "Nieuws",
+    busy: "Drukte",
+    countdown: "Aftellen",
+    hours: "Werkuren",
+    notes: "Kladblok",
+    roll: "Fotorol",
     link: "Link",
     group: "Map",
   };
@@ -737,6 +847,11 @@
     // De sleutel blijft "outlook" (bewaarde indelingen), maar de kaart toont alles van vandaag.
     { kind: "outlook", label: "Vandaag", hint: "Wat er vandaag nog komt", color: "blue", icon: "calendar" },
     { kind: "news", label: "Nieuws", hint: "Over wat jou interesseert", color: "orange", icon: "news" },
+    { kind: "busy", label: "Drukte", hint: "Hoe vol je week zit", color: "teal", icon: "bars" },
+    { kind: "countdown", label: "Aftellen", hint: "Dagen tot een examen of vakantie", color: "purple", icon: "hourglass" },
+    { kind: "hours", label: "Werkuren", hint: "Uren van je studentenjob", color: "green", icon: "briefcase" },
+    { kind: "notes", label: "Kladblok", hint: "Iets snel opschrijven", color: "brown", icon: "pencil" },
+    { kind: "roll", label: "Fotorol", hint: "Je eigen foto's om de beurt", color: "pink", icon: "layers" },
     { kind: "link", label: "Link", hint: "Een site die je vaak opent", color: "blue", icon: "link" },
     { kind: "group", label: "Map", hint: "Een groep links", color: "orange", icon: "folder" },
   ];
@@ -1074,6 +1189,104 @@
               <p class="quiet">Nog geen nieuws. Het komt er zodra de app bijwerkt.</p>
             {/if}
           {/if}
+        {:else if kind === "busy"}
+          {@const top = busiest(days)}
+          <h2><span class="mini" data-color="teal"><Icon name="bars" size={11} /></span> Deze week</h2>
+          <div class="busy-bars" role="img" aria-label={busySummary()}>
+            {#each days as day (day.date)}
+              <div class="busy-day" class:today={day.isToday} title="{weekdayName(day.date)}: {hoursText(day.minutes)}">
+                <span class="busy-track">
+                  <span class="busy-fill" style="height: {Math.round(barHeight(day, days) * 100)}%"></span>
+                </span>
+                <span class="busy-name">{WEEKDAYS[weekdayIndex(parseDate(day.date))]}</span>
+                <span class="busy-dot" class:on={day.deadlines > 0}></span>
+              </div>
+            {/each}
+          </div>
+          <p class="quiet">
+            {top ? `Drukste dag: ${weekdayName(top.date)}, ${hoursText(top.minutes)}` : "Niets met een uur deze week"}
+          </p>
+        {:else if kind === "countdown"}
+          {@const first = countdowns[0]}
+          {#if first}
+            <div class="count" class:wide={card.h === 1}>
+              <span class="count-top">
+                <span class="count-big">{first.days}</span>
+                <span class="count-unit">{first.days === 1 ? "dag" : "dagen"}</span>
+              </span>
+              <span class="count-text">
+                <span class="count-title" title={first.title}>{first.title}</span>
+                <span class="quiet">{first.days === 0 ? "vandaag" : dayMonth(first.date)}</span>
+              </span>
+            </div>
+            {#if card.h >= 2}
+              {#each countdowns.slice(1, card.h >= 3 ? 4 : 2) as entry (entry.title + entry.date)}
+                <p class="count-row" title="{entry.title}, {untilText(entry.days)}">
+                  <span>{entry.title}</span><span class="quiet">{entry.days} d</span>
+                </p>
+              {/each}
+            {/if}
+          {:else}
+            <h2><span class="mini" data-color="purple"><Icon name="hourglass" size={11} /></span> Aftellen</h2>
+            {#if extras}
+              <p class="quiet">Tel af naar een examen, een deadline of de vakantie.</p>
+              <button class="btn small connect" onclick={oncountdown}>Dag kiezen</button>
+            {/if}
+          {/if}
+        {:else if kind === "hours"}
+          {@const work = extras?.work}
+          <h2><span class="mini" data-color="green"><Icon name="briefcase" size={11} /></span> Werkuren</h2>
+          {#if work}
+            <div class="hours-week">
+              <span class="hours-big">{hoursText(work.week_done + work.week_planned)}</span>
+              <span class="quiet">deze week{work.week_planned > 0 && work.week_done > 0 ? `, ${hoursText(work.week_done)} gedaan` : ""}</span>
+            </div>
+            <p class="count-row"><span>Deze maand</span><span class="quiet">{hoursText(work.month_done + work.month_planned)}</span></p>
+            <p class="count-row">
+              <span>Dit jaar</span>
+              <span class="quiet">{hoursText(work.year_done + work.year_planned)}{hourLimit ? ` van ${hourLimit} u` : ""}</span>
+            </p>
+            {#if hourLimit}
+              {@const share = limitShare(work, hourLimit)}
+              <span class="hours-track" role="img" aria-label="Deel van je jaarlimiet">
+                <span class="hours-done" style="width: {(share.done * 100).toFixed(1)}%"></span>
+                <span class="hours-planned" style="width: {(share.planned * 100).toFixed(1)}%"></span>
+              </span>
+            {/if}
+            {#if card.h >= 3}<p class="quiet">Telt de shiften met een sjabloon van de soort Werk in je agenda.</p>{/if}
+          {/if}
+        {:else if kind === "notes"}
+          <textarea
+            class="notes-text"
+            bind:value={notesText}
+            placeholder="Typ hier iets om te onthouden"
+            aria-label="Kladblok"
+            maxlength="8000"
+            spellcheck="false"
+            oninput={notesTyped}
+            onblur={saveNotes}
+          ></textarea>
+        {:else if kind === "roll"}
+          {#if rollId !== null}
+            {#if rollUrls[rollId]}
+              <div class="photo" style="background-image: url({rollUrls[rollId]})" role="img" aria-label="Foto uit je fotorol"></div>
+            {:else}
+              <div class="photo empty"></div>
+            {/if}
+            {#if rollIds.length > 1 && !editing}
+              <!-- De pijltjes liggen op een eigen dicht vlakje, nooit rechtstreeks op de foto. -->
+              <button class="roll-step back" aria-label="Vorige foto" title="Vorige foto" onclick={() => (rollStep -= 1)}>
+                <Icon name="chevronLeft" size={13} />
+              </button>
+              <button class="roll-step" aria-label="Volgende foto" title="Volgende foto" onclick={() => (rollStep += 1)}>
+                <Icon name="chevronRight" size={13} />
+              </button>
+            {/if}
+          {:else}
+            <div class="photo empty">
+              {#if extras}<button class="btn small" onclick={() => rollInput?.click()}>Foto's kiezen</button>{/if}
+            </div>
+          {/if}
         {:else if kind === "link"}
           {@const link = findLink(id)}
           {#if link}
@@ -1177,6 +1390,21 @@
               {#if link}<button class="btn small" onclick={() => onlink(link)}>Link aanpassen</button>{/if}
             {/if}
             {#if kind === "news"}<button class="btn small" onclick={onnews}>Nieuws aanpassen</button>{/if}
+            {#if kind === "countdown"}<button class="btn small" onclick={oncountdown}>Dagen aanpassen</button>{/if}
+            {#if kind === "hours"}
+              <label class="dock-field">
+                Jaarlimiet
+                <input class="input" type="number" min="0" max="5000" step="1" value={hourLimit ?? ""} placeholder="geen" onchange={saveHourLimit} />
+                uur
+              </label>
+            {/if}
+            {#if kind === "roll"}
+              <button class="btn small" disabled={rollIds.length >= 12} onclick={() => rollInput?.click()}>Foto's toevoegen</button>
+              {#if rollId !== null}
+                {@const shown = rollId}
+                <button class="btn small" onclick={() => onrollremove(shown)}>Deze foto weghalen</button>
+              {/if}
+            {/if}
             <button class="btn small" onclick={() => remove(selectedCard.id)}><Icon name="trash" size={13} /> Weghalen</button>
           {:else}
             <span class="dock-hint">Klik op een kaart voor stijl en kleur. Sleep om te verplaatsen, trek aan de hoek voor de grootte.</span>
@@ -1185,6 +1413,8 @@
       {/if}
     </div>
   {/if}
+  <!-- De bestandskiezer van de fotorol: de knoppen in de kaart en in de balk openen hem. -->
+  <input class="roll-input" type="file" accept="image/jpeg,image/png,image/webp" multiple hidden bind:this={rollInput} onchange={rollPicked} />
 </div>
 
 <style>
@@ -1565,7 +1795,7 @@
 
   /* Wat in een kaart zit doet niets in de bewerkmodus: een klik kiest de kaart, slepen verplaatst ze.
      Links in een map blijven aanklikbaar om ze aan te passen. */
-  .editing .card :is(.entry, .lesson, .link-card, .connect, .photo .btn, .news-art, .news-body) {
+  .editing .card :is(.entry, .lesson, .link-card, .connect, .photo .btn, .news-art, .news-body, .notes-text) {
     pointer-events: none;
   }
 
@@ -1975,6 +2205,249 @@
 
   .news-next:hover :global(svg) {
     transform: translateX(1px);
+  }
+
+  /* Drukte: een balk per dag. Vaste hoogtes, er beweegt niets. */
+  .busy-bars {
+    display: flex;
+    flex: 1;
+    gap: 8px;
+    min-height: 0;
+  }
+
+  .busy-day {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .busy-track {
+    display: flex;
+    flex: 1;
+    align-items: flex-end;
+    width: 100%;
+    max-width: 34px;
+    min-height: 12px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: var(--bg-control);
+  }
+
+  .busy-fill {
+    width: 100%;
+    border-radius: 6px;
+    background: color-mix(in srgb, var(--card-color) 55%, var(--bg-control));
+  }
+
+  .busy-day.today .busy-fill {
+    background: var(--card-color);
+  }
+
+  .busy-name {
+    font-size: 11px;
+    color: var(--label-2);
+  }
+
+  .busy-day.today .busy-name {
+    font-weight: 700;
+    color: var(--label);
+  }
+
+  /* Een stip onder de dag: er is dan iets in te leveren. Zonder deadline blijft de plaats leeg,
+     zodat de balken van alle dagen even hoog beginnen. */
+  .busy-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+  }
+
+  .busy-dot.on {
+    background: var(--status-failed);
+  }
+
+  .card[data-style="solid"] :is(.busy-fill, .busy-dot.on, .hours-done) {
+    background: var(--on-card);
+  }
+
+  .card[data-style="solid"] .busy-day:not(.today) .busy-fill,
+  .card[data-style="solid"] .hours-planned {
+    background: color-mix(in srgb, var(--on-card) 50%, transparent);
+  }
+
+  /* Aftellen: een groot getal met ernaast waar het naartoe telt. */
+  .count {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Een rij hoog: het getal links, de naam ernaast. */
+  .count.wide {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+  }
+
+  .count-top {
+    display: flex;
+    align-items: baseline;
+    gap: 5px;
+  }
+
+  .count-big {
+    font-size: 44px;
+    font-weight: 300;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    color: color-mix(in srgb, var(--card-color) 70%, var(--label));
+  }
+
+  .card[data-style="solid"] .count-big {
+    color: var(--on-card);
+  }
+
+  .count-text {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .count-unit {
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
+  .count-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    font-size: 13.5px;
+    font-weight: 650;
+    line-height: 1.25;
+  }
+
+  .count-row {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0;
+    font-size: 12.5px;
+  }
+
+  .count-row span:first-child {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .count-row .quiet {
+    flex-shrink: 0;
+  }
+
+  /* Werkuren */
+  .hours-week {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: 0;
+  }
+
+  .hours-big {
+    font-size: 26px;
+    font-weight: 300;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .hours-track {
+    display: flex;
+    height: 6px;
+    border-radius: 3px;
+    overflow: hidden;
+    background: var(--bg-control);
+  }
+
+  .hours-done {
+    background: var(--card-color);
+  }
+
+  .hours-planned {
+    background: color-mix(in srgb, var(--card-color) 40%, transparent);
+  }
+
+  .dock-field {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--label-2);
+  }
+
+  .dock-field .input {
+    width: 76px;
+  }
+
+  /* Kladblok: het hele vak is de tekst. */
+  .notes-text {
+    flex: 1;
+    min-height: 0;
+    padding: 0;
+    border: none;
+    outline: none;
+    resize: none;
+    background: none;
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.45;
+    color: inherit;
+    scrollbar-width: thin;
+  }
+
+  .notes-text::placeholder {
+    color: var(--placeholder);
+  }
+
+  .card[data-style="solid"] .notes-text::placeholder {
+    color: var(--label-2);
+  }
+
+  /* Fotorol: zelfde vak als de fotokaart, met twee pijltjes. */
+  .card.roll {
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .roll-step {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--bg-card);
+    color: var(--label);
+  }
+
+  .roll-step.back {
+    right: 38px;
   }
 
   .card.link {
