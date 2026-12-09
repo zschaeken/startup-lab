@@ -26,7 +26,7 @@
     type CardKind,
     type SearchHit,
   } from "./start.ts";
-  import { FAST, MEDIUM, drop, ms, pop } from "./motion.ts";
+  import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
   import { untrack } from "svelte";
   import type { ColorName, DatedItem, FeedKind, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
@@ -268,6 +268,18 @@
     pickingGroup = false;
   }
 
+  // De gloed in een kaart volgt de muis. Een luisteraar op het hele raster, die alleen iets
+  // doet terwijl de muis beweegt: geen timer en geen lus. De kaart krijgt twee getallen,
+  // de CSS verschuift de gloed ermee (transform).
+  function glowMove(event: PointerEvent) {
+    if (editing || event.pointerType !== "mouse" || reduced()) return;
+    const card = (event.target as HTMLElement).closest<HTMLElement>(".card");
+    if (!card) return;
+    const box = card.getBoundingClientRect();
+    card.style.setProperty("--mx", `${Math.round(event.clientX - box.left)}px`);
+    card.style.setProperty("--my", `${Math.round(event.clientY - box.top)}px`);
+  }
+
   function pointerDown(event: PointerEvent, id: StartCardId) {
     if (!editing || event.button !== 0) return;
     if ((event.target as HTMLElement).closest(".remove")) return;
@@ -489,7 +501,7 @@
     {/if}
   </header>
 
-  <div class="grid" role={editing ? "list" : undefined}>
+  <div class="grid" role={editing ? "list" : undefined} onpointermove={glowMove}>
     {#each shown as id, index (id)}
       {@const kind = cardKind(id)}
       {@const size = cardSize(id)}
@@ -509,6 +521,7 @@
         in:pop={{ from: 0.97, delay: introDelay(index) }}
         out:pop={{ from: 0.9, duration: FAST }}
       >
+        <span class="glow" aria-hidden="true"></span>
         {#if editing}
           <button class="remove" aria-label="Kaart weghalen" title="Weghalen" onclick={() => remove(id)}>
             <Icon name="minus" size={12} />
@@ -581,6 +594,7 @@
             <button class="link-card" title={link.url} onclick={() => clickLink(link)}>
               {@render tile(link, 30)}
               <span class="link-name">{link.name}</span>
+              <span class="go" aria-hidden="true"><Icon name="arrowUpRight" size={14} /></span>
             </button>
           {/if}
         {:else if kind === "group"}
@@ -759,6 +773,14 @@
   .pencil:hover {
     background: var(--bg-panel);
     color: var(--accent);
+  }
+
+  .pencil :global(svg) {
+    transition: transform var(--dur-medium) var(--ease-out);
+  }
+
+  .pencil:hover :global(svg) {
+    transform: rotate(-14deg);
   }
 
   .results,
@@ -944,13 +966,80 @@
     background: var(--bg-panel);
   }
 
-  /* Een link is een knop van een hele kaart: ze komt een klein beetje omhoog onder de muis. */
-  .card.link {
+  /* Leven onder de muis. Elke kaart komt een klein beetje omhoog en krijgt een schaduw.
+     De schaduw is een eigen laagje dat vervaagt: een box-shadow zelf animeren zou de kaart
+     elk beeldje opnieuw laten tekenen. In de bewerkmodus liggen de kaarten stil. */
+  .card {
+    isolation: isolate;
     transition: transform var(--dur-medium) var(--ease-out);
   }
 
-  .start:not(.editing) .card.link:hover {
+  .card::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: var(--card-lift-shadow);
+    opacity: 0;
+    transition: opacity var(--dur-medium) var(--ease-out);
+    pointer-events: none;
+  }
+
+  /* Een strookje onder de kaart dat mee omhoog gaat. Zonder dit valt de muis aan de
+     onderrand van de kaart af zodra ze stijgt, en gaat ze knipperen. */
+  .card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -4px;
+    height: 4px;
+  }
+
+  .start:not(.editing) .card:hover {
     transform: translateY(-2px);
+  }
+
+  .start:not(.editing) .card:hover::after {
+    opacity: 1;
+  }
+
+  /* Een link is een knop van een hele kaart: die stijgt iets meer en geeft mee als je klikt. */
+  .start:not(.editing) .card.link:hover {
+    transform: translateY(-3px);
+  }
+
+  .start:not(.editing) .card.link:active {
+    transform: translateY(-1px) scale(0.985);
+  }
+
+  /* De gloed: een ronde vlek achter de inhoud die naar de muis schuift (--mx en --my komen
+     uit glowMove). Het vakje eromheen knipt hem af op de ronde hoeken van de kaart. */
+  .glow {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  .glow::before {
+    content: "";
+    position: absolute;
+    top: -140px;
+    left: -140px;
+    width: 280px;
+    height: 280px;
+    border-radius: 50%;
+    background: radial-gradient(closest-side, var(--card-glow), transparent);
+    transform: translate(var(--mx, 0px), var(--my, 0px));
+    opacity: 0;
+    transition: opacity var(--dur-slow) var(--ease-out);
+  }
+
+  .start:not(.editing) .card:hover .glow::before {
+    opacity: 1;
   }
 
   /* Bewerkmodus: gestippelde rand, zodat je ziet dat de kaarten nu los liggen. */
@@ -1052,6 +1141,17 @@
     background: color-mix(in srgb, var(--bg-control) 60%, transparent);
   }
 
+  /* De regel onder de muis schuift een paar pixels op, zodat je voelt welke je vast hebt. */
+  .entry-text,
+  .lesson .entry-title {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .entry:hover .entry-text,
+  .lesson:hover .entry-title {
+    transform: translateX(3px);
+  }
+
   .bar {
     align-self: stretch;
     width: 3px;
@@ -1120,6 +1220,13 @@
     flex: 1;
     background-size: cover;
     background-position: center;
+    transition: transform var(--dur-slow) var(--ease-out);
+  }
+
+  /* De foto in de kaart komt een beetje dichterbij. Dit is de kleine afbeelding in de kaart,
+     niet de achtergrond van het venster: die beweegt nooit. */
+  .start:not(.editing) .card.photo:hover .photo:not(.empty) {
+    transform: scale(1.05);
   }
 
   .photo.empty {
@@ -1163,6 +1270,38 @@
     font-weight: 600;
   }
 
+  /* Pijltje dat pas verschijnt onder de muis: deze kaart opent een site. */
+  .go {
+    display: flex;
+    flex-shrink: 0;
+    margin-left: auto;
+    color: var(--label-2);
+    opacity: 0;
+    transform: translate(-5px, 5px);
+    transition:
+      opacity var(--dur-medium) var(--ease-out),
+      transform var(--dur-medium) var(--ease-out);
+  }
+
+  .start:not(.editing) .link-card:hover .go {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* Het logo groeit een beetje, in een map komt het ook wat omhoog. */
+  .link-card :global(.tile),
+  .app :global(.tile) {
+    transition: transform var(--dur-medium) var(--ease-out);
+  }
+
+  .start:not(.editing) .link-card:hover :global(.tile) {
+    transform: scale(1.1);
+  }
+
+  .start:not(.editing) .app:hover :global(.tile) {
+    transform: translateY(-2px) scale(1.1);
+  }
+
   /* Meer dan twee rijen links: de map scrolt, zodat geen link (of "Toevoegen") buiten de kaart valt. */
   .apps {
     display: grid;
@@ -1185,8 +1324,8 @@
     background: none;
   }
 
-  .app:hover,
-  .link-card:hover {
+  /* De linkkaart zelf kleurt niet meer: ze stijgt al en krijgt de gloed. */
+  .app:hover {
     background: color-mix(in srgb, var(--bg-control) 50%, transparent);
   }
 

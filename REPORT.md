@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-09: hover and card motion, so the app feels more alive
+- What: Zjef saw no animations in the installed app. Measured through the DevTools port of the real app: they do run (crossfade of 16 frames between Start and Agenda, sliding sidebar marker, windows that grow in, 60 fps, Windows has animations on), but they are short and calm. He asked for hover and card animations. Built: every card on Start rises 2 px with a shadow layer and a soft orange glow that follows the mouse, link cards rise 3 px, grow their logo, show an arrow and give a little on a click, the row under the mouse shifts 3 px, a folder logo hops up, the photo in the photo card zooms 5 %, agenda blocks come forward, the plus turns, the arrows point further, the sidebar icons grow.
+- How: only `transform` and `opacity`. The shadow and the glow are own layers that fade. The glow position comes from one `pointermove` listener on the grid (`glowMove`), no timer and no loop, and it is off with "minder beweging". Nothing moves in edit mode. The linkcard no longer turns grey under the mouse.
+- Why: Zjef's request of 2026-12-09. He follows from his phone now, so the result went to him as two pictures (before and after, demo data).
+- Check: `npm run check` 0 errors and 0 warnings. In a headless browser with demo data: the card has `translateY(-2px)`, shadow and glow at opacity 1, the hover stays on at the bottom edge of a card, in edit mode the transform is `none`, and no animation runs when the mouse is still.
+- Weight: frontend build 397 KB in total (JS 232 KB, CSS 50 KB), 4 KB more than before. No package.
+- Not done: the release build and the install. The installed app does not have this yet.
+- Files: src/app/src/lib/StartPage.svelte, src/app/src/lib/theme.css, src/app/src/lib/Sidebar.svelte, src/app/src/lib/WeekGrid.svelte, src/app/src/routes/+page.svelte, CLAUDE.md, REPORT.md
+- Next: Zjef looks at the pictures, then build and install.
+
 ## 2026-12-08: final build installed, Blok removed, all Fable jobs checked in the real app
 - What: third release build of the day (23:22, 317 s, two cores) with jobs 3, 4 and 5. Exe 5,84 MB (5,6 KB more than before the jobs), setup 2,31 MB. Installed on Zjef's laptop without questions: a script started through `explorer.exe` (so outside the MSIX box of the Claude app) closed the app, copied the data to `Documents\Onefold-backup-2026-12-08`, ran the old Blok uninstaller with `/S`, ran the new setup with `/S` and started Onefold. New: `scripts/install-local.cmd`, the same steps without the Blok part, for the next update.
 - Why: Zjef asked, before going to sleep, to finish every job and to leave the new app installed and working.

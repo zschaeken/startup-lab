@@ -211,6 +211,22 @@
     font-weight: 600;
   }
 
+  /* Het icoon of logo groeit een beetje onder de muis, de tekst van een deadline schuift op. */
+  .item .icon,
+  .item .tile,
+  .deadline .text {
+    transition: transform var(--dur-medium) var(--ease-out);
+  }
+
+  .item:hover .icon,
+  .item:hover .tile {
+    transform: scale(1.15);
+  }
+
+  .deadline:hover .text {
+    transform: translateX(3px);
+  }
+
   .places {
     position: relative;
     z-index: 0;

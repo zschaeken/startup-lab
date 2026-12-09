@@ -972,6 +972,30 @@
     transform: scale(0.94);
   }
 
+  /* Onder de muis beweegt het icoon in de richting van wat de knop doet: de plus draait,
+     de pijltjes wijzen verder, bijwerken draait een stukje aan. */
+  .round :global(svg),
+  .nav button :global(svg),
+  .sync:not(.spinning) :global(svg) {
+    transition: transform var(--dur-medium) var(--ease-out);
+  }
+
+  .round:hover :global(svg) {
+    transform: rotate(90deg);
+  }
+
+  .sync:hover:not(.spinning) :global(svg) {
+    transform: rotate(60deg);
+  }
+
+  .nav button:first-child:hover :global(svg) {
+    transform: translateX(-2px);
+  }
+
+  .nav button:last-child:hover :global(svg) {
+    transform: translateX(2px);
+  }
+
   @keyframes spin {
     to {
       transform: rotate(360deg);
