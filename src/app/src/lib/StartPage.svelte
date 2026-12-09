@@ -39,9 +39,10 @@
     type SearchHit,
   } from "./start.ts";
   import { COLOR_HEX, logoColor, textOn } from "./tone.ts";
+  import { ago, newsSlot, pickNews } from "./news.ts";
   import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
   import { tick, untrack } from "svelte";
-  import type { ColorName, DatedItem, FeedKind, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
+  import type { ColorName, DatedItem, FeedKind, Link, NewsFeed, StartCardId, WeekItem, WeekView } from "./types.ts";
 
   // Start (v7): een begroeting met wat er nu komt, een zoekbalk die ook de agenda en de
   // acties vindt (Ctrl K), en kaarten op een vrij raster.
@@ -53,6 +54,7 @@
     weeks,
     now,
     photoUrl,
+    news,
     ready,
     modalOpen,
     connected,
@@ -64,6 +66,8 @@
     onlink,
     onselect,
     onphoto,
+    onnews,
+    onread,
   }: {
     /** Bewaarde kaarten met hun plek, grootte en stijl. */
     cards: StartCard[];
@@ -72,6 +76,8 @@
     weeks: WeekView[];
     now: Date;
     photoUrl: string | null;
+    /** Het bewaarde nieuws. Null zolang het nog niet geladen is. */
+    news: NewsFeed | null;
     /** De indeling is geladen. Daarvoor tonen we geen "Start is leeg". */
     ready: boolean;
     /** Er staat een venster of popover open: Escape is dan voor dat venster. */
@@ -91,6 +97,10 @@
     onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
     /** Naar Instellingen > Weergave om een foto te kiezen. */
     onphoto: () => void;
+    /** Venster om onderwerpen en bronnen voor het nieuws te kiezen. */
+    onnews: () => void;
+    /** Opent een nieuwsstuk in de browser. */
+    onread: (url: string) => void;
   } = $props();
 
   const visible = $derived(cleanLayout(cards, links));
@@ -590,6 +600,24 @@
     event.preventDefault();
   }
 
+  // ---- Nieuws ----
+  // Het uitgelichte stuk wisselt vanzelf om de twee uur (zie news.ts). Met het pijltje
+  // blader je zelf verder: dat telt hier op tot je Start verlaat.
+  let newsStep = $state(0);
+  // Een beeld dat niet laadt (weggehaald, geblokkeerd): dan toont de kaart de letter van de bron.
+  let brokenImages = $state<Record<string, true>>({});
+
+  /** Het beeld naast de tekst in plaats van erboven: bij een lage of een heel brede kaart. */
+  function newsSide(card: StartCard): boolean {
+    return card.h <= 2 || card.w >= 7;
+  }
+
+  /** Hoeveel korte berichten er onder het uitgelichte stuk passen. */
+  function newsRoom(card: StartCard): number {
+    const room = newsSide(card) ? card.h - 2 : (card.h - 3) * 2;
+    return Math.max(0, Math.min(room, 3));
+  }
+
   // ---- Weghalen en terugzetten ----
   // De indeling van voor het weghalen. Zes seconden lang kan je ze terugzetten.
   const UNDO_MS = 6000;
@@ -675,7 +703,15 @@
     );
   }
 
-  const KIND_LABELS: Record<CardKind, string> = { canvas: "Canvas", outlook: "Vandaag", clock: "Klok", photo: "Foto", link: "Link", group: "Map" };
+  const KIND_LABELS: Record<CardKind, string> = {
+    canvas: "Canvas",
+    outlook: "Vandaag",
+    clock: "Klok",
+    photo: "Foto",
+    news: "Nieuws",
+    link: "Link",
+    group: "Map",
+  };
 
   function cardLabel(id: StartCardId): string {
     const kind = cardKind(id);
@@ -700,6 +736,7 @@
     { kind: "canvas", label: "Canvas", hint: "Wat je moet inleveren", color: kindInfo("canvas").color, icon: kindInfo("canvas").icon },
     // De sleutel blijft "outlook" (bewaarde indelingen), maar de kaart toont alles van vandaag.
     { kind: "outlook", label: "Vandaag", hint: "Wat er vandaag nog komt", color: "blue", icon: "calendar" },
+    { kind: "news", label: "Nieuws", hint: "Over wat jou interesseert", color: "orange", icon: "news" },
     { kind: "link", label: "Link", hint: "Een site die je vaak opent", color: "blue", icon: "link" },
     { kind: "group", label: "Map", hint: "Een groep links", color: "orange", icon: "folder" },
   ];
@@ -976,6 +1013,67 @@
               <button class="btn small" onclick={onphoto}>Kies een foto</button>
             </div>
           {/if}
+        {:else if kind === "news"}
+          {@const side = newsSide(card)}
+          {@const pick = pickNews(news?.items ?? [], newsSlot(now) + newsStep, newsRoom(card))}
+          {@const lead = pick.lead}
+          {#if lead}
+            <div class="story" class:side>
+              <!-- Het beeld opent hetzelfde stuk als de tekst. Voor het toetsenbord is een van de twee genoeg. -->
+              <button class="news-art" tabindex="-1" aria-hidden="true" onclick={() => onread(lead.link)}>
+                {#if lead.image && !brokenImages[lead.link]}
+                  <img
+                    src={lead.image}
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    draggable="false"
+                    onerror={() => (brokenImages[lead.link] = true)}
+                  />
+                {:else}
+                  <span class="news-letter">{lead.source.slice(0, 1)}</span>
+                {/if}
+              </button>
+              <div class="news-col">
+                <button class="news-body" title={lead.title} onclick={() => onread(lead.link)}>
+                  <span class="news-tags">
+                    {#if lead.deep}<span class="chip accent">Diepgang</span>{/if}
+                    <span class="chip">{lead.topic}</span>
+                  </span>
+                  <span class="news-title">{lead.title}</span>
+                  {#if lead.summary && (card.h >= 3 || (side && card.w >= 5))}<span class="news-summary">{lead.summary}</span>{/if}
+                  <span class="news-meta">{lead.source}{lead.minutes ? ` · ${lead.minutes} min lezen` : ""} · {ago(lead.published, now)}</span>
+                </button>
+                {#if pick.shorts.length > 0}
+                  <div class="list news-list">
+                    {#each pick.shorts as item (item.link)}
+                      <button class="entry" data-color="orange" title={item.title} onclick={() => onread(item.link)}>
+                        <span class="bar"></span>
+                        <span class="entry-text">
+                          <span class="entry-title">{item.title}</span>
+                          <span class="entry-meta">{item.source} · {ago(item.published, now)}</span>
+                        </span>
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
+              </div>
+              {#if pick.leads > 1 && !editing}
+                <button class="news-next" aria-label="Volgend stuk" title="Volgend stuk" onclick={() => (newsStep += 1)}>
+                  <Icon name="chevronRight" size={13} />
+                </button>
+              {/if}
+            </div>
+          {:else}
+            <h2><span class="mini" data-color="orange"><Icon name="news" size={11} /></span> Nieuws</h2>
+            {#if news && !news.active}
+              <p class="quiet">Kies waarover je wil lezen. Daarna haalt de app de koppen op.</p>
+              <button class="btn small connect" onclick={onnews}>Interesses kiezen</button>
+            {:else if news}
+              <p class="quiet">Nog geen nieuws. Het komt er zodra de app bijwerkt.</p>
+            {/if}
+          {/if}
         {:else if kind === "link"}
           {@const link = findLink(id)}
           {#if link}
@@ -1078,6 +1176,7 @@
               {@const link = findLink(selectedCard.id)}
               {#if link}<button class="btn small" onclick={() => onlink(link)}>Link aanpassen</button>{/if}
             {/if}
+            {#if kind === "news"}<button class="btn small" onclick={onnews}>Nieuws aanpassen</button>{/if}
             <button class="btn small" onclick={() => remove(selectedCard.id)}><Icon name="trash" size={13} /> Weghalen</button>
           {:else}
             <span class="dock-hint">Klik op een kaart voor stijl en kleur. Sleep om te verplaatsen, trek aan de hoek voor de grootte.</span>
@@ -1466,7 +1565,7 @@
 
   /* Wat in een kaart zit doet niets in de bewerkmodus: een klik kiest de kaart, slepen verplaatst ze.
      Links in een map blijven aanklikbaar om ze aan te passen. */
-  .editing .card :is(.entry, .lesson, .link-card, .connect, .photo .btn) {
+  .editing .card :is(.entry, .lesson, .link-card, .connect, .photo .btn, .news-art, .news-body) {
     pointer-events: none;
   }
 
@@ -1706,6 +1805,176 @@
     background: var(--bg-panel);
     font-size: 11px;
     font-weight: 600;
+  }
+
+  /* Nieuws: een beeld met daaronder (of ernaast) het uitgelichte stuk en een paar korte berichten.
+     Bij hover verandert alleen een kleur: het beeld zelf beweegt nooit. */
+  .card.news:has(.story) {
+    padding: 0;
+  }
+
+  /* Het beeld wordt hier afgerond en niet op de kaart zelf: anders valt het knopje
+     om de kaart weg te halen, dat over de rand steekt, mee weg. */
+  .story {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    border-radius: inherit;
+    overflow: hidden;
+  }
+
+  /* Plaats voor het pijltje rechtsboven. */
+  .story.side .news-tags {
+    padding-right: 26px;
+  }
+
+  .story.side {
+    flex-direction: row;
+  }
+
+  .news-art {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 64px;
+    padding: 0;
+    border: none;
+    overflow: hidden;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--card-color) 34%, var(--bg-control)), var(--bg-control));
+  }
+
+  .story.side .news-art {
+    flex: 0 0 38%;
+    max-width: 320px;
+    min-height: 0;
+  }
+
+  /* Los van de maat van het beeld zelf: de kaart bepaalt hoe groot het vak is. */
+  .news-art img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    user-select: none;
+  }
+
+  .news-letter {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: 44px;
+    font-weight: 700;
+    color: color-mix(in srgb, var(--card-color) 55%, var(--label-2));
+  }
+
+  .news-col {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .story.side .news-col {
+    flex: 1;
+  }
+
+  .news-body {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    padding: 10px 14px;
+    border: none;
+    background: none;
+    text-align: left;
+  }
+
+  .news-tags {
+    display: flex;
+    gap: 5px;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .chip {
+    flex-shrink: 0;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--bg-control);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--label-2);
+  }
+
+  .chip.accent {
+    background: color-mix(in srgb, var(--accent-text) 12%, transparent);
+    color: var(--accent-text);
+  }
+
+  .news-title,
+  .news-summary {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .news-title {
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    font-size: 14px;
+    font-weight: 650;
+    line-height: 1.25;
+    transition: color var(--dur-fast) var(--ease-out);
+  }
+
+  .start:not(.editing) .news-body:hover .news-title {
+    color: var(--accent-text);
+  }
+
+  .news-summary {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--label-2);
+  }
+
+  .news-meta {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px;
+    color: var(--label-2);
+  }
+
+  .news-list {
+    padding: 0 14px 10px;
+  }
+
+  /* Het pijltje ligt op het beeld, dus op een eigen dicht vlakje: nooit rechtstreeks op de foto. */
+  .news-next {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--bg-card);
+    color: var(--label);
+  }
+
+  .news-next :global(svg) {
+    transition: transform var(--dur-fast) var(--ease-out);
+  }
+
+  .news-next:hover :global(svg) {
+    transform: translateX(1px);
   }
 
   .card.link {

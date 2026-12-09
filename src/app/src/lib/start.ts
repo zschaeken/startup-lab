@@ -4,10 +4,10 @@ import { dayLabel } from "./format.ts";
 import { BASE_COLS, firstFree, placeAll, type CardStyle, type StartCard } from "./grid.ts";
 import type { ColorName, DatedItem, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
 
-export type CardKind = "canvas" | "outlook" | "clock" | "photo" | "link" | "group";
+export type CardKind = "canvas" | "outlook" | "clock" | "photo" | "news" | "link" | "group";
 
 /** Kaarten die maar een keer op Start kunnen staan. */
-export const SINGLE_CARDS: CardKind[] = ["canvas", "outlook", "clock", "photo"];
+export const SINGLE_CARDS: CardKind[] = ["canvas", "outlook", "clock", "photo", "news"];
 
 type Size = { w: number; h: number; minW: number; minH: number; maxW: number; maxH: number };
 
@@ -18,6 +18,7 @@ const SIZES: Record<CardKind, Size> = {
   outlook: { w: 4, h: 1, minW: 3, minH: 1, maxW: 8, maxH: 4 },
   clock: { w: 4, h: 1, minW: 2, minH: 1, maxW: 6, maxH: 2 },
   photo: { w: 4, h: 2, minW: 2, minH: 1, maxW: 12, maxH: 5 },
+  news: { w: 4, h: 4, minW: 3, minH: 2, maxW: 8, maxH: 5 },
   link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
   group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },
 };
@@ -29,6 +30,7 @@ const STYLES: Record<CardKind, { style: CardStyle; color: ColorName | null }> = 
   outlook: { style: "glass", color: "blue" },
   clock: { style: "glass", color: "indigo" },
   photo: { style: "glass", color: null },
+  news: { style: "glass", color: "orange" },
   link: { style: "tint", color: null },
   group: { style: "glass", color: "orange" },
 };
@@ -191,7 +193,7 @@ export function nextUp(weeks: WeekView[], today: string, minute: number): NextUp
 // ---- Zoeken ----
 
 /** Dingen die je vanuit de zoekbalk kan doen. De pagina voert ze uit. */
-export type ActionId = "new" | "link" | "edit" | "agenda" | "sync" | "calendars" | "photo" | "templates" | "settings";
+export type ActionId = "new" | "link" | "edit" | "agenda" | "sync" | "calendars" | "photo" | "templates" | "news" | "settings";
 export type StartAction = { id: ActionId; label: string; /** Extra woorden waarop je het ook vindt. */ words: string };
 
 export const ACTIONS: StartAction[] = [
@@ -203,6 +205,7 @@ export const ACTIONS: StartAction[] = [
   { id: "calendars", label: "Agenda's koppelen", words: "canvas outlook ics instellingen" },
   { id: "photo", label: "Achtergrond kiezen", words: "foto weergave glas instellingen" },
   { id: "templates", label: "Sjablonen", words: "sjabloon instellingen" },
+  { id: "news", label: "Nieuws aanpassen", words: "interesses onderwerpen bronnen rss krant" },
   { id: "settings", label: "Instellingen", words: "opties voorkeuren" },
 ];
 

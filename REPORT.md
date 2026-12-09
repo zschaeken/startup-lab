@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-09: News card with an image on Start
+- What: a new card "Nieuws" for Start. The user picks topics (8, with 33 fixed RSS and Atom sources, all checked today) and can add own feeds in the window "Nieuws aanpassen". The card shows one long piece with its picture, the label "Diepgang", source, reading time and age, and under it short news. It changes by itself every two hours and has a small arrow for the next piece. A click opens the piece in the browser. Low or wide cards put the picture next to the text.
+- How: own feed reader in `hub-core/src/news.rs` (no crate), schema version 10 (`news_sources`, `news_items`), commands `load_news`, `load_news_settings`, `save_news_topics`, `add_news_source`, `delete_news_source`, `refresh_news`. Fetching is apart from "bijwerken" (at most once per 50 minutes, only with the card on Start and a topic chosen). The pick per two hours is plain maths in `lib/news.ts`, without a timer. The CSP now allows https pictures.
+- Why: Zjef asked for more cards, the news card with an image first, with depth in a niche mixed with short news. Decision 0013.
+- Checked: `npm run check` (0 errors), `npm test` (16 tests, 4 new for the pick), and in a headless browser with demo data: the card in five sizes, the three styles, the empty state, the window, the Ctrl K action, the arrow. Picture for the phone: `src/target/shots/news/onefold-nieuwskaart.png` (not in git).
+- Not checked: the Rust side was not compiled on the laptop (the Mac build on GitHub does that after this push). No real feed was fetched by the app yet, so real pictures, real titles and the speed of a round are unseen. The look on a photo background. Not in the installed app.
+- Found on the way: the photo card clips its remove button in edit mode (it has `overflow: hidden`). Not changed here.
+- Files: src/crates/hub-core/src/news.rs (new), store.rs, fetch.rs, lib.rs, src/app/src-tauri/src/lib.rs, tauri.conf.json, src/app/src/lib/news.ts (new), NewsDialog.svelte (new), StartPage.svelte, start.ts, types.ts, icons.ts, dev/mock.ts, routes/+page.svelte, scripts/test-grid.mjs, docs/decisions/0013-news-card.md, CLAUDE.md
+- Next: read the Mac build, then the cards Fotorol, Drukte deze week, Aftellen, Werkuren and Kladblok.
+
 ## 2026-12-09: Build of 18:44 installed, Agenda drag measured in the real app
 - What: release build made (`CARGO_BUILD_JOBS=2`, exe 5.88 MB, setup 2.22 MiB) and installed with `scripts\install-local.cmd`. The log shows the program of 18:44 and no "LET OP" line. The build holds the Agenda drag and trash and the text selection fix for Start.
 - Measured in the installed app after a fresh start, every drag cancelled with Escape and released outside the grid, so nothing was saved: the copy shows, the landing slot shows, the trash button goes from "ready" to "over" and everything is back at rest afterwards. First pick-up: slowest frames 67 and 50 ms, 8 pipelines. Second and third drag: no frame over 30 ms, 0 pipelines. The trash list opens (empty). On Start a drag starts for three cards while text is selected (it did not in the build of 17:37).

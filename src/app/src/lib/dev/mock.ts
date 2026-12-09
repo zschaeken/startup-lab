@@ -4,7 +4,7 @@
 //
 // Kies een scenario in de adresbalk, bv. http://localhost:1420/?demo=many
 //   full (standaard), late, many, empty, welcome, failed, syncfail, savefail
-import type { ColorName, DayView, FeedRow, Link, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
+import type { ColorName, DayView, FeedRow, Link, NewsItem, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
 
 const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
 
@@ -342,6 +342,17 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return 0;
     case "load_templates":
       return buildTemplates();
+    case "load_news":
+      return { items: newsTopics.length > 0 ? buildNews() : [], active: newsTopics.length > 0 };
+    case "load_news_settings":
+      return buildNewsSettings();
+    case "save_news_topics":
+      newsTopics = args.topics as string[];
+      return null;
+    case "add_news_source":
+      throw "die link geeft geen nieuwsfeed";
+    case "refresh_news":
+      return Boolean(args.force);
     case "load_feeds":
       return buildFeeds();
     case "load_appearance":
@@ -408,6 +419,101 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
     default:
       return null;
   }
+}
+
+// ---- Nieuws: verzonnen koppen en getekende beelden, er gaat niets naar buiten ----
+let newsTopics: string[] = isEmpty() ? [] : ["ai", "security"];
+
+const NEWS_TOPICS = [
+  { id: "ai", label: "AI", sources: ["Voorbeeld Review", "Het Lab", "AI Vandaag"] },
+  { id: "security", label: "Security", sources: ["Slot en Sleutel", "Veilig.nu"] },
+  { id: "dev", label: "Programmeren", sources: ["De Compiler", "Codeblad"] },
+  { id: "startups", label: "Startups", sources: ["Starters Europa", "Het Groeiblad"] },
+  { id: "science", label: "Wetenschap", sources: ["Kwantum Magazine"] },
+  { id: "society", label: "Tech en samenleving", sources: ["De Draad"] },
+  { id: "tech-nl", label: "Tech in het Nederlands", sources: ["Techblad", "Bits van hier"] },
+  { id: "belgie", label: "België", sources: ["Nieuws van hier"] },
+];
+
+/** Een getekend beeld als data-adres: zo toont de demo beelden zonder iets op te halen. */
+function demoPicture(from: string, to: string, shape: string): string {
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice">` +
+    `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${from}"/><stop offset="1" stop-color="${to}"/></linearGradient></defs>` +
+    `<rect width="640" height="360" fill="url(#g)"/>${shape}</svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+const DEMO_PICTURES = [
+  demoPicture(
+    "#1f2a44",
+    "#3f6fb5",
+    `<g fill="none" stroke="#ffffff" stroke-opacity=".55" stroke-width="3"><path d="M90 250 220 130l110 90 120-140 110 100"/><circle cx="220" cy="130" r="9" fill="#ffffff"/><circle cx="330" cy="220" r="9" fill="#ffffff"/><circle cx="450" cy="80" r="9" fill="#ffffff"/></g>`,
+  ),
+  demoPicture(
+    "#5b2a12",
+    "#e07a2f",
+    `<g fill="#ffffff" fill-opacity=".22"><rect x="120" y="110" width="150" height="150" rx="18"/><rect x="300" y="70" width="220" height="110" rx="18"/><rect x="300" y="200" width="110" height="90" rx="18"/></g>`,
+  ),
+  demoPicture(
+    "#123a35",
+    "#2f9c86",
+    `<g fill="none" stroke="#ffffff" stroke-opacity=".5" stroke-width="3"><circle cx="320" cy="180" r="50"/><circle cx="320" cy="180" r="100"/><circle cx="320" cy="180" r="150"/></g>`,
+  ),
+];
+
+function buildNews(): NewsItem[] {
+  const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString().slice(0, 19) + "Z";
+  const item = (index: number, topic: string, source: string, title: string, hours: number, extra: Partial<NewsItem> = {}): NewsItem => ({
+    link: `https://nieuws.example.com/stuk-${index}`,
+    source,
+    topic,
+    title,
+    summary: "",
+    image: null,
+    published: hoursAgo(hours),
+    minutes: null,
+    deep: false,
+    ...extra,
+  });
+  const all = [
+    item(1, "AI", "Voorbeeld Review", "Waarom kleine taalmodellen het op je laptop beter doen dan je denkt", 3, {
+      deep: true,
+      minutes: 14,
+      image: DEMO_PICTURES[0],
+      summary: "Een onderzoeksgroep mat een jaar lang wat modellen op gewone laptops kunnen. De uitkomst verraste ook de makers.",
+    }),
+    item(2, "Security", "Slot en Sleutel", "Zo raakte een ziekenhuis in drie dagen weer online na een aanval", 5, {
+      deep: true,
+      minutes: 11,
+      image: DEMO_PICTURES[1],
+      summary: "Het verslag van de mensen die de systemen een voor een terug opbouwden, met wat ze de volgende keer anders doen.",
+    }),
+    item(3, "AI", "Het Lab", "Wat een model echt onthoudt van een lang gesprek", 9, {
+      deep: true,
+      minutes: 9,
+      image: DEMO_PICTURES[2],
+      summary: "Een uitleg in gewone taal over geheugen bij taalmodellen, met proeven die je zelf kan nadoen.",
+    }),
+    item(4, "AI", "AI Vandaag", "Nieuwe open spraakherkenner verstaat ook Vlaams dialect", 1),
+    item(5, "Security", "Veilig.nu", "Lek in veelgebruikte router: update staat klaar", 2),
+    item(6, "AI", "AI Vandaag", "Universiteit laat studenten zelf een chatbot bouwen", 4),
+    item(7, "Security", "Veilig.nu", "Valse sms'jes over pakjes nemen weer toe", 7),
+    item(8, "Security", "Slot en Sleutel", "Wachtwoordbeheerder krijgt een controle op gelekte codes", 12),
+  ];
+  const labels = NEWS_TOPICS.filter((topic) => newsTopics.includes(topic.id)).map((topic) => topic.label);
+  const chosen = all.filter((entry) => labels.includes(entry.topic));
+  // Een ander onderwerp dan de twee uit de demo: toon toch iets, zodat de kaart niet leeg blijft.
+  return chosen.length > 0 ? chosen : all;
+}
+
+function buildNewsSettings() {
+  return {
+    topics: NEWS_TOPICS.map((topic) => ({ ...topic, chosen: newsTopics.includes(topic.id) })),
+    custom: [{ id: 1, name: "Blog van een prof", host: "blog.example.com", deep: true }],
+    checked: new Date(Date.now() - 25 * 60_000).toISOString().slice(0, 19) + "Z",
+    failed: [],
+  };
 }
 
 /** Zet een nagemaakte Tauri klaar, zodat `invoke` uit @tauri-apps/api demo-data teruggeeft. */

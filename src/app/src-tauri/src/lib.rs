@@ -20,6 +20,7 @@ use hub_core::favicon::{self, Icon};
 use hub_core::feeds::FeedSummary;
 use hub_core::links::Link;
 use hub_core::login;
+use hub_core::news::{self, NewsFeed, NewsSettings};
 use hub_core::paths;
 use hub_core::schedule;
 use hub_core::settings::{self, FeedKind};
@@ -160,6 +161,55 @@ fn fetch_icons_until_done() -> Result<usize, String> {
             store.set_link_icon(id, icon.as_ref())?;
         }
     }
+}
+
+/// Het bewaarde nieuws voor de kaart op Start. Leest alleen de database.
+#[tauri::command(async)]
+fn load_news() -> Result<NewsFeed, String> {
+    news::feed(&open_store()?)
+}
+
+/// Onderwerpen en eigen bronnen, voor het venster "Nieuws aanpassen".
+#[tauri::command(async)]
+fn load_news_settings() -> Result<NewsSettings, String> {
+    news::settings(&open_store()?)
+}
+
+#[tauri::command(async)]
+fn save_news_topics(topics: Vec<String>) -> Result<(), String> {
+    news::set_topics(&open_store()?, &topics)
+}
+
+#[tauri::command(async)]
+fn add_news_source(name: String, url: String, deep: bool) -> Result<(), String> {
+    news::add_source(&open_store()?, &name, &url, deep)
+}
+
+#[tauri::command(async)]
+fn delete_news_source(id: i64) -> Result<(), String> {
+    open_store()?.delete_news_source(id)
+}
+
+/// Haalt het nieuws van de gekozen bronnen op. Geeft true als er echt opgehaald is:
+/// zonder `force` gebeurt dat hoogstens een keer per 50 minuten.
+/// Op een aparte thread: een trage nieuwssite mag het venster niet laten hangen.
+#[tauri::command]
+async fn refresh_news(force: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || fetch_news(force))
+        .await
+        .map_err(|err| format!("nieuws ophalen onverwacht gestopt: {err}"))?
+}
+
+/// Voorkomt dat twee oproepen dezelfde nieuwssites tegelijk vragen.
+static FETCHING_NEWS: AtomicBool = AtomicBool::new(false);
+
+fn fetch_news(force: bool) -> Result<bool, String> {
+    if FETCHING_NEWS.swap(true, Ordering::SeqCst) {
+        return Ok(false);
+    }
+    let result = open_store().and_then(|mut store| news::refresh(&mut store, force, Utc::now()));
+    FETCHING_NEWS.store(false, Ordering::SeqCst);
+    result.map(|round| round.fetched)
 }
 
 #[tauri::command(async)]
@@ -554,6 +604,12 @@ pub fn run() {
             save_start_layout,
             set_link_favorite,
             fetch_link_icons,
+            load_news,
+            load_news_settings,
+            save_news_topics,
+            add_news_source,
+            delete_news_source,
+            refresh_news,
             load_templates,
             save_template,
             delete_template,

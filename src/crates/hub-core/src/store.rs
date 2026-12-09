@@ -15,11 +15,12 @@ use crate::colors;
 use crate::favicon::Icon;
 use crate::links::{self, Link};
 use crate::model::{Event, EventTime};
+use crate::news::{NewsItem, NewsSource};
 use crate::feeds::{self, Feed};
 use crate::settings::{FeedKind, FeedSettings};
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-const SCHEMA_VERSION: i32 = 9;
+const SCHEMA_VERSION: i32 = 10;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -165,8 +166,35 @@ CREATE TABLE hidden (
 );
 ";
 
+/// Nieuws voor de kaart op Start: eigen bronnen van de gebruiker en de opgehaalde stukken.
+/// De gekozen onderwerpen staan in `preferences`. De link van een stuk is zijn sleutel:
+/// een stuk dat we al hebben wordt bijgewerkt en houdt zijn eerste datum.
+const SCHEMA_V10: &str = "
+CREATE TABLE news_sources (
+    id   INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    url  TEXT NOT NULL UNIQUE,
+    deep INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE news_items (
+    link       TEXT PRIMARY KEY,
+    source     TEXT NOT NULL,
+    topic      TEXT NOT NULL,
+    title      TEXT NOT NULL,
+    summary    TEXT NOT NULL,
+    image      TEXT,
+    published  TEXT NOT NULL,
+    minutes    INTEGER,
+    deep       INTEGER NOT NULL,
+    fetched_at TEXT NOT NULL
+);
+";
+
 /// Zo lang blijft iets in de prullenbak staan.
 pub const TRASH_DAYS: u64 = 30;
+
+/// Meer eigen nieuwsbronnen maakt elke ronde ophalen te lang.
+const MAX_NEWS_SOURCES: usize = 20;
 
 /// Na zoveel dagen proberen we een ontbrekend logo opnieuw (de site kan er intussen een hebben).
 const ICON_RETRY_DAYS: i64 = 7;
@@ -300,6 +328,9 @@ impl Store {
         }
         if version < 9 {
             self.conn.execute_batch(SCHEMA_V9).map_err(db_error)?;
+        }
+        if version < 10 {
+            self.conn.execute_batch(SCHEMA_V10).map_err(db_error)?;
         }
         // Alleen schrijven als er iets veranderde. Het venster opent de database bij elke vraag:
         // zonder deze test was elke vraag ook een kleine schrijfactie, die moest wachten als
@@ -1363,6 +1394,157 @@ impl Store {
         set_preference(&self.conn, "sync_registration", key)
     }
 
+    // ---- Nieuws ----
+
+    /// De gekozen onderwerpen (namen uit `news::TOPICS`).
+    pub fn news_topics(&self) -> Result<Vec<String>, String> {
+        Ok(split_list(self.preference("news_topics")?, ','))
+    }
+
+    pub fn set_news_topics(&self, topics: &[&str]) -> Result<(), String> {
+        set_preference(&self.conn, "news_topics", &topics.join(","))
+    }
+
+    /// Eigen bronnen, in de volgorde waarin ze toegevoegd zijn.
+    pub fn news_sources(&self) -> Result<Vec<NewsSource>, String> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, name, url, deep FROM news_sources ORDER BY id")
+            .map_err(db_error)?;
+        let sources = statement
+            .query_map([], |row| Ok(NewsSource { id: row.get(0)?, name: row.get(1)?, url: row.get(2)?, deep: row.get(3)? }))
+            .map_err(db_error)?
+            .collect::<Result<Vec<NewsSource>, _>>()
+            .map_err(db_error)?;
+        Ok(sources)
+    }
+
+    /// Bewaart een eigen bron. Naam en link zijn al nagekeken (zie `news::add_source`).
+    pub fn add_news_source(&self, name: &str, url: &str, deep: bool) -> Result<(), String> {
+        let known = self.news_sources()?;
+        if known.iter().any(|source| source.url == url) {
+            return Err("die bron staat er al".to_string());
+        }
+        if known.len() >= MAX_NEWS_SOURCES {
+            return Err(format!("meer dan {MAX_NEWS_SOURCES} eigen bronnen kan niet"));
+        }
+        self.conn
+            .execute("INSERT INTO news_sources (name, url, deep) VALUES (?1, ?2, ?3)", params![name, url, deep])
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    pub fn delete_news_source(&self, id: i64) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM news_sources WHERE id = ?1", params![id])
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    /// Bewaart opgehaalde stukken. Een stuk dat er al is krijgt de nieuwe tekst, maar houdt
+    /// zijn datum: anders springt een stuk zonder datum bij elke ronde weer naar boven.
+    pub fn save_news(&mut self, items: &[NewsItem]) -> Result<(), String> {
+        let now = now_text();
+        let tx = self.conn.transaction().map_err(db_error)?;
+        {
+            let mut insert = tx
+                .prepare(
+                    "INSERT INTO news_items
+                     (link, source, topic, title, summary, image, published, minutes, deep, fetched_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+                     ON CONFLICT(link) DO UPDATE SET source = ?2, topic = ?3, title = ?4, summary = ?5,
+                                                     image = ?6, minutes = ?8, deep = ?9",
+                )
+                .map_err(db_error)?;
+            for item in items {
+                insert
+                    .execute(params![
+                        item.link,
+                        item.source,
+                        item.topic,
+                        item.title,
+                        item.summary,
+                        item.image,
+                        item.published,
+                        item.minutes,
+                        item.deep,
+                        now,
+                    ])
+                    .map_err(db_error)?;
+            }
+        }
+        tx.commit().map_err(db_error)
+    }
+
+    /// Haalt het nieuws weg van bronnen die niet meer gekozen zijn. Geeft terug hoeveel stukken weg zijn.
+    pub fn keep_news_sources(&self, keep: &[&str]) -> Result<usize, String> {
+        let mut statement = self.conn.prepare("SELECT DISTINCT source FROM news_items").map_err(db_error)?;
+        let stored = statement
+            .query_map([], |row| row.get(0))
+            .map_err(db_error)?
+            .collect::<Result<Vec<String>, _>>()
+            .map_err(db_error)?;
+        let mut removed = 0;
+        for source in stored.iter().filter(|name| !keep.contains(&name.as_str())) {
+            removed += self
+                .conn
+                .execute("DELETE FROM news_items WHERE source = ?1", params![source])
+                .map_err(db_error)?;
+        }
+        Ok(removed)
+    }
+
+    /// Gooit nieuws weg van voor `cutoff` (UTC-tekst zoals `published`).
+    pub fn prune_news(&self, cutoff: &str) -> Result<usize, String> {
+        self.conn
+            .execute("DELETE FROM news_items WHERE published < ?1", params![cutoff])
+            .map_err(db_error)
+    }
+
+    /// De nieuwste stukken eerst.
+    pub fn news(&self, limit: usize) -> Result<Vec<NewsItem>, String> {
+        let mut statement = self
+            .conn
+            .prepare(
+                "SELECT link, source, topic, title, summary, image, published, minutes, deep
+                 FROM news_items ORDER BY published DESC, link LIMIT ?1",
+            )
+            .map_err(db_error)?;
+        let items = statement
+            .query_map(params![i64::try_from(limit).unwrap_or(i64::MAX)], |row| {
+                Ok(NewsItem {
+                    link: row.get(0)?,
+                    source: row.get(1)?,
+                    topic: row.get(2)?,
+                    title: row.get(3)?,
+                    summary: row.get(4)?,
+                    image: row.get(5)?,
+                    published: row.get(6)?,
+                    minutes: row.get(7)?,
+                    deep: row.get(8)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<NewsItem>, _>>()
+            .map_err(db_error)?;
+        Ok(items)
+    }
+
+    /// Wanneer het nieuws het laatst opgehaald is (UTC), of None.
+    pub fn news_checked(&self) -> Result<Option<String>, String> {
+        self.preference("news_checked")
+    }
+
+    /// Bronnen die bij de laatste ronde niet antwoordden.
+    pub fn news_failed(&self) -> Result<Vec<String>, String> {
+        Ok(split_list(self.preference("news_failed")?, '\n'))
+    }
+
+    pub fn set_news_checked(&self, when: &str, failed: &[String]) -> Result<(), String> {
+        set_preference(&self.conn, "news_checked", when)?;
+        set_preference(&self.conn, "news_failed", &failed.join("\n"))
+    }
+
     fn preference(&self, key: &str) -> Result<Option<String>, String> {
         self.conn
             .query_row("SELECT value FROM preferences WHERE key = ?1", params![key], |row| row.get(0))
@@ -1450,6 +1632,17 @@ fn rename_source(conn: &Connection, old: &str, new: &str) -> Result<(), String> 
         .map_err(db_error)?;
     }
     Ok(())
+}
+
+/// Een bewaarde lijst ("a,b,c") als losse namen. Niets bewaard of leeg: een lege lijst.
+fn split_list(value: Option<String>, separator: char) -> Vec<String> {
+    value
+        .unwrap_or_default()
+        .split(separator)
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 fn set_preference(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
@@ -2230,6 +2423,100 @@ mod tests {
         assert!(store.trash_rows().unwrap().is_empty());
         let moves: i64 = store.conn.query_row("SELECT COUNT(*) FROM moves", [], |row| row.get(0)).unwrap();
         assert_eq!(moves, 0);
+    }
+
+    fn news_item(link: &str, source: &str, published: &str) -> NewsItem {
+        NewsItem {
+            link: link.to_string(),
+            source: source.to_string(),
+            topic: "AI".to_string(),
+            title: format!("Titel van {link}"),
+            summary: "Samenvatting".to_string(),
+            image: Some("https://img.example.com/a.jpg".to_string()),
+            published: published.to_string(),
+            minutes: Some(4),
+            deep: true,
+        }
+    }
+
+    #[test]
+    fn version_9_database_gets_the_news_tables() {
+        let conn = Connection::open_in_memory().unwrap();
+        for schema in [SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9] {
+            conn.execute_batch(schema).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 9).unwrap();
+
+        let store = Store::init(conn).unwrap();
+        assert!(store.news(10).unwrap().is_empty());
+        assert!(store.news_topics().unwrap().is_empty());
+        assert!(store.news_failed().unwrap().is_empty());
+        assert_eq!(store.news_checked().unwrap(), None);
+    }
+
+    #[test]
+    fn news_is_stored_newest_first_and_keeps_its_first_date() {
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .save_news(&[
+                news_item("https://a.example.com/1", "Bron A", "2026-12-08T08:00:00Z"),
+                news_item("https://a.example.com/2", "Bron A", "2026-12-09T08:00:00Z"),
+            ])
+            .unwrap();
+
+        // Dezelfde link nog eens, met een andere titel en een latere datum.
+        let mut again = news_item("https://a.example.com/1", "Bron A", "2026-12-09T12:00:00Z");
+        again.title = "Nieuwe titel".to_string();
+        again.image = None;
+        again.minutes = None;
+        store.save_news(&[again]).unwrap();
+
+        let stored = store.news(10).unwrap();
+        assert_eq!(stored.len(), 2);
+        assert_eq!(stored[0].link, "https://a.example.com/2");
+        assert_eq!(stored[1].title, "Nieuwe titel");
+        assert_eq!(stored[1].published, "2026-12-08T08:00:00Z", "de eerste datum blijft");
+        assert_eq!((stored[1].image.clone(), stored[1].minutes), (None, None));
+        assert_eq!(store.news(1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn news_of_dropped_sources_and_old_news_goes_away() {
+        let mut store = Store::open_in_memory().unwrap();
+        store
+            .save_news(&[
+                news_item("https://a.example.com/1", "Bron A", "2026-12-09T08:00:00Z"),
+                news_item("https://a.example.com/oud", "Bron A", "2026-10-01T08:00:00Z"),
+                news_item("https://b.example.com/1", "Bron B", "2026-12-09T09:00:00Z"),
+            ])
+            .unwrap();
+
+        assert_eq!(store.keep_news_sources(&["Bron A"]).unwrap(), 1);
+        assert_eq!(store.prune_news("2026-11-09T00:00:00Z").unwrap(), 1);
+        let left = store.news(10).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].link, "https://a.example.com/1");
+    }
+
+    #[test]
+    fn own_news_sources_and_the_last_round_are_remembered() {
+        let store = Store::open_in_memory().unwrap();
+        store.add_news_source("Mijn blog", "https://blog.example.com/feed", true).unwrap();
+        assert!(store.add_news_source("Nog eens", "https://blog.example.com/feed", false).is_err());
+        let sources = store.news_sources().unwrap();
+        assert_eq!(sources.len(), 1);
+        assert!(sources[0].deep);
+        store.delete_news_source(sources[0].id).unwrap();
+        assert!(store.news_sources().unwrap().is_empty());
+
+        store.set_news_topics(&["ai", "security"]).unwrap();
+        assert_eq!(store.news_topics().unwrap(), vec!["ai".to_string(), "security".to_string()]);
+        store.set_news_topics(&[]).unwrap();
+        assert!(store.news_topics().unwrap().is_empty());
+
+        store.set_news_checked("2026-12-09T12:00:00Z", &["Bron A".to_string(), "Bron, met komma".to_string()]).unwrap();
+        assert_eq!(store.news_checked().unwrap().as_deref(), Some("2026-12-09T12:00:00Z"));
+        assert_eq!(store.news_failed().unwrap(), vec!["Bron A".to_string(), "Bron, met komma".to_string()]);
     }
 
     #[test]

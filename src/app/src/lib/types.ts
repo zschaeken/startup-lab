@@ -118,6 +118,36 @@ export interface Appearance {
   photo_style: "soft" | "clear";
 }
 
+/** Een nieuwsstuk voor de kaart op Start, zie hub-core/src/news.rs. */
+export type NewsItem = {
+  link: string;
+  source: string;
+  /** Het onderwerp in woorden, bv. "AI". */
+  topic: string;
+  title: string;
+  summary: string;
+  /** Adres van een beeld (https), of null. */
+  image: string | null;
+  /** UTC, bv. "2026-12-09T19:14:55Z". */
+  published: string;
+  /** Geschatte leestijd, alleen als de bron de hele tekst gaf. */
+  minutes: number | null;
+  deep: boolean;
+};
+
+export type NewsFeed = {
+  items: NewsItem[];
+  /** Er is een onderwerp of een eigen bron gekozen. */
+  active: boolean;
+};
+
+export type NewsSettings = {
+  topics: { id: string; label: string; chosen: boolean; sources: string[] }[];
+  custom: { id: number; name: string; host: string; deep: boolean }[];
+  checked: string | null;
+  failed: string[];
+};
+
 /** Een deadline met de dag erbij, voor de lijst in de zijbalk. */
 export type DatedItem = { date: string; item: WeekItem };
 export type CalendarView = "week" | "month";

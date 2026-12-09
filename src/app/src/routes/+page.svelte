@@ -9,6 +9,7 @@
   import GuideDialog from "#lib/GuideDialog.svelte";
   import Icon from "#lib/Icon.svelte";
   import LinkDialog from "#lib/LinkDialog.svelte";
+  import NewsDialog from "#lib/NewsDialog.svelte";
   import MonthGrid from "#lib/MonthGrid.svelte";
   import SettingsPage from "#lib/SettingsPage.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
@@ -47,6 +48,7 @@
     FeedRow,
     Link,
     MonthView,
+    NewsFeed,
     Overview,
     Place,
     Selection,
@@ -77,6 +79,9 @@
   let startWeeks = $state.raw<WeekView[]>([]);
   // Open venster voor een link of een sjabloon. Binnenin null = een nieuwe.
   let linkEdit = $state<{ link: Link | null; group: string } | null>(null);
+  // Nieuws voor de kaart op Start, en het venster om onderwerpen te kiezen.
+  let news = $state.raw<NewsFeed | null>(null);
+  let newsEdit = $state(false);
   let templateEdit = $state<{ template: Template | null } | null>(null);
   // Open venster voor een nieuwe activiteit (draft) of om er een aan te passen (editing).
   let draft = $state<ActivityDraft | null>(null);
@@ -147,7 +152,7 @@
 
   // Er staat een venster of popover open. Dan zijn sneltoetsen en Escape voor dat venster.
   const modalOpen = $derived(
-    Boolean(selection || draft || editing || guide || editingFeed || linkEdit || templateEdit || trashOpen),
+    Boolean(selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || templateEdit || trashOpen),
   );
 
   const deadlines = $derived<DatedItem[]>(
@@ -359,8 +364,32 @@
   }
 
   function saveStartLayout(cards: StartCard[]) {
+    const hadNews = hasNewsCard();
     startCards = cards;
     call("save_start_layout", { json: layoutJson(cards) });
+    // De nieuwskaart staat er net: haal meteen op in plaats van te wachten op het bijwerken.
+    if (!hadNews && hasNewsCard()) refreshNews(true);
+  }
+
+  function hasNewsCard(): boolean {
+    return startCards.some((card) => card.id === "news");
+  }
+
+  async function loadNews() {
+    news = (await call<NewsFeed>("load_news")) ?? news;
+  }
+
+  // Alleen als de nieuwskaart op Start staat: anders gaat er geen verzoek naar nieuwssites.
+  // Rust haalt zonder `force` hoogstens een keer per 50 minuten op.
+  async function refreshNews(force = false) {
+    if (!hasNewsCard()) return;
+    if (news === null) await loadNews();
+    if (await call<boolean>("refresh_news", { force })) await loadNews();
+  }
+
+  async function newsSaved() {
+    await loadNews();
+    refreshNews(true);
   }
 
   // Een nieuwe link krijgt meteen een kaart op Start, anders zou je hem niet terugvinden.
@@ -503,6 +532,8 @@
     syncing = true;
     await call("sync_now");
     syncing = false;
+    // Het nieuws gaat mee met het bijwerken, maar het wachten op nieuwssites houdt de agenda niet op.
+    refreshNews();
     await Promise.all([loadOverview(), agendaChanged(), loadFeeds()]);
   }
 
@@ -639,6 +670,7 @@
     else if (id === "calendars") openSettings("agendas");
     else if (id === "photo") openSettings("weergave");
     else if (id === "templates") openSettings("sjablonen");
+    else if (id === "news") newsEdit = true;
     else if (id === "settings") openSettings();
   }
 
@@ -705,7 +737,10 @@
     // De standaardindeling van Start heeft de links en de foto nodig.
     Promise.all([appearanceLoaded, loadLinks()])
       .then(loadStartLayout)
-      .then(() => (startReady = true));
+      .then(() => {
+        startReady = true;
+        refreshNews();
+      });
     loadCalendar();
     loadDeadlines();
     loadStartWeeks();
@@ -782,6 +817,7 @@
             weeks={startWeeks}
             {now}
             {photoUrl}
+            {news}
             ready={startReady}
             {modalOpen}
             connected={feedsLoaded ? feeds.map((feed) => feed.kind) : null}
@@ -793,6 +829,8 @@
             onlink={(link, group = "") => (linkEdit = { link, group })}
             onselect={select}
             onphoto={() => openSettings("weergave")}
+            onnews={() => (newsEdit = true)}
+            onread={openExternal}
           />
         {:else}
           <header class="toolbar">
@@ -936,6 +974,10 @@
       trashItem(item, following);
     }}
   />
+{/if}
+
+{#if newsEdit}
+  <NewsDialog {now} onclose={() => (newsEdit = false)} onsaved={newsSaved} />
 {/if}
 
 {#if linkEdit}

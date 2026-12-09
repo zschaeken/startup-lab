@@ -13,6 +13,7 @@ pub mod fetch;
 pub mod links;
 pub mod login;
 pub mod model;
+pub mod news;
 pub mod paths;
 pub mod schedule;
 pub mod settings;

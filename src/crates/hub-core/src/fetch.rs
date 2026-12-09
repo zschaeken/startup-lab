@@ -31,6 +31,17 @@ pub fn fetch_feed(url: &str) -> Result<String, String> {
     Ok(body)
 }
 
+/// Haalt een gewone tekstpagina op (bv. een nieuwsfeed), tot een maximum aantal bytes.
+///
+/// De foutmelding zegt alleen dat het niet lukte: de link zelf komt er nooit in.
+pub(crate) fn fetch_text(agent: &ureq::Agent, url: &str, max_bytes: u64) -> Result<String, String> {
+    let failed = |_| "ophalen lukte niet".to_string();
+    let mut response = agent.get(url).call().map_err(failed)?;
+    let bytes = response.body_mut().with_config().limit(max_bytes).read_to_vec().map_err(failed)?;
+    // Lossy: een feed in een andere tekenset mag niet helemaal mislukken om een paar letters.
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
 /// HTTP-client met de TLS en certificaten van het systeem zelf: niets extra te
 /// compileren en dezelfde vertrouwde certificaten als de browser.
 pub(crate) fn new_agent(timeout: Duration) -> ureq::Agent {
