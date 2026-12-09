@@ -4,6 +4,7 @@
 //
 // Kies een scenario in de adresbalk, bv. http://localhost:1420/?demo=many
 //   full (standaard), late, many, empty, welcome, failed, syncfail, savefail
+//   show: een nette week zonder randgevallen, voor schermbeelden (de downloadpagina in site/)
 import type { ColorName, DayView, FeedRow, Link, NewsItem, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
 
 const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
@@ -136,6 +137,38 @@ function fillDay(day: DayView, index: number) {
   }
 }
 
+// "show": een gewone week met korte namen. De andere scenario's zoeken net de randgevallen op
+// (lange titels, vijf deadlines op een dag), en dat staat raar op een beeld voor de website.
+function fillShowDay(day: DayView, index: number) {
+  if (index === 0) {
+    day.timed.push(lesson("Data Science", 510, 630, "green"), lesson("Cloud Platforms", 645, 765, "orange"));
+    day.timed.push(lesson("IT Project", 825, 1020, "purple", { activity: "Werkcollege", location: "C105" }));
+  }
+  if (index === 1) {
+    day.timed.push(lesson("Internet of Things", 510, 630, "teal", { location: "Labo 2" }));
+    day.timed.push(lesson("Machine Learning", 810, 930, "indigo"), lesson("Security", 945, 1065, "pink"));
+    day.top.push(deadline("Labo 4: sensoren uitlezen", "Internet of Things", "teal", "23:59"));
+  }
+  if (index === 2) {
+    day.timed.push(lesson("Cloud Platforms", 600, 720, "orange"));
+    day.timed.push(lesson("Teamoverleg", 810, 870, "purple", { activity: "Overleg", location: "C105" }));
+    day.timed.push(activity("Training", 1140, 1230, "green", 3, { course: "tpl:2", course_name: "Voetbal", repeats: true, location: "Sportpark" }));
+    day.top.push(deadline("Quiz hoofdstuk 5", "Data Science", "green", "12:00"));
+  }
+  if (index === 3) {
+    day.timed.push(lesson("Data Science", 510, 750, "green"));
+    day.timed.push(activity("Winkel", 1020, 1260, "blue", 1, { course: "tpl:1", course_name: "Winkel", location: "Turnhout" }));
+  }
+  if (index === 4) {
+    day.timed.push(lesson("IT Project", 540, 720, "purple", { activity: "Werkcollege", location: "C105" }));
+    day.top.push(deadline("Verslag sprint 2", "IT Project", "purple", "17:00"));
+    day.top.push(deadline("Reflectieverslag", "Professional Skills", "brown"));
+  }
+  if (index === 5) {
+    day.timed.push(activity("Winkel", 540, 1020, "blue", 1, { course: "tpl:1", course_name: "Winkel", location: "Turnhout" }));
+  }
+}
+
 // "late": drie lessen laat op de avond, zodat de kaart Vandaag ook 's avonds gevuld is.
 function addLateLessons(day: DayView) {
   day.timed.push(lesson("Avondles recht en ethiek in de informatica", 1380, 1400, "blue"));
@@ -230,7 +263,8 @@ function buildWeek(start: Date): WeekView {
     const date = new Date(start);
     date.setDate(start.getDate() + index);
     const day: DayView = { date: dateText(date), is_today: dateText(date) === today, top: [], timed: [] };
-    if (!isEmpty()) fillDay(day, index);
+    if (scenario() === "show") fillShowDay(day, index);
+    else if (!isEmpty()) fillDay(day, index);
     if (scenario() === "late" && day.is_today) addLateLessons(day);
     nameItems(day);
     days.push(day);
@@ -279,7 +313,8 @@ function buildLinks(): Link[] {
     const host = name.toLowerCase().replace(/[^a-z]/g, "");
     links.push({ id, name, url: `https://${host}.example.com/`, group, favorite, color: COLORS[id % 8], letter: name[0].toUpperCase(), icon: demoIcon(name) });
   };
-  const school = ["Canvas", "Outlook", "Teams", "Rooster", "Bibliotheek", "Printen op school", "Studentenkaart", "Een link met een heel lange naam"];
+  const tidy = ["Canvas", "Outlook", "Teams", "Rooster", "Bibliotheek", "Printen"];
+  const school = scenario() === "show" ? tidy : [...tidy.slice(0, 5), "Printen op school", "Studentenkaart", "Een link met een heel lange naam"];
   school.forEach((name, index) => add(name, "School", index < 2));
   add("Loonbrieven", "Werk", true);
   add("Planning", "Werk", true);

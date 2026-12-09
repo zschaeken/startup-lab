@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-09: Download page for Windows and Mac (`site/`)
+- What: a static page in `site/` (one `index.html`, one `style.css`, the logo and three pictures of the app). Same look as the app: light, glass cards with 16 px corners, the orange accent, the system font, the coloured squares from the Start cards. Dutch text. Sections: what it does (two big cards with a picture, six small ones), three steps, download for Windows and Mac with what to do at the warning of Windows and macOS, and what does and does not leave the computer.
+- Pictures: made with a new demo scenario `?demo=show` in `lib/dev/mock.ts` (a tidy week without the edge cases of the other scenarios), in a headless browser with the clock set to a Wednesday morning. Made-up data only.
+- Download links point to the latest GitHub release of this repo with fixed file names (`Onefold-Windows-setup.exe`, `Onefold-Mac.dmg`), so the page does not change with a new version.
+- Why: Zjef asked for a professional download page in the style of the app, on a subdomain of couchfrog.com or else on a new Vercel project.
+- Choices: no framework and no build step (nothing to keep up to date, loads fast). No logos of Windows or Apple on the buttons. The page says plainly that the Mac version was never tried by a person on a real Mac and that Windows and macOS warn because the app is not signed.
+- Checked: the page at 1280 px and 390 px wide in a headless browser (no sideways scroll), `npm run check` passes.
+- Preview: `onefold-site` in `.claude/launch.json` serves the folder on port 4173.
+- Files: site/index.html, site/style.css, site/logo.svg, site/img/, src/app/src/lib/dev/mock.ts, .claude/launch.json, CLAUDE.md
+- Next: Vercel project, the release with both installers, the subdomain.
+
 ## 2026-12-09: Mac build confirms the news card and the five small cards
 - What: the Mac build on GitHub passed for commit 399c375 (news card, 188 tests) and for commit 081e303 (five small cards, 196 tests), each with clippy on the whole workspace and the universal app build.
 - Why: the Rust side of both was written without a local build, to spare the laptop.

@@ -1,0 +1,574 @@
+/* Downloadpagina van Onefold. Zelfde kleuren, letters en kaarten als de app (src/app/src/lib/theme.css):
+   licht, glazen kaarten met ronde hoeken van 16 px, oranje als accent. Geen lettertype of script van buiten. */
+
+:root {
+  color-scheme: light;
+  --bg-window: #f2f2f7;
+  --bg-card: #ffffff;
+  --bg-control: #e3e3e8;
+  --label: #000000;
+  --label-2: #5f5f64;
+  --separator: #e5e5ea;
+  --accent: #dc5200;
+  --accent-text: #b84300;
+  --field-border: rgb(60 60 67 / 0.16);
+  --glass: rgb(255 255 255 / 0.72);
+  --radius: 16px;
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --font: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: 76px;
+}
+
+body {
+  margin: 0;
+  background: var(--bg-window);
+  color: var(--label);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* De kleuren van het logo en van de kaarten in de app, heel zacht. Eén vaste laag: er beweegt niets. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background:
+    radial-gradient(52rem 34rem at 12% -6%, rgb(255 190 46 / 0.34), transparent 62%),
+    radial-gradient(46rem 32rem at 96% 4%, rgb(255 106 26 / 0.2), transparent 60%),
+    radial-gradient(44rem 34rem at 82% 58%, rgb(175 82 222 / 0.1), transparent 62%),
+    radial-gradient(48rem 36rem at 4% 72%, rgb(48 176 199 / 0.12), transparent 62%), var(--bg-window);
+}
+
+a {
+  color: var(--accent-text);
+  text-underline-offset: 3px;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+/* ---- Balk bovenaan ---- */
+.nav {
+  position: sticky;
+  top: 12px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: min(1120px, calc(100% - 32px));
+  margin: 12px auto 0;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--field-border);
+  border-radius: 14px;
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.3);
+  backdrop-filter: blur(24px) saturate(1.3);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--label);
+  font-size: 17px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.nav nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nav nav a:not(.btn) {
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--label);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.nav nav a:not(.btn):hover {
+  background: rgb(0 0 0 / 0.05);
+}
+
+/* ---- Knoppen, zoals .btn in de app ---- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  background: var(--bg-card);
+  color: var(--label);
+  font-size: 16px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    transform 120ms var(--ease-out),
+    background-color 120ms;
+}
+
+.btn:hover {
+  background: #f7f7f9;
+}
+
+.btn:active {
+  transform: translateY(1px);
+}
+
+.btn.primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn.primary:hover {
+  background: #c94a00;
+}
+
+.btn.small {
+  padding: 7px 14px;
+  border-color: transparent;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 14px;
+}
+
+.btn.small:hover {
+  background: #c94a00;
+}
+
+.ico {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ---- Bovenste deel ---- */
+main {
+  width: min(1120px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+.hero {
+  padding: 72px 0 0;
+  text-align: center;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  border: 1px solid var(--field-border);
+  border-radius: 999px;
+  background: var(--glass);
+  color: var(--label-2);
+  font-size: 13px;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34c759;
+}
+
+h1 {
+  max-width: 14ch;
+  margin: 20px auto 0;
+  font-family: var(--font-display);
+  font-size: clamp(40px, 7vw, 72px);
+  font-weight: 700;
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+.lead {
+  max-width: 60ch;
+  margin: 20px auto 0;
+  color: var(--label-2);
+  font-size: clamp(17px, 2vw, 20px);
+  text-wrap: pretty;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 28px;
+}
+
+.fine {
+  margin-top: 12px;
+  color: var(--label-2);
+  font-size: 13px;
+}
+
+/* Het venster van de app: een dunne rand en één zachte schaduw. */
+.window {
+  margin: 48px 0 0;
+  border: 1px solid rgb(0 0 0 / 0.1);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #e9e9ee;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.06),
+    0 24px 60px rgb(84 50 10 / 0.16);
+}
+
+.window img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* ---- Blokken ---- */
+.block {
+  padding: 104px 0 0;
+}
+
+.eyebrow {
+  color: var(--accent-text);
+  font-size: 14px;
+  font-weight: 650;
+}
+
+h2 {
+  max-width: 22ch;
+  margin-top: 6px;
+  font-family: var(--font-display);
+  font-size: clamp(28px, 4vw, 42px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+/* ---- Kaarten, zoals op Start ---- */
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding: 20px 22px;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  background: var(--glass);
+  -webkit-backdrop-filter: blur(24px) saturate(1.2);
+  backdrop-filter: blur(24px) saturate(1.2);
+}
+
+.card h3 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.card p,
+.card li {
+  color: var(--label-2);
+  font-size: 15px;
+  text-wrap: pretty;
+}
+
+/* Het gekleurde vierkantje voor een titel: hetzelfde als .mini in de kaarten van de app. */
+.mini {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--solid);
+  color: #fff;
+}
+
+.mini svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+[data-color="blue"] { --solid: #007aff; }
+[data-color="green"] { --solid: #34c759; }
+[data-color="indigo"] { --solid: #5856d6; }
+[data-color="purple"] { --solid: #af52de; }
+[data-color="pink"] { --solid: #ff2d55; }
+[data-color="orange"] { --solid: #ff9500; }
+[data-color="teal"] { --solid: #30b0c7; }
+[data-color="brown"] { --solid: #a2845e; }
+
+/* Een grote kaart: tekst naast een schermbeeld van de app. */
+.card.feature {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  align-items: center;
+  gap: 0;
+  margin-top: 14px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.block > .card.feature:first-of-type {
+  margin-top: 32px;
+}
+
+.card.feature .card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 32px;
+}
+
+.card.feature img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-left: 1px solid var(--field-border);
+}
+
+/* De tweede grote kaart staat gespiegeld: beeld links, tekst rechts. */
+.card.feature.flip {
+  grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+}
+
+.card.feature.flip img {
+  order: -1;
+  border-right: 1px solid var(--field-border);
+  border-left: none;
+}
+
+.card .big {
+  color: var(--label);
+  font-family: var(--font-display);
+  font-size: clamp(22px, 2.4vw, 28px);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.bento {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 14px;
+}
+
+kbd {
+  padding: 1px 6px;
+  border: 1px solid var(--field-border);
+  border-radius: 5px;
+  background: var(--bg-card);
+  color: var(--label);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+/* ---- Stappen ---- */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin: 32px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.num {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #ffbe2e, #ff6a1a);
+  color: #fff;
+  font-weight: 700;
+}
+
+/* ---- Downloaden ---- */
+.downloads {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin-top: 32px;
+}
+
+.download {
+  align-items: flex-start;
+  gap: 12px;
+  padding: 24px;
+}
+
+.download h3 {
+  font-size: 22px;
+}
+
+.meta {
+  font-size: 14px !important;
+}
+
+.tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgb(220 82 0 / 0.12);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+details {
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid var(--field-border);
+}
+
+summary {
+  cursor: pointer;
+  color: var(--label);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+details p {
+  margin-top: 8px;
+  font-size: 14px !important;
+}
+
+details strong {
+  color: var(--label);
+  font-weight: 600;
+}
+
+.note {
+  font-size: 13px !important;
+}
+
+/* ---- Privacy ---- */
+.privacy {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-top: 32px;
+}
+
+.privacy ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+/* ---- Onderaan ---- */
+.foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  width: min(1120px, calc(100% - 32px));
+  margin: 104px auto 0;
+  padding: 24px 0 40px;
+  border-top: 1px solid var(--field-border);
+  color: var(--label-2);
+  font-size: 14px;
+}
+
+.foot p {
+  flex: 1;
+  min-width: 260px;
+}
+
+/* ---- Smaller scherm ---- */
+@media (max-width: 860px) {
+  .bento,
+  .steps,
+  .privacy,
+  .downloads {
+    grid-template-columns: 1fr;
+  }
+
+  .card.feature,
+  .card.feature.flip {
+    grid-template-columns: 1fr;
+  }
+
+  .card.feature img,
+  .card.feature.flip img {
+    order: 0;
+    border: none;
+    border-top: 1px solid var(--field-border);
+  }
+
+  .card.feature .card-text {
+    padding: 22px;
+  }
+
+  .hero {
+    padding-top: 48px;
+  }
+
+  .block {
+    padding-top: 72px;
+  }
+
+  .nav nav a:not(.btn) {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .actions .btn {
+    width: 100%;
+  }
+}
+
+/* Wie minder beweging vraagt, krijgt geen zacht scrollen en geen bewegende knop. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  .btn {
+    transition: none;
+  }
+}
