@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-09: Mac build confirms the news card and the five small cards
+- What: the Mac build on GitHub passed for commit 399c375 (news card, 188 tests) and for commit 081e303 (five small cards, 196 tests), each with clippy on the whole workspace and the universal app build.
+- Why: the Rust side of both was written without a local build, to spare the laptop.
+- Not checked: Windows itself (no Windows-only code in these parts), a real news fetch, real photos and shifts, the installed app.
+- Files: CLAUDE.md, REPORT.md
+- Next: Zjef decides on a release build and install. Then the trial of a moving background.
+
 ## 2026-12-09: Five more cards on Start: Drukte, Aftellen, Werkuren, Kladblok, Fotorol
 - What: five new single cards under "Kaart toevoegen".
   - Drukte ("busy"): a bar per day of this week with the planned hours (overlap counts once, cancelled items do not count), today darker, a red dot when something is due, and the busiest day in words. The weekend shows only when something is planned.
