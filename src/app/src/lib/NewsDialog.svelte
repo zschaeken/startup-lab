@@ -23,8 +23,12 @@
 
   let settings = $state<NewsSettings | null>(null);
   let chosen = $state<string[]>([]);
+  // Een eigen onderwerp: een woord typen is genoeg, de app zoekt er zelf een bron bij.
+  let word = $state("");
   let name = $state("");
   let url = $state("");
+  // Een eigen RSS-feed is voor wie dat kent: eerst alleen een link om het formulier te openen.
+  let feedOpen = $state(false);
   let deep = $state(false);
   let busy = $state(false);
   let formError = $state<string | null>(null);
@@ -63,6 +67,16 @@
     } finally {
       busy = false;
     }
+  }
+
+  function addTopic(event: SubmitEvent) {
+    event.preventDefault();
+    act(async () => {
+      await invoke("add_news_topic", { word });
+      sourcesChanged = true;
+      word = "";
+      await load();
+    });
   }
 
   function addSource(event: SubmitEvent) {
@@ -127,7 +141,12 @@
     </section>
 
     <section>
-      <h3>Eigen bronnen</h3>
+      <h3>Iets anders volgen</h3>
+      <!-- Elk woord kan: de app maakt er zelf een bron van (de zoekfeed van Google Nieuws). -->
+      <form class="add" oninput={() => (touched = true)} onsubmit={addTopic}>
+        <input class="input wide" bind:value={word} placeholder="Typ een onderwerp, bv. gezondheid" aria-label="Eigen onderwerp" required maxlength="40" />
+        <button type="submit" class="btn" disabled={busy}>Toevoegen</button>
+      </form>
       {#each settings?.custom ?? [] as source (source.id)}
         <div class="source">
           <span class="source-name">{source.name}</span>
@@ -135,12 +154,17 @@
           <button type="button" class="text-btn danger" disabled={busy} onclick={() => removeSource(source.id)}>Weghalen</button>
         </div>
       {/each}
-      <form class="add" oninput={() => (touched = true)} onsubmit={addSource}>
-        <input class="input" bind:value={name} placeholder="Naam" aria-label="Naam van de bron" required maxlength="60" />
-        <input class="input wide" bind:value={url} placeholder="Link naar de RSS-feed" aria-label="Link naar de RSS-feed" required />
-        <button type="submit" class="btn" disabled={busy}>Toevoegen</button>
-        <label class="check"><input type="checkbox" bind:checked={deep} /> Deze bron brengt vooral lange stukken</label>
-      </form>
+      <p class="note">Voor een eigen onderwerp zoekt de app in Google Nieuws. Google ziet dan dat woord, niet wie je bent.</p>
+      {#if feedOpen}
+        <form class="add" oninput={() => (touched = true)} onsubmit={addSource}>
+          <input class="input" bind:value={name} placeholder="Naam" aria-label="Naam van de bron" required maxlength="60" />
+          <input class="input wide" bind:value={url} placeholder="Link naar de RSS-feed" aria-label="Link naar de RSS-feed" required />
+          <button type="submit" class="btn" disabled={busy}>Toevoegen</button>
+          <label class="check"><input type="checkbox" bind:checked={deep} /> Deze bron brengt vooral lange stukken</label>
+        </form>
+      {:else}
+        <button type="button" class="text-btn feed-link" onclick={() => (feedOpen = true)}>Ik heb zelf een RSS-feed</button>
+      {/if}
     </section>
 
     <p class="note">
@@ -257,5 +281,9 @@
   .add .check {
     flex-basis: 100%;
     font-size: 12px;
+  }
+
+  .feed-link {
+    align-self: flex-start;
   }
 </style>

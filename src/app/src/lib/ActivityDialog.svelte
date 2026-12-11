@@ -46,8 +46,6 @@
   let allDay = $state(editItem !== null && editItem.start_time === null);
   let location = $state(editItem?.location ?? "");
   let note = $state(editItem?.description ?? "");
-  // Een notitie is zelden nodig: eerst alleen een link, tenzij er al een is.
-  let showNote = $state((editItem?.description ?? "") !== "");
   let repeat = $state(false);
   let repeatUntil = $state("");
   let opponent = $state("");
@@ -105,6 +103,8 @@
       endTime = chosen.end_time;
       allDay = false;
     }
+    // Een sjabloon zonder uren laat de uren zoals ze zijn. Blijven ze leeg, dan komt de
+    // activiteit gewoon op de dag te staan en sleep je ze in de agenda naar haar uur.
     location = "";
   }
 
@@ -138,6 +138,7 @@
       return;
     }
     saving = true;
+    // Geen uur ingevuld telt als "op de dag": bovenaan in de agenda, klaar om naar een uur te slepen.
     const times = allDay ? { start_time: "", end_time: "" } : { start_time: startTime, end_time: endTime };
     try {
       if (editItem) {
@@ -242,6 +243,12 @@
       </label>
     {/if}
 
+    <!-- De notitie staat meteen onder de titel en krijgt ruimte: daar schrijf je wat je moet onthouden. -->
+    <label class="form-row">
+      <span class="form-label">Notitie</span>
+      <textarea class="input note" bind:value={note} rows="3" maxlength="2000" placeholder="Optioneel"></textarea>
+    </label>
+
     <div class="form-row">
       <span class="form-label">Wanneer</span>
       <div class="form-field">
@@ -253,21 +260,21 @@
               type="time"
               bind:value={startTime}
               onchange={startChanged}
-              required
               aria-label="Van"
             />
             tot
-            <input class="input time" type="time" bind:value={endTime} required aria-label="Tot" />
+            <input class="input time" type="time" bind:value={endTime} aria-label="Tot" />
           {/if}
         </div>
         <div class="form-line">
-          {#if kind !== "work"}
-            <label class="check"><input type="checkbox" bind:checked={allDay} /> Hele dag</label>
-          {/if}
+          <label class="check"><input type="checkbox" bind:checked={allDay} /> Hele dag</label>
           {#if !isEdit && (kind === "training" || kind === "free")}
             <label class="check"><input type="checkbox" bind:checked={repeat} /> Elke week</label>
           {/if}
         </div>
+        {#if !allDay && !startTime && !endTime}
+          <p class="hint">Zonder uur komt het bovenaan de dag. In de agenda sleep je het naar een uur.</p>
+        {/if}
         {#if repeat}
           <div class="form-line">
             tot en met
@@ -310,14 +317,6 @@
       </div>
     {/if}
 
-    <div class="form-row">
-      <span class="form-label">{showNote ? "Notitie" : ""}</span>
-      {#if showNote}
-        <textarea class="input note" bind:value={note} rows="2" maxlength="2000" aria-label="Notitie"></textarea>
-      {:else}
-        <button type="button" class="text-btn add-note" onclick={() => (showNote = true)}>+ Notitie toevoegen</button>
-      {/if}
-    </div>
   </div>
 
   {#if formError}<p class="problem">{formError}</p>{/if}
@@ -448,13 +447,19 @@
     padding: 0 6px;
   }
 
+  /* Een ruim veld: drie regels om te beginnen, en je kan het zelf groter trekken. */
   .note {
     flex: 1;
+    min-height: 68px;
+    max-height: 220px;
+    resize: vertical;
+    line-height: 1.45;
   }
 
-  /* Even hoog als een veld, zodat de link op dezelfde lijn staat als de labels. */
-  .add-note {
-    height: 30px;
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--label-2);
   }
 
   .question {

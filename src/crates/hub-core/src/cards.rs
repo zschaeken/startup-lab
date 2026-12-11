@@ -1,4 +1,4 @@
-//! Kaarten op Start met eigen gegevens: aftellen, kladblok en werkuren.
+//! Kaarten op Start met eigen gegevens: aftellen, kladblok, werkuren en de takenlijst.
 //!
 //! Aftellen en kladblok bewaren een stukje tekst (JSON) dat alleen het venster begrijpt.
 //! Werkuren rekent uit wat er in de agenda staat aan shiften van een studentenjob.
@@ -10,7 +10,7 @@ use crate::model::EventTime;
 use crate::store::StoredEvent;
 
 /// De kaarten die een eigen stukje tekst mogen bewaren.
-pub const CARD_NAMES: [&str; 3] = ["countdown", "notes", "hours"];
+pub const CARD_NAMES: [&str; 4] = ["countdown", "notes", "hours", "todo"];
 /// Een kladblok van een paar bladzijden past hier ruim in. Groter is een fout in de app.
 pub const MAX_CARD_DATA: usize = 20_000;
 
@@ -175,6 +175,7 @@ mod tests {
     #[test]
     fn only_known_cards_with_a_normal_size_are_stored() {
         assert!(check_card_data("notes", "een tekst").is_ok());
+        assert!(check_card_data("todo", "{}").is_ok());
         assert!(check_card_data("start_layout", "{}").is_err());
         assert!(check_card_data("notes", &"x".repeat(MAX_CARD_DATA + 1)).is_err());
     }

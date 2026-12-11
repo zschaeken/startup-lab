@@ -56,6 +56,10 @@ export const ICONS = {
   info: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "M12 11v5.5", "M12 7.5h.01"],
   lock: ["M6 11h12v9H6z", "M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"],
 
+  // Een afgevinkte taak (takenlijst, deadline die klaar is).
+  check: ["m5 12.5 4.5 4.5L19 7.5"],
+  checklist: ["m4 6.5 1.5 1.5L8 5.5", "M11.5 7H20", "m4 12.5 1.5 1.5L8 11.5", "M11.5 13H20", "M4.5 19h2.5M11.5 19H17"],
+
   // Acties
   plus: ["M12 5v14M5 12h14"],
   minus: ["M5 12h14"],

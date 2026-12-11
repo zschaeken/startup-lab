@@ -1,6 +1,15 @@
 // Datums en teksten voor de UI. Alleen opmaak: de regels zelf staan in hub-core.
 
-import type { ActivityKind, ColorName } from "./types.ts";
+import type { ActivityKind, ColorName, WeekItem } from "./types.ts";
+
+/**
+ * Een deadline die je als klaar aanduidde. Dat gebruikt hetzelfde merkteken als "gaat niet
+ * door" bij een les: een deadline kan niet "niet doorgaan", dus daar betekent het "klaar".
+ * Zo blijft het bewaard over het bijwerken heen, zonder een extra tabel.
+ */
+export function isDone(item: WeekItem): boolean {
+  return item.is_deadline && item.cancelled;
+}
 
 export const WEEKDAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
 

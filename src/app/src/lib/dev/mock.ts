@@ -5,12 +5,18 @@
 // Kies een scenario in de adresbalk, bv. http://localhost:1420/?demo=many
 //   full (standaard), late, many, empty, welcome, failed, syncfail, savefail
 //   show: een nette week zonder randgevallen, voor schermbeelden (de downloadpagina in site/)
+// Met `&photo=soft` of `&photo=clear` erbij krijgt de demo een getekende foto als achtergrond.
 import type { ColorName, DayView, FeedRow, Link, NewsItem, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
 
 const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
 
 function scenario(): string {
   return new URLSearchParams(location.search).get("demo") ?? "full";
+}
+
+/** `&photo=soft` of `&photo=clear`: een getekende foto als achtergrond, om het glas na te kijken. */
+function demoGlass(): string | null {
+  return new URLSearchParams(location.search).get("photo");
 }
 
 function isEmpty(): boolean {
@@ -124,6 +130,8 @@ function fillDay(day: DayView, index: number) {
   }
   if (index === 3) {
     day.timed.push(lesson("Data Science", 510, 750, "green"));
+    // Een eigen activiteit zonder uur: die kan je naar een uur slepen.
+    day.top.push(item({ title: "Winkel", source: "Eigen", kind: "activity", color: "blue", activity_id: 9, course: "tpl:1", course_name: "Winkel" }));
     day.timed.push(activity("Training", 1140, 1230, "green", 3, { course: "tpl:2", course_name: "Voetbal", repeats: true, location: "Sportpark" }));
   }
   if (index === 4) {
@@ -179,7 +187,9 @@ function addLateLessons(day: DayView) {
 // De echte app bewaart dit in de database. Hier onthouden we het tot de pagina herlaadt.
 type Known = { item: WeekItem; date: string };
 const known = new Map<string, Known>();
-const moves = new Map<string, { date: string; minute: number }>();
+const moves = new Map<string, { date: string; minute: number; end: number | null }>();
+// Wat de gebruiker in de demo aanduidde als "gaat niet door" (of, bij een deadline, "klaar").
+const marks = new Map<string, boolean>();
 const trashed = new Map<string, Known>();
 
 /** Een vaste sleutel per dag en plaats, zodat een verplaatsing een herlading overleeft. */
@@ -193,19 +203,26 @@ function nameItems(day: DayView) {
 
 /** Haalt weg wat in de prullenbak ligt en zet versleepte blokken op hun nieuwe dag en uur. */
 function applyChanges(days: DayView[]) {
-  const all = days.flatMap((day) => day.timed.map((entry) => ({ entry, day })));
+  // Ook wat een hele dag duurt: een eigen activiteit zonder uur kan naar een uur gesleept worden.
+  const all = days.flatMap((day) => [...day.top, ...day.timed].map((entry) => ({ entry, day })));
+  for (const { entry } of all) {
+    const mark = marks.get(entry.item_key);
+    if (mark !== undefined) entry.cancelled = mark;
+  }
   for (const day of days) {
-    day.top = day.top.filter((entry) => !trashed.has(entry.item_key));
+    day.top = day.top.filter((entry) => !trashed.has(entry.item_key) && !moves.has(entry.item_key));
     day.timed = day.timed.filter((entry) => !trashed.has(entry.item_key) && !moves.has(entry.item_key));
   }
   for (const { entry } of all) {
     const move = moves.get(entry.item_key);
     const target = move && days.find((day) => day.date === move.date);
     if (!move || !target || trashed.has(entry.item_key)) continue;
-    const length = (entry.end_minute ?? 0) - (entry.start_minute ?? 0);
-    const moved = { ...entry, start_minute: move.minute, end_minute: move.minute + length };
+    // Zonder eigen einde blijft de duur. Iets dat een hele dag duurde, krijgt een uur.
+    const length = entry.start_minute === null ? 60 : (entry.end_minute ?? 0) - entry.start_minute;
+    const end = move.end ?? move.minute + length;
+    const moved = { ...entry, start_minute: move.minute, end_minute: end };
     moved.start_time = timeText(move.minute);
-    moved.end_time = timeText(move.minute + length);
+    moved.end_time = timeText(end);
     // Alleen een les uit een agenda onthoudt dat ze afwijkt van de bron.
     moved.moved = entry.activity_id === null;
     target.timed.push(moved);
@@ -405,14 +422,22 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return null;
     case "add_news_source":
       throw "die link geeft geen nieuwsfeed";
+    case "add_news_topic": {
+      const word = String(args.word).trim();
+      newsCustom.push({ id: newsCustom.length + 2, name: word.charAt(0).toUpperCase() + word.slice(1), host: "news.google.com", deep: false });
+      return null;
+    }
+    case "delete_news_source":
+      newsCustom = newsCustom.filter((source) => source.id !== Number(args.id));
+      return null;
     case "refresh_news":
       return Boolean(args.force);
     case "load_feeds":
       return buildFeeds();
     case "load_appearance":
-      return { background: "plain", photo_style: "soft" };
+      return { background: demoGlass() ? "photo" : "plain", photo_style: demoGlass() === "clear" ? "clear" : "soft" };
     case "load_background_photo":
-      return new ArrayBuffer(0);
+      return demoGlass() ? demoPhoto(1) : new ArrayBuffer(0);
     case "load_onboarding":
       return scenario() === "welcome";
     case "load_start_layout":
@@ -438,9 +463,14 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
     case "move_item": {
       const key = String(args.item);
       const [hours, minutes] = String(args.startTime).split(":").map(Number);
-      moves.set(key, { date: String(args.date), minute: hours * 60 + minutes });
+      const [endHours, endMinutes] = args.endTime ? String(args.endTime).split(":").map(Number) : [null, null];
+      const end = endHours === null || endMinutes === null ? null : endHours * 60 + endMinutes;
+      moves.set(key, { date: String(args.date), minute: hours * 60 + minutes, end });
       return null;
     }
+    case "set_cancelled":
+      marks.set(String(args.item), Boolean(args.cancelled));
+      return null;
     case "reset_move":
       moves.delete(String(args.item));
       return null;
@@ -452,7 +482,7 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       const move = moves.get(key);
       const length = (found.item.end_minute ?? 0) - (found.item.start_minute ?? 0);
       const shown = move
-        ? { ...found.item, start_time: timeText(move.minute), end_time: timeText(move.minute + length) }
+        ? { ...found.item, start_time: timeText(move.minute), end_time: timeText(move.end ?? move.minute + length) }
         : found.item;
       trashed.set(key, { item: shown, date: move?.date ?? found.date });
       return [key];
@@ -617,10 +647,12 @@ function buildNews(): NewsItem[] {
   return chosen.length > 0 ? chosen : all;
 }
 
+let newsCustom = [{ id: 1, name: "Blog van een prof", host: "blog.example.com", deep: true }];
+
 function buildNewsSettings() {
   return {
     topics: NEWS_TOPICS.map((topic) => ({ ...topic, chosen: newsTopics.includes(topic.id) })),
-    custom: [{ id: 1, name: "Blog van een prof", host: "blog.example.com", deep: true }],
+    custom: [...newsCustom],
     checked: new Date(Date.now() - 25 * 60_000).toISOString().slice(0, 19) + "Z",
     failed: [],
   };

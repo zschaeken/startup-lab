@@ -223,6 +223,58 @@ pub fn add_source(store: &Store, name: &str, url: &str, deep: bool) -> Result<()
     store.add_news_source(&name, &url, deep)
 }
 
+/// Zoekfeed van Google Nieuws, in het Nederlands voor Belgie. Het woord van de gebruiker komt
+/// erachter. Google laat deze feed toe "in een persoonlijke feedlezer, voor persoonlijk en
+/// niet-commercieel gebruik" (staat in de feed zelf, nagekeken op 2026-12-11): opnieuw
+/// bekijken voor de app verkocht wordt.
+const SEARCH_FEED: &str = "https://news.google.com/rss/search?hl=nl&gl=BE&ceid=BE:nl&q=";
+/// Langer dan dit is geen onderwerp meer maar een zin.
+const MAX_TOPIC: usize = 40;
+
+/// Maakt van een los woord ("gezondheid") een eigen bron: de zoekfeed voor dat woord.
+/// Zo kan de gebruiker elk onderwerp volgen zonder zelf een feed te zoeken.
+pub fn add_topic(store: &Store, word: &str) -> Result<(), String> {
+    let topic = clean_topic(word)?;
+    store.add_news_source(&capitalized(&topic), &search_url(&topic), false)
+}
+
+/// Spaties netjes, niet te lang, en alleen tekens die in een zoekwoord thuishoren.
+fn clean_topic(input: &str) -> Result<String, String> {
+    let topic = input.split_whitespace().collect::<Vec<&str>>().join(" ");
+    if topic.is_empty() {
+        return Err("typ een onderwerp, bv. gezondheid".to_string());
+    }
+    if topic.chars().count() > MAX_TOPIC {
+        return Err(format!("een onderwerp mag maximaal {MAX_TOPIC} tekens lang zijn"));
+    }
+    if !topic.chars().all(|letter| letter.is_alphanumeric() || " -'&+.".contains(letter)) {
+        return Err("gebruik alleen letters, cijfers en spaties voor een onderwerp".to_string());
+    }
+    Ok(topic)
+}
+
+fn capitalized(text: &str) -> String {
+    let mut letters = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
+}
+
+/// Het adres van de zoekfeed. Alles behalve gewone letters en cijfers wordt %XX, zodat een
+/// spatie of een & in het woord het adres niet breekt.
+fn search_url(topic: &str) -> String {
+    let mut url = String::from(SEARCH_FEED);
+    for byte in topic.bytes() {
+        if byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.' {
+            url.push(char::from(byte));
+        } else {
+            url.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    url
+}
+
 /// "https://www.example.com/feed?x=1" wordt "example.com".
 fn host(url: &str) -> String {
     let root = favicon::site_root(url).unwrap_or_default();
@@ -331,18 +383,30 @@ fn rows(mut items: Vec<FeedItem>, entry: &ActiveSource, now: DateTime<Utc>) -> V
     items
         .into_iter()
         .take(MAX_PER_SOURCE)
-        .map(|item| NewsItem {
-            published: time_text(when(&item)),
-            minutes: reading_minutes(item.words),
-            deep: is_deep(item.words, entry.deep),
-            link: item.link,
-            source: entry.name.clone(),
-            topic: entry.topic.clone(),
-            title: item.title,
-            summary: item.summary,
-            image: item.image,
+        .map(|item| {
+            // Eerst wat het hele item nodig heeft: daarna geven we zijn velden een voor een weg.
+            let published = time_text(when(&item));
+            let summary = if repeats_title(&item.summary, &item.title) { String::new() } else { item.summary };
+            NewsItem {
+                published,
+                minutes: reading_minutes(item.words),
+                deep: is_deep(item.words, entry.deep),
+                link: item.link,
+                source: entry.name.clone(),
+                topic: entry.topic.clone(),
+                title: item.title,
+                summary,
+                image: item.image,
+            }
         })
         .collect()
+}
+
+/// Een zoekfeed geeft als samenvatting alleen de titel nog eens ("Titel - Krant" en dan
+/// "Titel Krant"). Dat twee keer tonen zegt niets: dan liever geen samenvatting.
+fn repeats_title(summary: &str, title: &str) -> bool {
+    let headline = title.rsplit_once(" - ").map_or(title, |(headline, _)| headline).trim();
+    !headline.is_empty() && summary.trim_start().starts_with(headline)
 }
 
 /// Met de hele tekst beslist het aantal woorden. Zonder tekst geloven we de bron.
@@ -966,6 +1030,33 @@ mod tests {
         assert!(rows.iter().all(|row| row.published.as_str() <= "2026-12-09T12:00:00Z"));
         assert_eq!(rows[2].link, "https://a.example.com/12", "na de twee van 'nu' komt het nieuwste met een datum");
         assert!(rows.iter().all(|row| row.deep && row.source == "Bron" && row.topic == "AI"));
+    }
+
+    #[test]
+    fn a_summary_that_only_repeats_the_title_is_dropped() {
+        assert!(repeats_title("Nieuw museum opent  De Krant", "Nieuw museum opent - De Krant"));
+        assert!(repeats_title("Nieuw museum opent", "Nieuw museum opent"));
+        assert!(!repeats_title("Het museum toont oude toestellen.", "Nieuw museum opent - De Krant"));
+        assert!(!repeats_title("iets", ""));
+    }
+
+    #[test]
+    fn a_typed_topic_becomes_a_search_feed() {
+        assert_eq!(clean_topic("  machine   learning ").unwrap(), "machine learning");
+        assert!(clean_topic("   ").is_err());
+        assert!(clean_topic(&"x".repeat(MAX_TOPIC + 1)).is_err());
+        assert!(clean_topic("a/b?c=d").is_err(), "geen tekens die een adres kunnen veranderen");
+        assert_eq!(capitalized("gezondheid"), "Gezondheid");
+        assert_eq!(capitalized("\u{e9}\u{e9}n"), "\u{c9}\u{e9}n");
+        assert_eq!(search_url("AI & zorg"), format!("{SEARCH_FEED}AI%20%26%20zorg"));
+        assert_eq!(search_url("belgi\u{eb}"), format!("{SEARCH_FEED}belgi%C3%AB"));
+
+        let store = Store::open_in_memory().unwrap();
+        add_topic(&store, "gezondheid").unwrap();
+        let sources = store.news_sources().unwrap();
+        assert_eq!(sources[0].name, "Gezondheid");
+        assert_eq!(sources[0].url, format!("{SEARCH_FEED}gezondheid"));
+        assert!(add_topic(&store, "gezondheid").is_err(), "hetzelfde onderwerp geen twee keer");
     }
 
     #[test]

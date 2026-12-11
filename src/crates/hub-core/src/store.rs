@@ -21,7 +21,7 @@ use crate::feeds::{self, Feed};
 use crate::settings::{FeedKind, FeedSettings};
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-const SCHEMA_VERSION: i32 = 10;
+const SCHEMA_VERSION: i32 = 11;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -191,6 +191,12 @@ CREATE TABLE news_items (
 );
 ";
 
+/// Versie 11: geen nieuwe tabel. Links naar SharePoint kregen het logo van de aanmeldpagina
+/// van Microsoft, of geen. `favicon.rs` kent nu het echte logo: een keer opnieuw proberen.
+const SCHEMA_V11: &str = "
+UPDATE links SET icon_checked = NULL WHERE url LIKE '%.sharepoint.com%';
+";
+
 /// Zo lang blijft iets in de prullenbak staan.
 pub const TRASH_DAYS: u64 = 30;
 
@@ -332,6 +338,9 @@ impl Store {
         }
         if version < 10 {
             self.conn.execute_batch(SCHEMA_V10).map_err(db_error)?;
+        }
+        if version < 11 {
+            self.conn.execute_batch(SCHEMA_V11).map_err(db_error)?;
         }
         // Alleen schrijven als er iets veranderde. Het venster opent de database bij elke vraag:
         // zonder deze test was elke vraag ook een kleine schrijfactie, die moest wachten als
@@ -1060,6 +1069,7 @@ impl Store {
 
     /// Zet een event op een ander uur. Een eigen activiteit passen we zelf aan. Voor een gesynct
     /// event onthouden we de verplaatsing apart, want bijwerken vervangt alle events van de bron.
+    /// Een hele dag uit een gekoppelde agenda (een vakantie) blijft een hele dag: die verzet je niet.
     pub fn move_item(&self, item: &str, start: EventTime, end: EventTime) -> Result<(), String> {
         check_item_key(item)?;
         let (start, end) = (start.to_db_text(), end.to_db_text());
@@ -1072,7 +1082,7 @@ impl Store {
             None => self.conn.execute(
                 "INSERT INTO moves (item, original_start, start_at, end_at, created_at)
                  SELECT ?1, e.start_at, ?2, ?3, ?4 FROM events e
-                 WHERE 'feed:' || e.source || ':' || e.key = ?1
+                 WHERE 'feed:' || e.source || ':' || e.key = ?1 AND e.all_day = 0
                  ON CONFLICT(item) DO UPDATE SET original_start = excluded.original_start,
                                                  start_at = excluded.start_at, end_at = excluded.end_at",
                 params![item, start, end, now_text()],

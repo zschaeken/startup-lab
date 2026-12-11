@@ -43,6 +43,23 @@ pub fn site_root(url: &str) -> Option<String> {
     Some(format!("{scheme}://{host}/"))
 }
 
+/// Sites waarvan de hoofdpagina doorstuurt naar een aanmeldpagina van een ander merk.
+/// Een schoolportaal op SharePoint kreeg zo het logo van Microsoft, of geen. Voor die sites
+/// kennen we het juiste logo zelf: (einde van de hostnaam, adres van het logo).
+/// Het adres is van Microsoft zelf en is nagekeken op 2026-12-11.
+const KNOWN_ICONS: [(&str, &str); 1] = [(
+    ".sharepoint.com",
+    "https://static2.sharepointonline.com/files/fabric/assets/brand-icons/product/png/sharepoint_48x1.png",
+)];
+
+/// Het vaste logo voor een site uit `KNOWN_ICONS`. `root` komt uit `site_root`.
+fn known_icon(root: &str) -> Option<&'static str> {
+    let host = root.split_once("://").map(|(_, rest)| rest)?.trim_end_matches('/');
+    // Zonder poort: "school.sharepoint.com:443" is dezelfde site.
+    let host = host.split(':').next()?;
+    KNOWN_ICONS.iter().find(|(ending, _)| host.ends_with(ending)).map(|(_, address)| *address)
+}
+
 /// Haalt het logo van de website achter een link op.
 ///
 /// Eerst de logo's die de site zelf in zijn HTML noemt (het grootste eerst),
@@ -50,6 +67,13 @@ pub fn site_root(url: &str) -> Option<String> {
 pub fn fetch_icon(url: &str) -> Result<Icon, String> {
     let root = site_root(url).ok_or("geen geldige weblink")?;
     let agent = fetch::new_agent(TIMEOUT);
+
+    // Lukt het vaste logo niet (geen internet, adres veranderd), dan gewoon de site zelf proberen.
+    if let Some(address) = known_icon(&root)
+        && let Some(icon) = download_icon(&agent, address)
+    {
+        return Ok(icon);
+    }
 
     // De hoofdpagina kan doorsturen (bv. naar www. of een loginpagina):
     // relatieve logo-adressen horen bij de pagina waar we uitkomen.
@@ -283,6 +307,15 @@ pub fn base64(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sharepoint_gets_its_own_logo() {
+        let root = site_root("https://school.sharepoint.com/sites/portaal?x=1").unwrap();
+        assert!(known_icon(&root).unwrap().starts_with("https://"));
+        assert!(known_icon("https://school.sharepoint.com:443/").is_some());
+        assert_eq!(known_icon("https://sharepoint.com.example.org/"), None);
+        assert_eq!(known_icon("https://canvas.school.be/"), None);
+    }
 
     #[test]
     fn only_the_site_root_is_used() {

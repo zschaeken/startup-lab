@@ -35,7 +35,7 @@ export type WeekItem = {
   priority: boolean;
   /** Overlapt met een event dat voorrang heeft: vager tonen. */
   yielded: boolean;
-  /** Zelf aangeduid als "gaat niet door": vager en doorstreept. */
+  /** Zelf aangeduid als "gaat niet door": vager en doorstreept. Bij een deadline: klaar (zie isDone). */
   cancelled: boolean;
   /** Een gesyncte les die je zelf op een ander uur zette. */
   moved: boolean;

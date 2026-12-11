@@ -167,10 +167,11 @@ fn fetch_icons_until_done() -> Result<usize, String> {
 /// Wat de kleine kaarten op Start nodig hebben, in een keer: zo vraagt de pagina het maar een keer.
 #[derive(Serialize)]
 struct StartExtras {
-    /// Bewaarde tekst (JSON) van de kaarten Aftellen, Kladblok en Werkuren.
+    /// Bewaarde tekst (JSON) van de kaarten Aftellen, Kladblok, Werkuren en Taken.
     countdown: Option<String>,
     notes: Option<String>,
     hours: Option<String>,
+    todo: Option<String>,
     work: WorkHours,
     /// Nummers van de foto's in de fotorol.
     roll: Vec<u32>,
@@ -186,6 +187,7 @@ fn load_start_extras() -> Result<StartExtras, String> {
         countdown: store.card_data("countdown")?,
         notes: store.card_data("notes")?,
         hours: store.card_data("hours")?,
+        todo: store.card_data("todo")?,
         work: cards::work_hours(&shifts, now, &Local),
         roll: appearance::roll_photos(&data_dir()?)?,
     })
@@ -238,6 +240,12 @@ fn save_news_topics(topics: Vec<String>) -> Result<(), String> {
 #[tauri::command(async)]
 fn add_news_source(name: String, url: String, deep: bool) -> Result<(), String> {
     news::add_source(&open_store()?, &name, &url, deep)
+}
+
+/// Een eigen onderwerp ("gezondheid"): de app zoekt er zelf een bron bij (de zoekfeed van Google Nieuws).
+#[tauri::command(async)]
+fn add_news_topic(word: String) -> Result<(), String> {
+    news::add_topic(&open_store()?, &word)
 }
 
 #[tauri::command(async)]
@@ -299,13 +307,14 @@ fn update_activity(id: i64, edit: ActivityEdit) -> Result<(), String> {
     open_store()?.update_activity(id, &planned)
 }
 
-/// Zet een event op een andere dag en een ander beginuur (slepen in de agenda). De duur blijft.
+/// Zet een event op een andere dag en een ander beginuur (slepen in de agenda). Zonder
+/// `end_time` blijft de duur, met `end_time` kies je ook het einde (langer of korter trekken).
 /// Werkt ook voor een gesyncte les: die verplaatsing onthouden we apart van de bron.
 #[tauri::command(async)]
-fn move_item(item: String, date: String, start_time: String) -> Result<(), String> {
+fn move_item(item: String, date: String, start_time: String, end_time: Option<String>) -> Result<(), String> {
     let store = open_store()?;
     let (start, end) = store.item_times(&item)?;
-    let (start, end) = activities::plan_move(start, end, &date, &start_time, &Local)?;
+    let (start, end) = activities::plan_move(start, end, &date, &start_time, end_time.as_deref(), &Local)?;
     store.move_item(&item, start, end)
 }
 
@@ -668,6 +677,7 @@ pub fn run() {
             load_news_settings,
             save_news_topics,
             add_news_source,
+            add_news_topic,
             delete_news_source,
             refresh_news,
             load_templates,

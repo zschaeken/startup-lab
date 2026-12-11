@@ -34,7 +34,7 @@
     weeksBetween,
   } from "#lib/format.ts";
   import { drop, viewTransition } from "#lib/motion.ts";
-  import { shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
+  import { blurPhoto, shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
   import { addCard, defaultLayout, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
   import type { StartCard } from "#lib/grid.ts";
   import { everyMinute } from "#lib/ticker.ts";
@@ -124,6 +124,11 @@
   let appearance = $state<Appearance>({ background: "plain", photo_style: "soft" });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
+  // Dezelfde foto, een keer vooraf wazig gemaakt: dat is wat achter het venster staat.
+  // Een vaste afbeelding kan niet flikkeren, een live blur van de WebView wel (gezien door Zjef).
+  let wallUrl = $state<string | null>(null);
+  // Lukte het wazig maken niet, dan doet de WebView het zelf zoals vroeger.
+  let liveBlur = $state(false);
 
   // Agenda's koppelen. `guide` is het open gidsvenster: `kind` leeg = eerst de soort kiezen,
   // `feed` gezet = de link van die agenda vervangen.
@@ -490,6 +495,13 @@
     draft = { date, start_time: timeText(minute), end_time: timeText(minute + 60), template_id: null };
   }
 
+  // Dubbelklik op een dag in de maand: die dag, het uur kies je zelf. Zo kan je ook iets
+  // in het weekend zetten, dat de week pas toont als er iets gepland is.
+  function addOn(date: string) {
+    selection = null;
+    draft = { date, start_time: "", end_time: "", template_id: null };
+  }
+
   function editActivity(item: WeekItem, date: string) {
     selection = null;
     editing = { item, date };
@@ -519,12 +531,47 @@
     const moved = await done("move_item", { item: key, date: to, startTime: timeText(minute) });
     await agendaChanged();
     if (!moved) return;
+    offerUndo(`Verplaatst naar ${WEEKDAYS[weekdayIndex(parseDate(to))]} ${timeText(minute)}`, moveBack(item, from));
+  }
+
+  // Slepen in de maand: een andere dag, hetzelfde uur.
+  async function moveDay(item: WeekItem, from: string, to: string) {
+    selection = null;
+    const moved = await done(...dayMove(item, to));
+    await agendaChanged();
+    if (!moved) return;
+    const day = parseDate(to);
+    const back = item.start_time === null ? () => done(...dayMove(item, from)) : moveBack(item, from);
+    offerUndo(`Verplaatst naar ${WEEKDAYS[weekdayIndex(day)]} ${day.getDate()}`, back);
+  }
+
+  /** De opdracht die `item` op dag `date` zet. Een eigen activiteit zonder uur blijft zonder uur. */
+  function dayMove(item: WeekItem, date: string): [string, Record<string, unknown>] {
+    if (item.start_time !== null) return ["move_item", { item: item.item_key, date, startTime: item.start_time }];
+    const edit = { title: item.title, date, start_time: "", end_time: "", location: item.location ?? "", description: item.description ?? "" };
+    return ["update_activity", { id: item.activity_id, edit }];
+  }
+
+  // Trekken aan de rand van een blok: een ander begin- of einduur op dezelfde dag.
+  async function resizeItem(item: WeekItem, date: string, start: number, end: number) {
+    selection = null;
+    const times = { startTime: timeText(start), endTime: timeText(end) };
+    const resized = await done("move_item", { item: item.item_key, date, ...times });
+    await agendaChanged();
+    if (resized) offerUndo(`Nu van ${times.startTime} tot ${times.endTime}`, moveBack(item, date));
+  }
+
+  /** Zet een versleept of uitgerekt blok terug zoals `item` was, op dag `date`. */
+  function moveBack(item: WeekItem, date: string): () => Promise<boolean> {
+    const key = item.item_key;
     // Een les uit een agenda die nog op het uur van de bron stond, gaat daar gewoon naar terug.
-    const back =
-      item.activity_id === null && !item.moved
-        ? () => done("reset_move", { item: key })
-        : () => done("move_item", { item: key, date: from, startTime: item.start_time });
-    offerUndo(`Verplaatst naar ${WEEKDAYS[weekdayIndex(parseDate(to))]} ${timeText(minute)}`, back);
+    if (item.activity_id === null && !item.moved) return () => done("reset_move", { item: key });
+    // Een eigen activiteit die een hele dag duurde, wordt weer een hele dag.
+    if (item.start_time === null) {
+      const edit = { title: item.title, date, start_time: "", end_time: "", location: item.location ?? "", description: item.description ?? "" };
+      return () => done("update_activity", { id: item.activity_id, edit });
+    }
+    return () => done("move_item", { item: key, date, startTime: item.start_time, endTime: item.end_time });
   }
 
   async function resetMove(item: WeekItem) {
@@ -687,6 +734,23 @@
     refreshSelection();
   }
 
+  // De notitie die je in de kaart van een eigen activiteit typt.
+  async function saveNote(item: WeekItem, date: string, note: string) {
+    // Meteen in de open kaart, zodat "Aanpassen" daarna de nieuwe notitie toont en niet de oude.
+    if (selection?.item.item_key === item.item_key) {
+      selection = { ...selection, item: { ...selection.item, description: note.trim() || null } };
+    }
+    const edit = {
+      title: item.title,
+      date,
+      start_time: item.start_time ?? "",
+      end_time: item.end_time ?? "",
+      location: item.location ?? "",
+      description: note,
+    };
+    if (await done("update_activity", { id: item.activity_id, edit })) await agendaChanged();
+  }
+
   async function setColor(course: string, color: ColorName | null) {
     await call("set_course_color", { course, color });
     // Een template deelt zijn kleur met zijn activiteiten: ook die lijst vernieuwen.
@@ -779,8 +843,13 @@
       appearance = await invoke<Appearance>("load_appearance");
       const bytes = await slimStoredPhoto(new Uint8Array(await invoke<ArrayBuffer>("load_background_photo")));
       // De oude URL vrijgeven, anders blijft de vorige foto in het geheugen.
+      const photo = bytes.byteLength > 0 ? new Blob([bytes]) : null;
+      const blurred = photo ? await blurPhoto(photo, appearance.photo_style) : null;
       if (photoUrl) URL.revokeObjectURL(photoUrl);
-      photoUrl = bytes.byteLength > 0 ? URL.createObjectURL(new Blob([bytes])) : null;
+      if (wallUrl) URL.revokeObjectURL(wallUrl);
+      photoUrl = photo ? URL.createObjectURL(photo) : null;
+      wallUrl = blurred ? URL.createObjectURL(blurred) : null;
+      liveBlur = photo !== null && blurred === null;
       solved("load_appearance");
     } catch (err) {
       report("load_appearance", err);
@@ -811,10 +880,10 @@
 <svelte:window {onkeydown} />
 
 {#if glass}
-  <div class="wallpaper" style="background-image: url({photoUrl})" aria-hidden="true"></div>
+  <div class="wallpaper" class:raw={liveBlur} style="background-image: url({wallUrl ?? photoUrl})" aria-hidden="true"></div>
 {/if}
 
-<div class="app">
+<div class="app" class:live-blur={liveBlur}>
   {#if ownTitleBar}<TitleBar />{/if}
   <div class="body">
     {#if !booted}
@@ -855,6 +924,7 @@
         onsync={syncNow}
         ondeadlineweek={moveDeadlines}
         onselect={select}
+        ondone={setCancelled}
       />
 
       <main>
@@ -949,11 +1019,12 @@
               onselect={select}
               onadd={addAt}
               onmove={moveItem}
+              onresize={resizeItem}
               ontrash={(item) => trashItem(item, false)}
               ondrag={(state) => (dragState = state)}
             />
           {:else if view === "month" && month}
-            <MonthGrid {month} onday={openDay} />
+            <MonthGrid {month} onday={openDay} onadd={addOn} onmove={moveDay} />
           {/if}
 
           {#if agendaUndo}
@@ -1014,6 +1085,7 @@
     onreset={resetMove}
     onpriority={setPriority}
     oncancel={setCancelled}
+    onnote={saveNote}
     onopenurl={openExternal}
   />
 {/if}
@@ -1073,15 +1145,20 @@
 {/if}
 
 <style>
-  /* Bij een eigen foto de Acrylic-laag over het hele venster. Zonder foto "none", zie theme.css.
-     Let op: backdrop-filter sluit kinderen met position: fixed op, net als transform.
-     Daarom staan de popover en het activiteitvenster buiten .app. */
+  /* Bij een eigen foto de Acrylic-laag (tint en korrel) over het hele venster. Zonder foto
+     "none", zie theme.css. De blur zelf zit al in de foto (blurPhoto in photo.ts). */
   .app {
     position: relative;
     display: flex;
     flex-direction: column;
     height: 100vh;
     background: var(--bg-material);
+  }
+
+  /* Alleen als het vooraf wazig maken mislukte: de WebView doet de blur dan zelf.
+     Let op: backdrop-filter sluit kinderen met position: fixed op, net als transform.
+     Daarom staan de popover en het activiteitvenster buiten .app. */
+  .app.live-blur {
     backdrop-filter: var(--material-blur);
   }
 
@@ -1101,7 +1178,8 @@
     background-position: center;
   }
 
-  .wallpaper::after {
+  /* De witte waas zit al in de vooraf wazig gemaakte foto. Alleen de ruwe foto heeft ze nog nodig. */
+  .wallpaper.raw::after {
     content: "";
     position: absolute;
     inset: 0;

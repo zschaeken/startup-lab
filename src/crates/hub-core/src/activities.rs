@@ -5,7 +5,7 @@
 //! Na het toevoegen is een activiteit een gewoon event. Je kan er een verzetten
 //! of schrappen zonder dat de andere activiteiten of het template meeveranderen.
 
-use chrono::{DateTime, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
+use chrono::{DateTime, Days, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 
 use crate::model::EventTime;
@@ -153,10 +153,9 @@ pub struct PlannedActivity {
 pub fn clean_template(input: &TemplateInput) -> Result<CleanTemplate, String> {
     let name = required_text(&input.name, MAX_NAME, "de naam")?;
     let location = optional_text(&input.location, MAX_LOCATION, "de locatie")?;
+    // Uren zijn nooit verplicht, ook niet voor een shift: zonder uren komt de activiteit
+    // op de dag te staan en sleep je ze in de agenda naar haar uur.
     let times = time_pair(&input.start_time, &input.end_time)?;
-    if input.kind == ActivityKind::Work && times.is_none() {
-        return Err("een shift heeft een begin- en einduur".to_string());
-    }
 
     // Een pauze hoort alleen bij een shift. Bij de rest negeren we wat er toevallig staat.
     let break_minutes = if input.kind == ActivityKind::Work { input.break_minutes } else { 0 };
@@ -184,9 +183,6 @@ pub fn plan_activities<Tz: TimeZone>(
     let kind = template.map_or(ActivityKind::Free, |template| template.kind);
     let first = parse_date(&input.date)?;
     let times = time_pair(&input.start_time, &input.end_time)?;
-    if kind == ActivityKind::Work && times.is_none() {
-        return Err("een shift heeft een begin- en einduur".to_string());
-    }
 
     let title = activity_title(kind, input, template)?;
     let location = activity_location(kind, input, template)?;
@@ -221,25 +217,43 @@ pub fn plan_edit<Tz: TimeZone>(edit: &ActivityEdit, tz: &Tz) -> Result<PlannedAc
     })
 }
 
-/// Waar een versleept event terechtkomt: een nieuwe dag en een nieuw beginuur (lokale tijd),
-/// met dezelfde duur. Geldt voor eigen activiteiten en voor gesyncte lessen.
+/// Zo lang duurt iets dat van "hele dag" naar een uur gesleept wordt.
+const DROPPED_MINUTES: i64 = 60;
+
+/// Waar een versleept event terechtkomt: een nieuwe dag en een nieuw beginuur (lokale tijd).
+/// Geldt voor eigen activiteiten en voor gesyncte lessen.
+///
+/// Zonder `end_time` blijft de duur wat ze was (verslepen). Iets dat een hele dag duurde,
+/// krijgt dan een uur. Met `end_time` kies je ook het einde (langer of korter trekken).
 pub fn plan_move<Tz: TimeZone>(
     start: EventTime,
     end: EventTime,
     date: &str,
     start_time: &str,
+    end_time: Option<&str>,
     tz: &Tz,
 ) -> Result<(EventTime, EventTime), String> {
-    let (EventTime::At(old_start), EventTime::At(old_end)) = (start, end) else {
-        return Err("iets dat een hele dag duurt kan je niet verslepen".to_string());
-    };
     let day = parse_date(date)?;
     let Some(time) = parse_time(start_time)? else {
         return Err("kies een beginuur".to_string());
     };
     let new_start = to_utc(day.and_time(time), tz)?;
-    // De duur in echte minuten: een les van twee uur blijft twee uur, ook rond de zomertijd.
-    Ok((EventTime::At(new_start), EventTime::At(new_start + (old_end - old_start))))
+    let Some(end_time) = end_time else {
+        // De duur in echte minuten: een les van twee uur blijft twee uur, ook rond de zomertijd.
+        let length = match (start, end) {
+            (EventTime::At(old_start), EventTime::At(old_end)) => old_end - old_start,
+            _ => Duration::minutes(DROPPED_MINUTES),
+        };
+        return Ok((EventTime::At(new_start), EventTime::At(new_start + length)));
+    };
+    let Some(end_time) = parse_time(end_time)? else {
+        return Err("kies een einduur".to_string());
+    };
+    let new_end = to_utc(day.and_time(end_time), tz)?;
+    if new_end <= new_start {
+        return Err("het einduur moet na het beginuur liggen".to_string());
+    }
+    Ok((EventTime::At(new_start), EventTime::At(new_end)))
 }
 
 /// Shift en training heten zoals hun template. Een match krijgt de tegenstander in de titel,
@@ -418,18 +432,36 @@ mod tests {
         let start = EventTime::from_db_text("2026-12-09T08:00:00Z").unwrap();
         let end = EventTime::from_db_text("2026-12-09T10:00:00Z").unwrap();
         // 14:15 in Brussel is 13:15 UTC in de winter.
-        let (new_start, new_end) = plan_move(start, end, "2026-12-11", "14:15", &Brussels).unwrap();
+        let (new_start, new_end) = plan_move(start, end, "2026-12-11", "14:15", None, &Brussels).unwrap();
         assert_eq!(new_start, EventTime::from_db_text("2026-12-11T13:15:00Z").unwrap());
         assert_eq!(new_end, EventTime::from_db_text("2026-12-11T15:15:00Z").unwrap());
     }
 
     #[test]
-    fn a_whole_day_cannot_be_dragged() {
+    fn a_whole_day_gets_an_hour_when_dragged_to_a_time() {
         let day = EventTime::from_db_text("2026-12-09").unwrap();
-        assert!(plan_move(day, day, "2026-12-11", "14:15", &Brussels).is_err());
+        let (new_start, new_end) = plan_move(day, day, "2026-12-11", "14:15", None, &Brussels).unwrap();
+        assert_eq!(new_start, EventTime::from_db_text("2026-12-11T13:15:00Z").unwrap());
+        assert_eq!(new_end, EventTime::from_db_text("2026-12-11T14:15:00Z").unwrap());
+    }
+
+    #[test]
+    fn a_resized_event_gets_the_chosen_end() {
         let start = EventTime::from_db_text("2026-12-09T08:00:00Z").unwrap();
-        assert!(plan_move(start, start, "2026-12-11", "", &Brussels).is_err());
-        assert!(plan_move(start, start, "geen datum", "14:15", &Brussels).is_err());
+        let end = EventTime::from_db_text("2026-12-09T10:00:00Z").unwrap();
+        let (new_start, new_end) = plan_move(start, end, "2026-12-09", "09:00", Some("12:30"), &Brussels).unwrap();
+        assert_eq!(new_start, EventTime::from_db_text("2026-12-09T08:00:00Z").unwrap());
+        assert_eq!(new_end, EventTime::from_db_text("2026-12-09T11:30:00Z").unwrap());
+        assert!(plan_move(start, end, "2026-12-09", "09:00", Some("09:00"), &Brussels).is_err());
+        assert!(plan_move(start, end, "2026-12-09", "09:00", Some("08:00"), &Brussels).is_err());
+        assert!(plan_move(start, end, "2026-12-09", "09:00", Some(""), &Brussels).is_err());
+    }
+
+    #[test]
+    fn a_move_needs_a_day_and_a_start() {
+        let start = EventTime::from_db_text("2026-12-09T08:00:00Z").unwrap();
+        assert!(plan_move(start, start, "2026-12-11", "", None, &Brussels).is_err());
+        assert!(plan_move(start, start, "geen datum", "14:15", None, &Brussels).is_err());
     }
 
     fn template(kind: ActivityKind) -> Template {
@@ -465,13 +497,14 @@ mod tests {
     }
 
     #[test]
-    fn work_template_needs_hours_and_a_sensible_break() {
+    fn work_template_takes_optional_hours_and_a_sensible_break() {
         let mut form = TemplateInput {
             kind: ActivityKind::Work,
             name: " Testjob ".to_string(),
             ..TemplateInput::default()
         };
-        assert!(clean_template(&form).is_err(), "een shift zonder uren");
+        // Zonder uren mag: de shift komt dan op de dag te staan en je sleept ze naar haar uur.
+        assert_eq!(clean_template(&form).unwrap().start_time, None);
 
         form.start_time = "09:00".to_string();
         form.end_time = "17:00".to_string();
@@ -536,8 +569,11 @@ mod tests {
     }
 
     #[test]
-    fn shift_without_hours_is_refused() {
-        assert!(plan(&input("2026-12-12", "", ""), Some(&template(ActivityKind::Work))).is_err());
+    fn shift_without_hours_is_a_whole_day() {
+        let planned = plan(&input("2026-12-12", "", ""), Some(&template(ActivityKind::Work))).unwrap();
+        assert_eq!(planned[0].start, at("2026-12-12"));
+        // Alleen een begin- of alleen een einduur blijft een fout.
+        assert!(plan(&input("2026-12-12", "09:00", ""), Some(&template(ActivityKind::Work))).is_err());
     }
 
     #[test]

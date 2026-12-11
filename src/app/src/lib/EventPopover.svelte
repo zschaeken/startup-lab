@@ -2,7 +2,7 @@
   import Icon from "./Icon.svelte";
   import { modal } from "./modal.ts";
   import { FAST, fade, pop } from "./motion.ts";
-  import { COLORS, COLOR_NAMES, durationText, longDay, parseDate } from "./format.ts";
+  import { COLORS, COLOR_NAMES, durationText, isDone, longDay, parseDate } from "./format.ts";
   import type { ColorName, Selection, WeekItem } from "./types.ts";
 
   let {
@@ -14,6 +14,7 @@
     onreset,
     onpriority,
     oncancel,
+    onnote,
     onopenurl,
   }: {
     selection: Selection;
@@ -26,7 +27,10 @@
     /** Een verplaatste les terug naar het uur van de bron. */
     onreset: (item: WeekItem) => void;
     onpriority: (item: WeekItem, priority: boolean) => void;
+    /** Bij een les: gaat niet door. Bij een deadline: klaar. */
     oncancel: (item: WeekItem, cancelled: boolean) => void;
+    /** Bewaart de notitie van een eigen activiteit. */
+    onnote: (item: WeekItem, date: string, note: string) => void;
     /** Opent de link in de browser. De pagina toont de fout als dat mislukt. */
     onopenurl: (url: string) => void;
   } = $props();
@@ -40,6 +44,33 @@
   let confirmDelete = $state(false);
   const item = $derived(selection.item);
   const isActivity = $derived(item.activity_id !== null);
+  const done = $derived(isDone(item));
+
+  // De notitie van een eigen activiteit typ je hier meteen, onder de titel. Ze wordt bewaard
+  // als je het veld verlaat of de kaart sluit. Het veld groeit mee met de tekst.
+  // svelte-ignore state_referenced_locally
+  let note = $state(item.description ?? "");
+  let noteEl = $state<HTMLTextAreaElement | null>(null);
+
+  function growNote() {
+    if (!noteEl) return;
+    noteEl.style.height = "auto";
+    noteEl.style.height = `${noteEl.scrollHeight}px`;
+  }
+
+  function saveNote() {
+    if (!isActivity || note.trim() === (item.description ?? "").trim()) return;
+    onnote(item, selection.date, note);
+  }
+
+  function close() {
+    saveNote();
+    onclose();
+  }
+
+  $effect(() => {
+    if (noteEl) growNote();
+  });
 
   // Wat er bij een overlap staat: wie gaat voor, of dat er nog niets gekozen is.
   const overlapText = $derived.by(() => {
@@ -85,7 +116,7 @@
 </script>
 
 <!-- Klik naast de popover sluit hem. Het toetsenbord heeft Escape. -->
-<div class="backdrop" role="presentation" onclick={onclose}></div>
+<div class="backdrop" role="presentation" onclick={close}></div>
 
 <!-- Rustige popover (Figma "2. Agenda"): kop, wanneer, details, voet. Geen kaders in kaders. -->
 <div
@@ -97,7 +128,7 @@
   bind:clientHeight={height}
   in:pop|global={{ from: 0.94, origin: growFrom }}
   out:fade|global={{ duration: FAST }}
-  use:modal={onclose}
+  use:modal={close}
 >
   <div class="head">
     <span class="bar"></span>
@@ -105,8 +136,25 @@
       <h2 class:cancelled={item.cancelled}>{item.title}</h2>
       <p class="subtitle">{subtitle}</p>
     </div>
-    <button class="close-btn" aria-label="Sluiten" onclick={onclose}><Icon name="close" size={14} /></button>
+    <button class="close-btn" aria-label="Sluiten" onclick={close}><Icon name="close" size={14} /></button>
   </div>
+
+  <!-- De notitie staat meteen onder de titel en krijgt de volle breedte. -->
+  {#if isActivity}
+    <textarea
+      class="note"
+      bind:this={noteEl}
+      bind:value={note}
+      oninput={growNote}
+      onblur={saveNote}
+      rows="3"
+      maxlength="2000"
+      placeholder="Notitie"
+      aria-label="Notitie"
+    ></textarea>
+  {:else if description}
+    <p class="note read">{description}</p>
+  {/if}
 
   <div class="when">
     <span class="day">
@@ -114,7 +162,11 @@
       {day}
     </span>
     <span class="time">{when}</span>
-    {#if item.cancelled}<span class="time">Gaat niet door. Het blijft staan tot de bron het weghaalt.</span>{/if}
+    {#if done}
+      <span class="time done"><Icon name="check" size={12} /> Klaar</span>
+    {:else if item.cancelled}
+      <span class="time">Gaat niet door. Het blijft staan tot de bron het weghaalt.</span>
+    {/if}
     {#if item.moved}
       <span class="time">
         Zelf verplaatst.
@@ -144,9 +196,6 @@
     {/if}
     {#if isActivity && item.repeats}
       <div class="row"><span class="label">Herhaalt</span><span class="value">Elke week</span></div>
-    {/if}
-    {#if description}
-      <div class="row"><span class="label">Notitie</span><span class="value description">{description}</span></div>
     {/if}
     <div class="row">
       <span class="label">{isActivity ? "Kleur" : "Vakkleur"}</span>
@@ -190,8 +239,12 @@
           {item.kind === "canvas" ? "Open in Canvas" : "Link openen"} <Icon name="arrowUpRight" size={12} />
         </button>
       {/if}
-      <!-- Een deadline gaat niet "niet door": die lever je in of niet. -->
-      {#if !item.is_deadline}
+      <!-- Een deadline gaat niet "niet door": die lever je in of niet. Daar is het "klaar". -->
+      {#if item.is_deadline}
+        <button class="btn small" class:primary={!done} onclick={() => oncancel(item, !done)}>
+          {#if done}Toch niet klaar{:else}<Icon name="check" size={12} /> Klaar{/if}
+        </button>
+      {:else}
         <button class="btn small" onclick={() => oncancel(item, !item.cancelled)}>
           {item.cancelled ? "Gaat toch door" : "Gaat niet door"}
         </button>
@@ -336,12 +389,48 @@
     overflow-wrap: anywhere;
   }
 
-  /* Lange Canvas-teksten: een paar regels, de rest via scrollen. */
-  .description {
-    max-height: 96px;
-    overflow-y: auto;
-    white-space: pre-line;
+  /* De notitie: een ruim vlak onder de titel. Bij een eigen activiteit typ je er meteen in. */
+  .note {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 64px;
+    max-height: 200px;
+    margin: 0;
+    padding: 8px 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: var(--bg-window);
+    font: inherit;
     font-size: 12px;
+    line-height: 1.45;
+    color: var(--label);
+    resize: none;
+    overflow-y: auto;
+  }
+
+  textarea.note:focus {
+    border-color: var(--accent);
+    outline: none;
+  }
+
+  textarea.note::placeholder {
+    color: var(--placeholder);
+  }
+
+  /* Tekst uit Canvas of Outlook: alleen lezen, lange teksten scrollen. */
+  .note.read {
+    min-height: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+
+  .time.done {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    /* Donkerder dan het groen van de status: leesbaar als kleine tekst op wit. */
+    color: #1f7a36;
+    font-weight: 600;
   }
 
   .dots {

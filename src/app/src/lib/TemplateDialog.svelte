@@ -118,10 +118,14 @@
 
     <div class="form-row">
       <span class="form-label">Uren</span>
-      <div class="form-line">
-        <input class="input time" type="time" bind:value={startTime} required={kind === "work"} aria-label="Van" />
-        tot
-        <input class="input time" type="time" bind:value={endTime} required={kind === "work"} aria-label="Tot" />
+      <div class="form-field">
+        <div class="form-line">
+          <input class="input time" type="time" bind:value={startTime} aria-label="Van" />
+          tot
+          <input class="input time" type="time" bind:value={endTime} aria-label="Tot" />
+        </div>
+        <!-- Uren zijn nooit verplicht: zonder uren zet je de activiteit op een dag en sleep je ze naar haar uur. -->
+        <p class="hint">Laat leeg als het uur elke keer anders is.</p>
       </div>
     </div>
 
@@ -168,6 +172,12 @@
 </form>
 
 <style>
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--label-2);
+  }
+
   /* Zelfde maat als in Nieuwe activiteit: met minder opvulling past "22:00" naast het klokje. */
   .time {
     width: 68px;

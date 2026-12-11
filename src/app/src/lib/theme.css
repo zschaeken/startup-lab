@@ -34,6 +34,8 @@
   --material-blur: none;
   --bg-content: none;
   --content-radius: 0;
+  /* Vlakje achter een dag met deadlines in de zijbalk. Alleen bij een eigen foto zichtbaar. */
+  --bg-sidebar-card: none;
   --photo-scrim: 0.2;
   --sidebar-border: 1px solid var(--separator);
   /* Eigen titelbalk op Windows: zelfde kleur als de zijbalk, zoals in Windows 11-apps. */
@@ -96,6 +98,7 @@
   --bg-content: rgb(255 255 255 / 0.5);
   --content-radius: 12px;
   --bg-panel: rgb(255 255 255 / 0.78);
+  --bg-sidebar-card: rgb(255 255 255 / 0.5);
   /* Grijze tekst iets donkerder, want onder acrylic zit altijd wat kleur van de foto. */
   --label-2: #48484d;
   --label-3: #7a7a7f;
@@ -112,6 +115,8 @@
   --bg-content: none;
   --content-radius: 0;
   --bg-panel: rgb(255 255 255 / 0.82);
+  /* Minder blur en minder wit achter de zijbalk: de deadlines krijgen dus een witter vlak. */
+  --bg-sidebar-card: rgb(255 255 255 / 0.78);
   --bg-sidebar-selected: rgb(255 255 255 / 0.55);
   --label-2: #333338;
   --label-3: #5e5e63;

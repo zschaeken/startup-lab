@@ -2,7 +2,7 @@
   import Icon, { type IconName } from "./Icon.svelte";
   import Logo from "./Logo.svelte";
   import { APP_NAME } from "./brand.ts";
-  import { dayLabel } from "./format.ts";
+  import { dayLabel, isDone } from "./format.ts";
   import type { DatedItem, Link, Place, StatusSummary, StatusView, WeekItem } from "./types.ts";
 
   let {
@@ -19,6 +19,7 @@
     onsync,
     ondeadlineweek,
     onselect,
+    ondone,
   }: {
     place: Place;
     feeds: StatusView[];
@@ -35,12 +36,14 @@
     onsync: () => void;
     ondeadlineweek: (step: number) => void;
     onselect: (item: WeekItem, date: string, element: HTMLElement) => void;
+    /** Een deadline afvinken als klaar, of het vinkje weer weghalen. */
+    ondone: (item: WeekItem, done: boolean) => void;
   } = $props();
 
   // Alleen plekken waar je naar kijkt (Figma "★ Onefold, huidig ontwerp"). Wat je een keer
   // instelt, staat in Instellingen onderaan. Een nieuwe functie krijgt geen eigen tab.
   const places: { id: Place; label: string; icon: IconName }[] = [
-    { id: "start", label: "Start", icon: "home" },
+    { id: "start", label: "Home", icon: "home" },
     { id: "agenda", label: "Agenda", icon: "calendar" },
   ];
 
@@ -102,16 +105,27 @@
       <div class="day" class:past={group.date < today}>
         <h3 class:today={group.date === today}>{dayLabel(group.date, today)}</h3>
         {#each group.items as item, index (index)}
-          <button class="deadline" data-color={item.color} onclick={(event) => onselect(item, group.date, event.currentTarget)}>
-            <span class="bar"></span>
-            <span class="text">
+          {@const done = isDone(item)}
+          <!-- Het rondje in de kleur van het vak vink je af als de opdracht klaar is. -->
+          <div class="deadline" class:done data-color={item.color}>
+            <button
+              class="tick"
+              role="checkbox"
+              aria-checked={done}
+              aria-label="{item.title}: klaar"
+              title={done ? "Toch niet klaar" : "Klaar"}
+              onclick={() => ondone(item, !done)}
+            >
+              <Icon name="check" size={11} />
+            </button>
+            <button class="text" onclick={(event) => onselect(item, group.date, event.currentTarget)}>
               <span class="title">{item.title}</span>
               <span class="meta">
                 <span class="course">{item.course_name ?? item.source}</span>
                 {#if item.start_time}<span class="time">· {item.start_time}</span>{/if}
               </span>
-            </span>
-          </button>
+            </button>
+          </div>
         {/each}
       </div>
     {:else}
@@ -201,7 +215,6 @@
   }
 
   .item:hover,
-  .deadline:hover,
   .status:hover:not(:disabled) {
     background: color-mix(in srgb, var(--bg-sidebar-selected) 60%, transparent);
   }
@@ -329,13 +342,21 @@
     overflow-y: auto;
   }
 
+  /* Elke dag is een eigen vlakje. Met een foto als achtergrond is dat bijna wit, zodat de
+     deadlines leesbaar blijven, ook in de stand "Duidelijk" (zie --bg-sidebar-card). */
   .day {
-    padding-bottom: 6px;
+    margin-bottom: 6px;
+    padding: 2px 0 4px;
+    border-radius: 10px;
+    background: var(--bg-sidebar-card);
   }
 
-  /* Dagen die al voorbij zijn: nog zichtbaar, maar rustiger. */
-  .day.past {
-    opacity: 0.5;
+  /* Dagen die al voorbij zijn: nog zichtbaar, maar rustiger. Alleen de tekst wordt grijs:
+     een doorzichtig vlak zou op een foto net minder leesbaar zijn. */
+  .day.past .title,
+  .day.past .course {
+    color: var(--label-2);
+    font-weight: 400;
   }
 
   h3 {
@@ -352,28 +373,62 @@
 
   .deadline {
     display: flex;
+    align-items: flex-start;
     gap: 8px;
-    width: 100%;
-    padding: 5px 10px;
-    border: none;
+    padding: 5px 8px 5px 10px;
     border-radius: 8px;
-    background: none;
-    text-align: left;
   }
 
-  /* Gekleurde streep zoals in het rooster: zelfde kleur = zelfde vak. */
-  .bar {
-    width: 3px;
+  .deadline:hover {
+    background: color-mix(in srgb, var(--bg-sidebar-selected) 60%, transparent);
+  }
+
+  /* Het rondje in de kleur van het vak: zelfde kleur = zelfde vak, zoals in het rooster. */
+  .tick {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
     flex-shrink: 0;
-    border-radius: 2px;
+    margin-top: 1px;
+    padding: 0;
+    border: 2px solid var(--solid);
+    border-radius: 50%;
+    background: none;
+    color: transparent;
+  }
+
+  .tick:hover {
+    color: var(--solid);
+  }
+
+  .done .tick {
     background: var(--solid);
+    color: #fff;
+  }
+
+  /* Klaar: doorstreept en grijs. De opdracht blijft staan, zodat je ziet wat er af is. */
+  .done .title {
+    text-decoration: line-through;
+    color: var(--label-2);
+    font-weight: 400;
+  }
+
+  .done .course {
+    color: var(--label-2);
+    font-weight: 400;
   }
 
   .text {
     display: flex;
     flex-direction: column;
     gap: 1px;
+    flex: 1;
     min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    text-align: left;
   }
 
   /* Twee regels titel is genoeg om een opdracht te herkennen; de rest staat in de popover. */
@@ -385,6 +440,7 @@
     overflow: hidden;
     overflow-wrap: anywhere;
     line-height: 1.3;
+    font-weight: 500;
   }
 
   .meta {

@@ -13,6 +13,24 @@ Format:
 
 ---
 
+## 2026-12-11: Feedback round, part 1: agenda, deadlines, notes, news topic, blur
+- Why: Zjef sent a list of feedback and ideas after using the installed app. This is the first part: the agenda and everything that needs Rust.
+- Agenda week: a block gets longer or shorter by dragging its top or bottom edge (15 minute steps, undo bar). An own activity without an hour (row "hele dag") can be dragged to an hour and then lasts an hour.
+- Agenda month: double-click on a day opens "Nieuwe activiteit" for that day (also Saturday and Sunday, which the week only shows when something is planned). A single click still opens the week, after a wait of 230 ms. Lines can be dragged to another day (the hour stays). The month now looks like the week: small tinted blocks with the coloured stripe, the same day numbers.
+- Deadlines: a round tick per deadline in the sidebar, a "Klaar" button in the popover, a check in the week header, struck through in the month. Storage: the existing mark `cancellations` (a deadline cannot be "gaat niet door", so there it means done, see `isDone` in `format.ts`). No new table.
+- Sidebar deadlines on a photo: each day is a small near-white card (`--bg-sidebar-card`), and past days are grey text in place of a see-through block. Reason: unreadable in the style Duidelijk.
+- Notes: in the popover of an own activity the note is a text field right under the title (saved when you leave it). In "Nieuwe activiteit" the note is always there, under the title, three lines high.
+- Sjablonen and activities without hours: hours are never required, also not for Werk. Without hours the activity sits at the top of the day and you drag it to its hour.
+- News: type any word ("gezondheid") in "Nieuws aanpassen" and the app adds the Google News search feed for it as an own source (`news::add_topic`, command `add_news_topic`). The feed itself says it may be used "within a personal feed reader for personal, non-commercial use": check again before selling. Bing has a similar feed but its terms forbid this use.
+- SharePoint logo: a `*.sharepoint.com` link sent the logo fetch to the Microsoft login page. `favicon.rs` now has `KNOWN_ICONS` with the SharePoint logo from Microsoft's own CDN. Schema version 11 only clears `icon_checked` for those links so they are tried again.
+- Blur flicker (Zjef saw the acrylic blur drop for 0,3 s): not reproduced in the test browser, so fixed at the root. The photo is blurred once when it loads (`blurPhoto` in `photo.ts`: three box passes on a small copy, saturation and the white scrim baked in) and shown as a plain image. No `backdrop-filter` on `.app` anymore (only as a fallback when blurring fails). A fixed image cannot flicker and costs nothing per frame.
+- Rust: `plan_move` takes an optional end time and turns a whole day into an hour, `move_item` got `end_time`, shifts without hours are allowed, `CARD_NAMES` got `todo` (card comes in part 2).
+- Demo: `&photo=soft` or `&photo=clear` gives the demo a drawn photo, so glass can be checked without the app. The mock knows resize, all-day moves and marks.
+- Checked: `npm run check` (0 errors), `npm test` (22 pass), and in the browser with demo data: resize, all-day drag, month double-click, month drag, the tick, the popover, both photo styles.
+- Not checked: the Rust side is not compiled on the laptop (the Mac build after this push does that). The installed app has none of this. The flicker fix can only be confirmed by Zjef in the installed app. In the demo a month drag to another week disappears (the mock builds each week apart).
+- Files: src/crates/hub-core/src/{activities,store,news,favicon,cards}.rs, src/app/src-tauri/src/lib.rs, src/app/src/lib/{WeekGrid,MonthGrid,EventPopover,Sidebar,ActivityDialog,TemplateDialog,NewsDialog}.svelte, src/app/src/lib/{photo,format,icons,types}.ts, theme.css, dev/mock.ts, routes/+page.svelte
+- Next: part 2 (Start: name Home, card picker, photo position, to-do card, earnings), then the bigger ideas.
+
 ## 2026-12-09: Build of 21:51 installed, release v0.1.0 and the page online
 - Installed: release build of 21:51 (news card and the five small cards) through `scripts\install-local.cmd`. The installed program is 6.002.176 bytes with today's time (the old one was 5.882.368), and the app runs. The log said "LET OP: het programma is niet vervangen": a false alarm. The check compared times to the minute, and the bundler stamps the program in the setup just before packing, so it was 21:50 against 21:51. The script now compares sizes. Setup 2,26 MiB, exe 5,72 MiB.
 - Release: https://github.com/zschaeken/startup-lab/releases/tag/v0.1.0 with `Onefold-Windows-setup.exe` (the build above) and `Onefold-Mac.dmg` (the universal dmg of Mac build 48397597617, same source). Both download links answer (checked with curl).

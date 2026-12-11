@@ -1,6 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
-  import { WEEKDAYS, pad, parseDate, timeText } from "./format.ts";
+  import { WEEKDAYS, isDone, pad, parseDate, timeText } from "./format.ts";
   import { MEDIUM, ms } from "./motion.ts";
   import type { DayView, DragState, WeekItem, WeekView } from "./types.ts";
 
@@ -11,6 +11,7 @@
     onselect,
     onadd,
     onmove,
+    onresize,
     ontrash,
     ondrag,
   }: {
@@ -23,6 +24,8 @@
     onadd: (date: string, minute: number) => void;
     /** Een blok is versleept naar een andere dag of een ander uur. */
     onmove: (item: WeekItem, from: string, to: string, minute: number) => Promise<void>;
+    /** Een blok is langer of korter getrokken aan zijn boven- of onderrand. */
+    onresize: (item: WeekItem, date: string, start: number, end: number) => Promise<void>;
     /** Een blok is op de prullenbak losgelaten. */
     ontrash: (item: WeekItem, date: string) => Promise<void>;
     /** Zegt de pagina of er gesleept wordt, zodat de prullenbak kan oplichten. */
@@ -77,8 +80,27 @@
     return Math.max(1, Math.floor((height - 24) / 16));
   }
 
+  // Tijdens het trekken aan een rand toont het blok al zijn nieuwe uren.
+  function startOf(item: WeekItem): number {
+    return resize?.item.item_key === item.item_key ? resize.start : (item.start_minute ?? 0);
+  }
+
+  function endOf(item: WeekItem): number {
+    return resize?.item.item_key === item.item_key ? resize.end : (item.end_minute ?? 0);
+  }
+
   function blockHeight(item: WeekItem): number {
-    return Math.max(18, y(item.end_minute ?? 0) - y(item.start_minute ?? 0) - 2);
+    return Math.max(18, y(endOf(item)) - y(startOf(item)) - 2);
+  }
+
+  /** Hoogte van een blok van zoveel minuten (voor het landingsvak en de kopie). */
+  function lengthPx(minutes: number): number {
+    return Math.max(18, (minutes / 60) * hourPx - 2);
+  }
+
+  function metaText(item: WeekItem): string {
+    if (resize?.item.item_key === item.item_key) return `${timeText(resize.start)} - ${timeText(resize.end)}`;
+    return item.location ? `${item.start_time} · ${item.location}` : (item.start_time ?? "");
   }
 
   // Afronden op een half uur: zo begint een nieuwe activiteit op een rond uur, zoals in Apple Agenda.
@@ -93,7 +115,7 @@
   function blockStyle(item: WeekItem): string {
     const width = 100 / item.lanes;
     return [
-      `top: ${y(item.start_minute ?? 0) + 1}px`,
+      `top: ${y(startOf(item)) + 1}px`,
       `height: ${blockHeight(item)}px`,
       `left: calc(${item.lane * width}% + 2px)`,
       `width: calc(${width}% - 4px)`,
@@ -111,13 +133,29 @@
   // Zo ver rond de prullenbakknop telt nog als "erop".
   const TRASH_REACH = 16;
 
-  type Press = { item: WeekItem; date: string; el: HTMLElement; x: number; y: number };
-  type Drag = { item: WeekItem; date: string; grabX: number; grabY: number; fromLeft: number; fromTop: number };
+  // Een eigen activiteit zonder uur (in de rij "hele dag") sleep je naar een uur: dan duurt ze een uur.
+  const DROPPED_MINUTES = 60;
+
+  type Press = { item: WeekItem; date: string; el: HTMLElement; x: number; y: number; allDay: boolean };
+  type Drag = {
+    item: WeekItem;
+    date: string;
+    grabX: number;
+    grabY: number;
+    fromLeft: number;
+    fromTop: number;
+    /** Duur in minuten van wat er landt. */
+    length: number;
+    allDay: boolean;
+  };
   type Target = { date: string; minute: number };
+  // Trekken aan de boven- of onderrand van een blok: begin of einde verschuift per kwartier.
+  type Resize = { item: WeekItem; date: string; edge: "start" | "end"; start: number; end: number; column: HTMLElement };
 
   // Waar de muis neerging. Pas na een paar pixels is het slepen, anders is het een klik.
   let press: Press | null = null;
   let drag = $state.raw<Drag | null>(null);
+  let resize = $state.raw<Resize | null>(null);
   // Waar het blok zou landen, afgerond op een kwartier. Leeg buiten het rooster.
   let target = $state.raw<Target | null>(null);
   let overTrash = $state(false);
@@ -133,12 +171,11 @@
   let scrollEl = $state<HTMLElement | null>(null);
   let ghostEl = $state<HTMLElement | null>(null);
 
-  const dragLength = $derived(drag ? (drag.item.end_minute ?? 0) - (drag.item.start_minute ?? 0) : 0);
   const ghostTime = $derived.by(() => {
     if (!drag) return "";
     if (overTrash) return "Naar de prullenbak";
-    if (!target) return `${drag.item.start_time} - ${drag.item.end_time}`;
-    return `${timeText(target.minute)} - ${timeText(target.minute + dragLength)}`;
+    if (!target) return drag.allDay ? "Sleep naar een uur" : `${drag.item.start_time} - ${drag.item.end_time}`;
+    return `${timeText(target.minute)} - ${timeText(target.minute + drag.length)}`;
   });
 
   // Een deadline heeft geen duur en een hele dag geen uur: die versleep je niet.
@@ -147,21 +184,77 @@
   }
 
   function blockDown(event: PointerEvent, item: WeekItem, date: string) {
-    if (event.button !== 0 || drag || settling || !canDrag(item)) return;
+    if (event.button !== 0 || drag || resize || settling || !canDrag(item)) return;
     // Geselecteerde tekst laat de WebView zijn eigen tekst-sleep beginnen en breekt de onze af.
     getSelection()?.removeAllRanges();
-    press = { item, date, el: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY };
+    press = { item, date, el: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY, allDay: false };
+  }
+
+  // Alleen eigen activiteiten: een hele dag uit een gekoppelde agenda (een vakantie) blijft een hele dag.
+  function chipDown(event: PointerEvent, item: WeekItem, date: string) {
+    if (event.button !== 0 || drag || resize || settling || item.activity_id === null) return;
+    getSelection()?.removeAllRanges();
+    press = { item, date, el: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY, allDay: true };
+  }
+
+  // De randen van een blok: daar begint geen verslepen maar langer of korter trekken.
+  function gripDown(event: PointerEvent, item: WeekItem, date: string, edge: "start" | "end") {
+    if (event.button !== 0 || drag || resize || settling || !canDrag(item)) return;
+    event.stopPropagation();
+    getSelection()?.removeAllRanges();
+    const column = (event.currentTarget as HTMLElement).closest<HTMLElement>(".column");
+    if (!column) return;
+    resize = { item, date, edge, start: item.start_minute ?? 0, end: item.end_minute ?? 0, column };
+  }
+
+  function resizeMove(active: Resize, clientY: number) {
+    const first = week.first_hour * 60;
+    // Een einduur van 24:00 bestaat niet als uur: het laatste kwartier is 23:45.
+    const last = Math.min(week.last_hour * 60, 24 * 60 - SNAP_MINUTES);
+    const raw = first + ((clientY - active.column.getBoundingClientRect().top) / hourPx) * 60;
+    const minute = Math.round(raw / SNAP_MINUTES) * SNAP_MINUTES;
+    let { start, end } = active;
+    if (active.edge === "end") end = Math.min(last, Math.max(start + SNAP_MINUTES, minute));
+    else start = Math.max(first, Math.min(end - SNAP_MINUTES, minute));
+    // Alleen bij een ander kwartier iets veranderen.
+    if (start !== active.start || end !== active.end) resize = { ...active, start, end };
+  }
+
+  async function resizeUp(active: Resize) {
+    justDragged = true;
+    setTimeout(() => (justDragged = false), 0);
+    const changed = active.start !== active.item.start_minute || active.end !== active.item.end_minute;
+    if (changed) {
+      settling = true;
+      // Het blok houdt zijn nieuwe maat tot de week opnieuw geladen is: geen flits.
+      await onresize(active.item, active.date, active.start, active.end);
+      settling = false;
+    }
+    resize = null;
   }
 
   function startDrag(from: Press): Drag | null {
     if (!ghostEl) return null;
     const box = from.el.getBoundingClientRect();
-    ghostEl.style.width = `${box.width}px`;
-    ghostEl.style.height = `${box.height}px`;
+    let width = box.width;
+    let height = box.height;
+    let grabX = from.x - box.left;
+    let grabY = from.y - box.top;
+    if (from.allDay) {
+      // De kopie krijgt meteen de maat van een blok van een uur in een dagkolom.
+      const column = bodyEl?.querySelector(".column")?.getBoundingClientRect();
+      width = (column?.width ?? box.width) - 4;
+      height = lengthPx(DROPPED_MINUTES);
+      grabX = Math.min(grabX, width - 8);
+      grabY = Math.min(grabY, 12);
+    }
+    ghostEl.style.width = `${width}px`;
+    ghostEl.style.height = `${height}px`;
     // Boven de prullenbak krimpt de kopie naar het punt waar je ze vasthebt.
-    ghostEl.style.transformOrigin = `${from.x - box.left}px ${from.y - box.top}px`;
+    ghostEl.style.transformOrigin = `${grabX}px ${grabY}px`;
     trashBox = trash?.getBoundingClientRect() ?? null;
-    drag = { item: from.item, date: from.date, grabX: from.x - box.left, grabY: from.y - box.top, fromLeft: box.left, fromTop: box.top };
+    const length = from.allDay ? DROPPED_MINUTES : (from.item.end_minute ?? 0) - (from.item.start_minute ?? 0);
+    drag = { item: from.item, date: from.date, grabX, grabY, fromLeft: box.left, fromTop: box.top, length, allDay: from.allDay };
     ondrag("drag");
     return drag;
   }
@@ -196,14 +289,17 @@
       top = box.top;
     });
     const first = week.first_hour * 60;
-    const length = (active.item.end_minute ?? 0) - (active.item.start_minute ?? 0);
-    const last = Math.max(first, week.last_hour * 60 - length);
+    const last = Math.max(first, week.last_hour * 60 - active.length);
     const raw = first + ((pointerY - active.grabY - top) / hourPx) * 60;
     const minute = Math.min(last, Math.max(first, Math.round(raw / SNAP_MINUTES) * SNAP_MINUTES));
     return { date: days[index].day.date, minute };
   }
 
   function pointerMove(event: PointerEvent) {
+    if (resize && !settling) {
+      resizeMove(resize, event.clientY);
+      return;
+    }
     if (!press || settling) return;
     pointerX = event.clientX;
     pointerY = event.clientY;
@@ -243,10 +339,14 @@
   }
 
   function sameSpot(active: Drag, spot: Target): boolean {
-    return spot.date === active.date && spot.minute === active.item.start_minute;
+    return !active.allDay && spot.date === active.date && spot.minute === active.item.start_minute;
   }
 
   async function pointerUp() {
+    if (resize && !settling) {
+      await resizeUp(resize);
+      return;
+    }
     const active = drag;
     press = null;
     if (!active || settling) return;
@@ -274,6 +374,7 @@
   /** Escape, of de WebView breekt het slepen af: alles terug zoals het stond. */
   async function cancelDrag() {
     press = null;
+    if (resize && !settling) resize = null;
     const active = drag;
     if (!active || settling) return;
     settling = true;
@@ -283,7 +384,7 @@
   }
 
   function dragKey(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !drag) return;
+    if (event.key !== "Escape" || (!drag && !resize)) return;
     event.preventDefault();
     cancelDrag();
   }
@@ -299,7 +400,7 @@
 
 <svelte:window onpointermove={pointerMove} onpointerup={pointerUp} onpointercancel={cancelDrag} onkeydown={dragKey} />
 
-<div class="calendar" class:dragging={drag !== null} bind:clientWidth={calendarWidth}>
+<div class="calendar" class:dragging={drag !== null} class:resizing={resize !== null} bind:clientWidth={calendarWidth}>
   <div class="row head" style="grid-template-columns: {columns}">
     <div></div>
     {#each days as { day, weekday } (day.date)}
@@ -311,12 +412,14 @@
           {#each deadlinesOf(day).slice(0, maxFlags) as item, index (index)}
             <button
               class="flag"
+              class:done={isDone(item)}
               data-color={item.color}
-              title="{item.title}{item.course_name ? ` (${item.course_name})` : ''}"
-              aria-label="Deadline: {item.title}"
+              title="{item.title}{item.course_name ? ` (${item.course_name})` : ''}{isDone(item) ? ', klaar' : ''}"
+              aria-label="Deadline: {item.title}{isDone(item) ? ', klaar' : ''}"
               onclick={(event) => onselect(item, day.date, event.currentTarget)}
             >
-              <Icon name="flag" size={12} filled />
+              <!-- Klaar: een vinkje in plaats van een vlagje, en grijs. -->
+              <Icon name={isDone(item) ? "check" : "flag"} size={12} filled={!isDone(item)} />
             </button>
           {/each}
           {#if deadlinesOf(day).length > maxFlags}
@@ -336,9 +439,12 @@
             <button
               class="chip"
               class:cancelled={item.cancelled}
+              class:movable={item.activity_id !== null}
+              class:lifted={drag?.item.item_key === item.item_key}
               data-color={item.color}
-              title={item.title}
-              onclick={(event) => onselect(item, day.date, event.currentTarget)}
+              title={item.activity_id !== null ? `${item.title}. Sleep naar een uur in het rooster.` : item.title}
+              onpointerdown={(event) => chipDown(event, item, day.date)}
+              onclick={(event) => blockClick(event, item, day.date)}
             >
               <span class="chip-title">{item.title}</span>
             </button>
@@ -379,6 +485,7 @@
               class:yielded={item.yielded || item.cancelled}
               class:cancelled={item.cancelled}
               class:lifted={drag?.item.item_key === item.item_key}
+              class:stretching={resize?.item.item_key === item.item_key}
               data-color={item.color}
               style={blockStyle(item)}
               title="{item.title}, {item.start_time} - {item.end_time}{item.priority && item.overlaps.length > 0 ? ' (voorrang)' : ''}{item.yielded ? ' (een ander event gaat voor)' : ''}{item.cancelled ? ' (gaat niet door)' : ''}{item.moved ? ' (zelf verplaatst)' : ''}"
@@ -387,13 +494,18 @@
             >
               <span class="block-title">{item.title}</span>
               <!-- Als een tekst: binnen een {#if} gooit Svelte de spatie voor het puntje weg. -->
-              <span class="block-meta">{item.location ? `${item.start_time} · ${item.location}` : item.start_time}</span>
+              <span class="block-meta">{metaText(item)}</span>
+              {#if canDrag(item)}
+                <!-- De randen: trek het blok langer of korter. Het streepje verschijnt onder de muis. -->
+                <span class="grip top" onpointerdown={(event) => gripDown(event, item, day.date, "start")}></span>
+                <span class="grip bottom" onpointerdown={(event) => gripDown(event, item, day.date, "end")}></span>
+              {/if}
             </button>
           {/each}
 
           {#if drag && target?.date === day.date}
             <!-- Waar het blok landt als je nu loslaat. Een effen vlak, geen lijn of schaduw. -->
-            <div class="slot" data-color={drag.item.color} style="top: {y(target.minute) + 1}px; height: {blockHeight(drag.item)}px"></div>
+            <div class="slot" data-color={drag.item.color} style="top: {y(target.minute) + 1}px; height: {lengthPx(drag.length)}px"></div>
           {/if}
 
           {#if day.is_today && showNow}
@@ -462,6 +574,10 @@
 
   .flag:hover {
     background: var(--tint);
+  }
+
+  .flag.done {
+    color: var(--label-3);
   }
 
   .more {
@@ -621,8 +737,79 @@
   }
 
   /* Geen tekst selecteren in het rooster: een selectie zou het slepen afbreken. */
-  .body {
+  .body,
+  .top {
     user-select: none;
+  }
+
+  /* Boven- en onderrand van een blok: daar trek je het langer of korter. */
+  .grip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 6px;
+    cursor: ns-resize;
+  }
+
+  .grip.top {
+    top: 0;
+  }
+
+  .grip.bottom {
+    bottom: 0;
+  }
+
+  /* Een klein streepje toont waar je trekt. Het staat er altijd en wordt alleen zichtbaar. */
+  .grip::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    width: 18px;
+    height: 3px;
+    margin-left: -9px;
+    border-radius: 2px;
+    background: var(--solid);
+    opacity: 0;
+    transition: opacity var(--dur-fast) var(--ease-out);
+  }
+
+  .grip.top::after {
+    top: 1px;
+  }
+
+  .grip.bottom::after {
+    bottom: 1px;
+  }
+
+  .block:hover .grip::after,
+  .block.stretching .grip::after {
+    opacity: 0.55;
+  }
+
+  .block.short .grip {
+    height: 4px;
+  }
+
+  /* Tijdens het trekken: overal de pijl op en neer, en de andere blokken reageren niet. */
+  .resizing {
+    cursor: ns-resize;
+  }
+
+  .resizing .block {
+    pointer-events: none;
+  }
+
+  .block.stretching {
+    z-index: 3;
+  }
+
+  /* Een eigen activiteit zonder uur kan je oppakken en in het rooster op een uur zetten. */
+  .chip.movable {
+    cursor: grab;
+  }
+
+  .calendar .chip.lifted {
+    opacity: 0.35;
   }
 
   .slot {
@@ -743,6 +930,12 @@
   /* Een kort blok (bv. 30 min) heeft alleen plaats voor de titel. */
   .block.short .block-meta {
     display: none;
+  }
+
+  /* Minder ruimte boven en onder, anders wordt de titel van een blok van een half uur afgesneden. */
+  .block.short {
+    padding-top: 1px;
+    padding-bottom: 1px;
   }
 
   /* De rode lijn van "nu", over de hele kolom van vandaag. */
