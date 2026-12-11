@@ -13,6 +13,21 @@ Format:
 
 ---
 
+## 2026-12-11: Feedback round, part 2: Home, card picker, photo position, to-do card, earnings
+- Why: the second part of Zjef's list: everything on the start page. No Rust in this part.
+- Name: the place "Start" is called "Home" in the app (Zjef: "Home denk ik"). One constant `HOME_NAME` in `brand.ts`, used by the sidebar, the pencil, the empty page and the search action. Code names (`StartPage`, `start_layout`) and the download page stay as they are: the page describes release v0.1.0, where the place is still called Start. Change the page with the next release.
+- Kaart toevoegen: the menu is wider, in two columns and in four groups (Je dag, Werk en nieuws, Foto's, Links). A card that is already there keeps its place with a check mark. `CHOICE_GROUPS` in `StartPage.svelte`.
+- Photo position: in edit mode the photo card has a round handle in its middle. Dragging it moves the photo inside the card (it only moves along the side where the photo sticks out). Stored with the card in the layout JSON as `focus: [x, y]` in percent, no Rust change. Read by `readCard` in `start.ts`.
+- To-do card (`todo`, label "Taken"): one list per day, arrows to yesterday (tick off, add) and up to 7 days ahead, a click on the day name goes back to today. On today a line offers to take over what is still open from the last earlier day. Kept for 60 days, at most 30 tasks per day, and the oldest days drop first when the text would pass the limit of `cards.rs`. Maths in `cards.ts` (`parseTasks`, `tasksJson`, `addTask`, `toggleTask`, `removeTask`, `openBefore`, `carryOver`, `shiftDate`), stored with `save_card_data` under the name `todo` (already allowed since part 1).
+- Earnings: the Werkuren card takes an hourly wage in the bar of edit mode and then shows "≈ € 500" next to the hours of this month. It is hours times wage, nothing more (no contributions or bonuses), and the tooltip says so. Limit and wage are saved together (`hoursData`), so changing one keeps the other.
+- Popover of a Canvas deadline: the grey word "Canvas" is gone there, because the button "Open in Canvas" says it and the row wrapped.
+- Checked: `npm run check` (0 errors), `npm test` (33 pass, 11 new), and in the browser with demo data: the menu, adding Taken and Werkuren, add, tick, take over and yesterday in the task list, the photo drag (saved as 75% 50%), the wage in the bar. Sharp pictures made with headless Edge and sent to Zjef. The Mac build of part 1 passed (run 48850989217), so the Rust of part 1 compiles and its tests pass.
+- Not checked: the installed app has none of this (a build needs Zjef's OK). The photo drag on a real photo and with the mouse of a real WebView. The to-do card in the style Vol.
+- Answer to "can the start at login be faster": the login task waits 30 seconds on purpose (`<Delay>PT30S</Delay>` in `login.rs`) so the app does not compete with everything else that starts. It can be shorter. Not changed: Zjef chooses.
+- Not built, waiting for Zjef's pick: exam countdown without work days, train or bus home (iRail, terms not read yet), study moments, Semester Wrapped, savings goal, focus mode, clash warning, exam period with blok weeks.
+- Files: src/app/src/lib/{StartPage,Sidebar,EventPopover}.svelte, src/app/src/lib/{brand,start,grid,cards,icons,types}.ts, dev/mock.ts, routes/+page.svelte, scripts/test-grid.mjs, CLAUDE.md
+- Next: Zjef looks at the pictures and picks from the bigger ideas. A new build for the installed app when he says so.
+
 ## 2026-12-11: Feedback round, part 1: agenda, deadlines, notes, news topic, blur
 - Why: Zjef sent a list of feedback and ideas after using the installed app. This is the first part: the agenda and everything that needs Rust.
 - Agenda week: a block gets longer or shorter by dragging its top or bottom edge (15 minute steps, undo bar). An own activity without an hour (row "hele dag") can be dragged to an hour and then lasts an hour.

@@ -15,6 +15,9 @@ export type StartCard = {
   style?: CardStyle;
   /** Leeg: de kleur van het logo (bij een link) of van het soort kaart. */
   color?: ColorName;
+  /** Alleen de fotokaart: welk punt van de foto in beeld blijft, in procent van links en van boven.
+   *  Leeg: het midden. */
+  focus?: [number, number];
 };
 
 export type Box = { x: number; y: number; w: number; h: number };

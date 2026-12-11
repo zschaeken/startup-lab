@@ -129,12 +129,146 @@ export function parseHourLimit(json: string | null): number | null {
   }
 }
 
+/** Een hoger uurloon dan dit is een tikfout. */
+const MAX_WAGE = 200;
+
+/** Het bewaarde uurloon in euro. Null: de gebruiker vulde er geen in. */
+export function parseWage(json: string | null): number | null {
+  if (!json) return null;
+  try {
+    const wage: unknown = JSON.parse(json)?.wage;
+    return typeof wage === "number" && wage > 0 && wage <= MAX_WAGE ? Math.round(wage * 100) / 100 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** De tekst die de kaart Werkuren bewaart: de jaarlimiet en het uurloon samen,
+ *  zodat het ene aanpassen het andere niet wist. */
+export function hoursData(limit: number | null, wage: number | null): string {
+  return JSON.stringify({ limit, wage });
+}
+
+/** Wat zoveel minuten werken ongeveer opbrengt, in hele euro. Een schatting: uren maal uurloon,
+ *  zonder bijdragen of toeslagen. */
+export function earned(minutes: number, wage: number): number {
+  return Math.round((minutes / 60) * wage);
+}
+
+/** "€ 431" of "€ 1.250". */
+export function euroText(amount: number): string {
+  return `€ ${String(amount).replace(/\B(?=(\d{3})+$)/g, ".")}`;
+}
+
 /** Welk deel van de limiet gedaan en gepland is, elk van 0 tot 1 en samen hoogstens 1. */
 export function limitShare(work: WorkHours, limitHours: number): { done: number; planned: number } {
   const limit = limitHours * 60;
   const done = Math.min(1, work.year_done / limit);
   const planned = Math.min(1 - done, work.year_planned / limit);
   return { done, planned };
+}
+
+// ---- Takenlijst ----
+// Een lijst per dag. Je kan terug naar gisteren om af te vinken of aan te vullen.
+
+export type Task = { text: string; done: boolean };
+/** De lijsten per dag, met de dag als sleutel ("2026-12-09"). */
+export type TaskLists = Record<string, Task[]>;
+
+export const MAX_TASKS = 30;
+export const MAX_TASK_TEXT = 120;
+/** Zo ver vooruit kan je al taken klaarzetten. */
+export const TASK_DAYS_AHEAD = 7;
+/** Oudere lijsten vallen weg bij het bewaren. Zo ver kan je ook terugbladeren. */
+export const TASK_DAYS_KEPT = 60;
+/** Onder de grens van cards.rs (20 000 bytes) blijven, met wat marge. */
+const MAX_TASK_BYTES = 18_000;
+
+/** De dag die `days` dagen na `date` komt (of ervoor, met een negatief getal). */
+export function shiftDate(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+function readTask(entry: unknown): Task | null {
+  if (typeof entry !== "object" || entry === null) return null;
+  const { text, done } = entry as Record<string, unknown>;
+  if (typeof text !== "string" || text.trim() === "") return null;
+  return { text: text.trim().slice(0, MAX_TASK_TEXT), done: done === true };
+}
+
+/** Leest de bewaarde lijsten. Wat niet klopt valt weg, zodat een kapotte tekst de kaart niet breekt. */
+export function parseTasks(json: string | null): TaskLists {
+  if (!json) return {};
+  try {
+    const days: unknown = JSON.parse(json)?.days;
+    if (typeof days !== "object" || days === null) return {};
+    const lists: TaskLists = {};
+    for (const [date, entries] of Object.entries(days)) {
+      if (!DATE_SHAPE.test(date) || !Array.isArray(entries)) continue;
+      const tasks = entries.map(readTask).filter((task): task is Task => task !== null).slice(0, MAX_TASKS);
+      if (tasks.length > 0) lists[date] = tasks;
+    }
+    return lists;
+  } catch {
+    return {};
+  }
+}
+
+/** De tekst om te bewaren. Lege en te oude dagen gaan eruit, en wordt het toch te veel,
+ *  dan vallen de oudste dagen eerst weg. */
+export function tasksJson(lists: TaskLists, today: string): string {
+  const oldest = shiftDate(today, -TASK_DAYS_KEPT);
+  const dates = Object.keys(lists)
+    .filter((date) => date >= oldest && lists[date].length > 0)
+    .sort();
+  const build = () => JSON.stringify({ days: Object.fromEntries(dates.map((date) => [date, lists[date]])) });
+  let json = build();
+  while (dates.length > 1 && new TextEncoder().encode(json).length > MAX_TASK_BYTES) {
+    dates.shift();
+    json = build();
+  }
+  return json;
+}
+
+/** Een taak erbij onderaan de lijst van die dag. Een lege tekst of een volle lijst verandert niets. */
+export function addTask(lists: TaskLists, date: string, text: string): TaskLists {
+  const clean = text.trim().slice(0, MAX_TASK_TEXT);
+  const tasks = lists[date] ?? [];
+  if (clean === "" || tasks.length >= MAX_TASKS) return lists;
+  return { ...lists, [date]: [...tasks, { text: clean, done: false }] };
+}
+
+/** Vinkt een taak af, of haalt het vinkje weer weg. */
+export function toggleTask(lists: TaskLists, date: string, index: number): TaskLists {
+  const tasks = lists[date] ?? [];
+  if (!tasks[index]) return lists;
+  return { ...lists, [date]: tasks.map((task, at) => (at === index ? { ...task, done: !task.done } : task)) };
+}
+
+export function removeTask(lists: TaskLists, date: string, index: number): TaskLists {
+  const tasks = lists[date] ?? [];
+  if (!tasks[index]) return lists;
+  return { ...lists, [date]: tasks.filter((_, at) => at !== index) };
+}
+
+/** De laatste dag voor vandaag waarop nog iets openstaat, met hoeveel taken. */
+export function openBefore(lists: TaskLists, today: string): { date: string; count: number } | null {
+  const dates = Object.keys(lists)
+    .filter((date) => date < today && lists[date].some((task) => !task.done))
+    .sort();
+  const date = dates[dates.length - 1];
+  return date ? { date, count: lists[date].filter((task) => !task.done).length } : null;
+}
+
+/** Verhuist wat op `from` nog openstaat naar vandaag. Wat klaar is blijft op zijn dag staan.
+ *  Past niet alles in de lijst van vandaag, dan blijft de rest waar het stond. */
+export function carryOver(lists: TaskLists, from: string, today: string): TaskLists {
+  const open = (lists[from] ?? []).filter((task) => !task.done);
+  const target = lists[today] ?? [];
+  const moved = open.slice(0, Math.max(0, MAX_TASKS - target.length));
+  if (moved.length === 0) return lists;
+  const stay = (lists[from] ?? []).filter((task) => !moved.includes(task));
+  return { ...lists, [from]: stay, [today]: [...target, ...moved] };
 }
 
 // ---- Fotorol ----

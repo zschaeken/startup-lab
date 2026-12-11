@@ -65,6 +65,8 @@ export const ICONS = {
   minus: ["M5 12h14"],
   // Twee schuine streepjes: de hoek waaraan je een kaart groter trekt.
   grip: ["M19 11 11 19", "M19 16l-3 3"],
+  // Vier pijlen: iets in zijn vak verschuiven (de foto in de fotokaart).
+  move: ["M12 3v18M3 12h18", "m9.5 5.5 2.5-2.5 2.5 2.5M9.5 18.5 12 21l2.5-2.5", "M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5"],
   close: ["M6 6l12 12M18 6 6 18"],
   search: ["M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13", "m20 20-4.9-4.9"],
   pencil: ["M4 20l1-4L16.5 4.5a2.12 2.12 0 0 1 3 3L8 19z", "m14.5 6.5 3 3"],

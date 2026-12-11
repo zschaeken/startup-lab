@@ -399,6 +399,7 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
         countdown: cardData.countdown,
         notes: cardData.notes,
         hours: cardData.hours,
+        todo: cardData.todo,
         work: { week_done: 270, week_planned: 480, month_done: 1110, month_planned: 960, year_done: 12480, year_planned: 960 },
         roll: [...rollPhotos],
       };
@@ -513,7 +514,7 @@ function dayFromNow(days: number): string {
 }
 
 const cardData: Record<string, string | null> = isEmpty()
-  ? { countdown: null, notes: null, hours: null }
+  ? { countdown: null, notes: null, hours: null, todo: null }
   : {
       countdown: JSON.stringify([
         { title: "Examen Data Science", date: dayFromNow(5) },
@@ -521,7 +522,20 @@ const cardData: Record<string, string | null> = isEmpty()
         { title: "Deadline IT Project", date: dayFromNow(23) },
       ]),
       notes: "Boek terugbrengen naar de bib\nVragen aan de docent: mag de bijlage in het Engels?\nMelk kopen",
-      hours: null,
+      hours: JSON.stringify({ limit: 650, wage: 14.5 }),
+      todo: JSON.stringify({
+        days: {
+          [dayFromNow(-1)]: [
+            { text: "Samenvatting hoofdstuk 3", done: true },
+            { text: "Mail naar stagebegeleider", done: false },
+          ],
+          [dayFromNow(0)]: [
+            { text: "Oefeningen Data Science", done: true },
+            { text: "Verslag nalezen", done: false },
+            { text: "Sporttas klaarzetten", done: false },
+          ],
+        },
+      }),
     };
 
 let rollPhotos: number[] = isEmpty() ? [] : [1, 2, 3];

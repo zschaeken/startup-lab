@@ -250,7 +250,8 @@
         </button>
       {/if}
       <span class="grow"></span>
-      {#if !isActivity}<span class="source">{item.source}</span>{/if}
+      <!-- Bij een opdracht uit Canvas zegt de knop "Open in Canvas" al waar ze vandaan komt. -->
+      {#if !isActivity && !(item.url && item.kind === "canvas")}<span class="source">{item.source}</span>{/if}
       <button
         class="btn small icon-only"
         aria-label="Naar de prullenbak"

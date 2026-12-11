@@ -1,5 +1,6 @@
 // Indeling van de pagina Start: welke kaarten er staan, waar, hoe groot en in welke stijl.
 // Bewaard als JSON in de tabel `preferences` (sleutel "start_layout", zie store.rs).
+import { HOME_NAME } from "./brand.ts";
 import { dayLabel } from "./format.ts";
 import { BASE_COLS, firstFree, placeAll, type CardStyle, type StartCard } from "./grid.ts";
 import type { ColorName, DatedItem, Link, StartCardId, WeekItem, WeekView } from "./types.ts";
@@ -14,12 +15,13 @@ export type CardKind =
   | "countdown"
   | "hours"
   | "notes"
+  | "todo"
   | "roll"
   | "link"
   | "group";
 
 /** Kaarten die maar een keer op Start kunnen staan. */
-export const SINGLE_CARDS: CardKind[] = ["canvas", "outlook", "clock", "photo", "news", "busy", "countdown", "hours", "notes", "roll"];
+export const SINGLE_CARDS: CardKind[] = ["canvas", "outlook", "clock", "photo", "news", "busy", "countdown", "hours", "notes", "todo", "roll"];
 
 type Size = { w: number; h: number; minW: number; minH: number; maxW: number; maxH: number };
 
@@ -35,6 +37,7 @@ const SIZES: Record<CardKind, Size> = {
   countdown: { w: 2, h: 2, minW: 2, minH: 1, maxW: 4, maxH: 3 },
   hours: { w: 3, h: 2, minW: 2, minH: 2, maxW: 6, maxH: 3 },
   notes: { w: 3, h: 2, minW: 2, minH: 1, maxW: 8, maxH: 5 },
+  todo: { w: 3, h: 3, minW: 2, minH: 2, maxW: 8, maxH: 5 },
   roll: { w: 4, h: 2, minW: 2, minH: 1, maxW: 12, maxH: 5 },
   link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
   group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },
@@ -52,6 +55,7 @@ const STYLES: Record<CardKind, { style: CardStyle; color: ColorName | null }> = 
   countdown: { style: "tint", color: "purple" },
   hours: { style: "glass", color: "green" },
   notes: { style: "tint", color: "brown" },
+  todo: { style: "glass", color: "green" },
   roll: { style: "glass", color: null },
   link: { style: "tint", color: null },
   group: { style: "glass", color: "orange" },
@@ -136,12 +140,15 @@ function whole(value: unknown, min: number, max: number): value is number {
 /** Een kaart uit de bewaarde JSON, of null als er iets niet klopt. */
 function readCard(data: unknown): StartCard | null {
   if (typeof data !== "object" || data === null) return null;
-  const { id, x, y, w, h, style, color } = data as Record<string, unknown>;
+  const { id, x, y, w, h, style, color, focus } = data as Record<string, unknown>;
   if (typeof id !== "string" || !whole(x, 0, MAX_COL) || !whole(y, 0, MAX_ROW)) return null;
   if (!whole(w, 1, MAX_COL) || !whole(h, 1, 12)) return null;
   const card: StartCard = { id, x, y, w, h };
   if (STYLE_NAMES.includes(style as CardStyle)) card.style = style as CardStyle;
   if (COLOR_NAMES.includes(color as ColorName)) card.color = color as ColorName;
+  if (Array.isArray(focus) && focus.length === 2 && focus.every((part) => whole(part, 0, 100))) {
+    card.focus = [focus[0] as number, focus[1] as number];
+  }
   return card;
 }
 
@@ -223,7 +230,7 @@ export const ACTIONS: StartAction[] = [
   { id: "link", label: "Link toevoegen", words: "site website bladwijzer" },
   { id: "agenda", label: "Naar Agenda", words: "week maand rooster kalender" },
   { id: "sync", label: "Nu bijwerken", words: "vernieuwen ophalen verversen" },
-  { id: "edit", label: "Start aanpassen", words: "kaarten indeling verplaatsen bewerken" },
+  { id: "edit", label: `${HOME_NAME} aanpassen`, words: "start kaarten indeling verplaatsen bewerken" },
   { id: "calendars", label: "Agenda's koppelen", words: "canvas outlook ics instellingen" },
   { id: "photo", label: "Achtergrond kiezen", words: "foto weergave glas instellingen" },
   { id: "templates", label: "Sjablonen", words: "sjabloon instellingen" },

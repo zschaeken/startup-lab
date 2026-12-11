@@ -1,7 +1,7 @@
 <script lang="ts">
   import Icon, { type IconName } from "./Icon.svelte";
   import Logo from "./Logo.svelte";
-  import { APP_NAME } from "./brand.ts";
+  import { APP_NAME, HOME_NAME } from "./brand.ts";
   import { dayLabel, isDone } from "./format.ts";
   import type { DatedItem, Link, Place, StatusSummary, StatusView, WeekItem } from "./types.ts";
 
@@ -43,7 +43,7 @@
   // Alleen plekken waar je naar kijkt (Figma "★ Onefold, huidig ontwerp"). Wat je een keer
   // instelt, staat in Instellingen onderaan. Een nieuwe functie krijgt geen eigen tab.
   const places: { id: Place; label: string; icon: IconName }[] = [
-    { id: "start", label: "Home", icon: "home" },
+    { id: "start", label: HOME_NAME, icon: "home" },
     { id: "agenda", label: "Agenda", icon: "calendar" },
   ];
 

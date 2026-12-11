@@ -372,7 +372,7 @@
   }
 
   // De kaart toont de nieuwe tekst meteen. Lukt het bewaren niet, dan meldt `call` dat.
-  function saveCardData(name: "countdown" | "notes" | "hours", data: string) {
+  function saveCardData(name: "countdown" | "notes" | "hours" | "todo", data: string) {
     if (extras) extras = { ...extras, [name]: data };
     call("save_card_data", { name, data });
   }

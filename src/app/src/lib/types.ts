@@ -134,6 +134,8 @@ export type StartExtras = {
   countdown: string | null;
   notes: string | null;
   hours: string | null;
+  /** De takenlijsten per dag (JSON), zie cards.ts. */
+  todo: string | null;
   work: WorkHours;
   /** Nummers van de foto's in de fotorol. */
   roll: number[];

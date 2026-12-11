@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import Icon, { type IconName } from "./Icon.svelte";
+  import { HOME_NAME } from "./brand.ts";
   import { COLORS, COLOR_NAMES, WEEKDAYS, dayLabel, dateText, longDay, parseDate, weekdayIndex } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import {
@@ -41,16 +42,33 @@
   import { COLOR_HEX, logoColor, textOn } from "./tone.ts";
   import { ago, newsSlot, pickNews } from "./news.ts";
   import {
+    MAX_TASKS,
+    MAX_TASK_TEXT,
+    TASK_DAYS_AHEAD,
+    TASK_DAYS_KEPT,
+    addTask,
     barHeight,
     busiest,
     busyDays,
+    carryOver,
+    earned,
+    euroText,
+    hoursData,
     hoursText,
     limitShare,
+    openBefore,
     parseCountdowns,
     parseHourLimit,
+    parseTasks,
+    parseWage,
+    removeTask,
     rollIndex,
+    shiftDate,
+    tasksJson,
+    toggleTask,
     untilText,
     upcoming,
+    type TaskLists,
   } from "./cards.ts";
   import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
   import { tick, untrack } from "svelte";
@@ -97,7 +115,7 @@
     photoUrl: string | null;
     /** Het bewaarde nieuws. Null zolang het nog niet geladen is. */
     news: NewsFeed | null;
-    /** Gegevens van de kaarten Aftellen, Kladblok, Werkuren en Fotorol. Null zolang ze laden. */
+    /** Gegevens van de kaarten Aftellen, Kladblok, Werkuren, Taken en Fotorol. Null zolang ze laden. */
     extras: StartExtras | null;
     /** Geladen foto's van de fotorol, per nummer. */
     rollUrls: Record<number, string>;
@@ -124,8 +142,8 @@
     onnews: () => void;
     /** Opent een nieuwsstuk in de browser. */
     onread: (url: string) => void;
-    /** Bewaart de tekst van een kaart ("notes", "hours"). */
-    oncarddata: (name: "notes" | "hours", data: string) => void;
+    /** Bewaart de tekst van een kaart ("notes", "hours", "todo"). */
+    oncarddata: (name: "notes" | "hours" | "todo", data: string) => void;
     /** Venster om de dagen van de kaart Aftellen te kiezen. */
     oncountdown: () => void;
     /** De fotorol wil deze foto tonen: de pagina laadt haar. */
@@ -276,7 +294,7 @@
     if (adding) {
       adding = false;
       pickingGroup = false;
-    } else if (gesture) {
+    } else if (gesture || pan) {
       cancelGesture();
     } else if (selected) {
       selected = null;
@@ -441,7 +459,7 @@
 
   function pointerDown(event: PointerEvent, id: StartCardId) {
     if (!editing || event.button !== 0 || gesture) return;
-    if ((event.target as HTMLElement).closest(".remove, .grip")) return;
+    if ((event.target as HTMLElement).closest(".remove, .grip, .pan")) return;
     clearTextSelection();
     press = { id, el: event.currentTarget as HTMLElement, x: event.clientX, y: event.clientY };
   }
@@ -496,6 +514,10 @@
   function pointerMove(event: PointerEvent) {
     pointerX = event.clientX;
     pointerY = event.clientY;
+    if (pan) {
+      panMove(event, pan);
+      return;
+    }
     if (!gesture && press) {
       if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < DRAG_THRESHOLD) return;
       const card = fitted.find((entry) => entry.id === press?.id);
@@ -562,6 +584,10 @@
   }
 
   async function pointerUp() {
+    if (pan) {
+      panUp(pan);
+      return;
+    }
     const g = endGesture();
     if (!g) return;
     const final = trimRows(live ?? g.base);
@@ -585,6 +611,7 @@
 
   /** Escape tijdens het slepen: alles terug zoals het stond. */
   function cancelGesture() {
+    cancelPan();
     const g = endGesture();
     if (!g) return;
     const dx = pointerX - g.startX;
@@ -603,6 +630,74 @@
     event.stopPropagation();
     event.preventDefault();
     justDragged = false;
+  }
+
+  // ---- De foto in de fotokaart verschuiven ----
+  // De foto vult haar kaart, dus aan een kant steekt ze uit. Met het handvat in het midden
+  // sleep je het stuk dat je wil zien in beeld. Bewaard bij de kaart als punt in procent (focus).
+  type Pan = {
+    id: StartCardId;
+    el: HTMLElement;
+    x: number;
+    y: number;
+    from: [number, number];
+    now: [number, number];
+    /** Hoeveel pixels de foto breder en hoger is dan het vak. */
+    over: [number, number];
+  };
+  let pan: Pan | null = null;
+  let photoSize = $state.raw<{ w: number; h: number } | null>(null);
+
+  // De maat van de foto meten we als de bewerkmodus opengaat, niet pas bij het vastpakken.
+  $effect(() => {
+    if (!editing || !photoUrl) return;
+    const image = new Image();
+    image.onload = () => (photoSize = { w: image.naturalWidth, h: image.naturalHeight });
+    image.src = photoUrl;
+  });
+
+  function focusOf(card: StartCard): [number, number] {
+    return card.focus ?? [50, 50];
+  }
+
+  function panDown(event: PointerEvent, card: StartCard) {
+    if (event.button !== 0 || gesture || !photoSize) return;
+    const el = (event.currentTarget as HTMLElement).closest("[data-card]")?.querySelector<HTMLElement>(".photo");
+    if (!el) return;
+    event.preventDefault();
+    clearTextSelection();
+    const box = el.getBoundingClientRect();
+    const scale = Math.max(box.width / photoSize.w, box.height / photoSize.h);
+    const from = focusOf(card);
+    const over: [number, number] = [photoSize.w * scale - box.width, photoSize.h * scale - box.height];
+    pan = { id: card.id, el, x: event.clientX, y: event.clientY, from, now: from, over };
+    selected = card.id;
+  }
+
+  /** Het nieuwe punt op een as. Waar de foto niet uitsteekt, valt er niets te schuiven. */
+  function panAxis(from: number, moved: number, over: number): number {
+    if (over < 1) return from;
+    return Math.max(0, Math.min(100, from - (moved / over) * 100));
+  }
+
+  function panMove(event: PointerEvent, p: Pan) {
+    p.now = [panAxis(p.from[0], event.clientX - p.x, p.over[0]), panAxis(p.from[1], event.clientY - p.y, p.over[1])];
+    // Rechtstreeks op het element: zo hoeft de pagina niet bij elke beweging opnieuw te rekenen.
+    p.el.style.backgroundPosition = `${p.now[0].toFixed(1)}% ${p.now[1].toFixed(1)}%`;
+  }
+
+  function panUp(p: Pan) {
+    pan = null;
+    const focus: [number, number] = [Math.round(p.now[0]), Math.round(p.now[1])];
+    p.el.style.backgroundPosition = `${focus[0]}% ${focus[1]}%`;
+    if (focus[0] === p.from[0] && focus[1] === p.from[1]) return;
+    onsave(fitted.map((card) => (card.id === p.id ? { ...card, focus } : card)));
+  }
+
+  function cancelPan() {
+    if (!pan) return;
+    pan.el.style.backgroundPosition = `${pan.from[0]}% ${pan.from[1]}%`;
+    pan = null;
   }
 
   // Ook zonder muis: pijltjes verplaatsen de kaart met de focus een vakje, Shift met een
@@ -668,10 +763,38 @@
     return days.map((day) => `${weekdayName(day.date)} ${hoursText(day.minutes)}`).join(", ");
   }
 
+  const wage = $derived(parseWage(extras?.hours ?? null));
+
   function saveHourLimit(event: Event) {
     const hoursTyped = Number((event.currentTarget as HTMLInputElement).value);
     // Leeg of 0: de gebruiker wil geen limiet zien.
-    oncarddata("hours", JSON.stringify({ limit: hoursTyped > 0 ? Math.round(hoursTyped) : null }));
+    oncarddata("hours", hoursData(hoursTyped > 0 ? Math.round(hoursTyped) : null, wage));
+  }
+
+  function saveWage(event: Event) {
+    const typed = Number((event.currentTarget as HTMLInputElement).value);
+    // Leeg of 0: geen schatting van wat je verdient.
+    oncarddata("hours", hoursData(hourLimit, typed > 0 ? typed : null));
+  }
+
+  // Takenlijst: een lijst per dag. Met de pijltjes ga je naar gisteren (afvinken, aanvullen)
+  // of naar morgen (klaarzetten). Wie Home verlaat en terugkomt, staat weer op vandaag.
+  const taskLists = $derived(parseTasks(extras?.todo ?? null));
+  let taskStep = $state(0);
+  let taskDraft = $state("");
+  const taskDate = $derived(shiftDate(today, taskStep));
+  const tasks = $derived(taskLists[taskDate] ?? []);
+  // Alleen op vandaag: wat er van een vorige dag nog openstaat.
+  const leftOpen = $derived(taskStep === 0 ? openBefore(taskLists, today) : null);
+
+  function saveTasks(lists: TaskLists) {
+    if (lists !== taskLists) oncarddata("todo", tasksJson(lists, today));
+  }
+
+  function taskKey(event: KeyboardEvent) {
+    if (event.key !== "Enter" || taskDraft.trim() === "") return;
+    saveTasks(addTask(taskLists, taskDate, taskDraft));
+    taskDraft = "";
   }
 
   // Kladblok: de tekst leeft hier terwijl je typt. Bewaren gebeurt even nadat je stopt,
@@ -818,6 +941,7 @@
     countdown: "Aftellen",
     hours: "Werkuren",
     notes: "Kladblok",
+    todo: "Taken",
     roll: "Fotorol",
     link: "Link",
     group: "Map",
@@ -840,20 +964,44 @@
   }
 
   // ---- Kaart toevoegen ----
-  const CHOICES: { kind: CardKind; label: string; hint: string; color: ColorName; icon: IconName }[] = [
-    { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", icon: "clock" },
-    { kind: "photo", label: "Foto", hint: "Je achtergrond", color: "pink", icon: "image" },
-    { kind: "canvas", label: "Canvas", hint: "Wat je moet inleveren", color: kindInfo("canvas").color, icon: kindInfo("canvas").icon },
-    // De sleutel blijft "outlook" (bewaarde indelingen), maar de kaart toont alles van vandaag.
-    { kind: "outlook", label: "Vandaag", hint: "Wat er vandaag nog komt", color: "blue", icon: "calendar" },
-    { kind: "news", label: "Nieuws", hint: "Over wat jou interesseert", color: "orange", icon: "news" },
-    { kind: "busy", label: "Drukte", hint: "Hoe vol je week zit", color: "teal", icon: "bars" },
-    { kind: "countdown", label: "Aftellen", hint: "Dagen tot een examen of vakantie", color: "purple", icon: "hourglass" },
-    { kind: "hours", label: "Werkuren", hint: "Uren van je studentenjob", color: "green", icon: "briefcase" },
-    { kind: "notes", label: "Kladblok", hint: "Iets snel opschrijven", color: "brown", icon: "pencil" },
-    { kind: "roll", label: "Fotorol", hint: "Je eigen foto's om de beurt", color: "pink", icon: "layers" },
-    { kind: "link", label: "Link", hint: "Een site die je vaak opent", color: "blue", icon: "link" },
-    { kind: "group", label: "Map", hint: "Een groep links", color: "orange", icon: "folder" },
+  // In groepen, zodat je in een lange lijst snel vindt wat je zoekt. Een nieuwe kaart komt
+  // in de groep waar ze bij hoort, en alleen als er geen past krijgt ze een eigen groep.
+  type Choice = { kind: CardKind; label: string; hint: string; color: ColorName; icon: IconName };
+  const CHOICE_GROUPS: { title: string; choices: Choice[] }[] = [
+    {
+      title: "Je dag",
+      choices: [
+        // De sleutel blijft "outlook" (bewaarde indelingen), maar de kaart toont alles van vandaag.
+        { kind: "outlook", label: "Vandaag", hint: "Wat er vandaag nog komt", color: "blue", icon: "calendar" },
+        { kind: "canvas", label: "Canvas", hint: "Wat je moet inleveren", color: kindInfo("canvas").color, icon: kindInfo("canvas").icon },
+        { kind: "todo", label: "Taken", hint: "Een lijstje per dag", color: "green", icon: "checklist" },
+        { kind: "busy", label: "Drukte", hint: "Hoe vol je week zit", color: "teal", icon: "bars" },
+        { kind: "countdown", label: "Aftellen", hint: "Dagen tot een examen", color: "purple", icon: "hourglass" },
+        { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", icon: "clock" },
+      ],
+    },
+    {
+      title: "Werk en nieuws",
+      choices: [
+        { kind: "hours", label: "Werkuren", hint: "Uren en wat je verdient", color: "green", icon: "briefcase" },
+        { kind: "notes", label: "Kladblok", hint: "Iets snel opschrijven", color: "brown", icon: "pencil" },
+        { kind: "news", label: "Nieuws", hint: "Over wat jou interesseert", color: "orange", icon: "news" },
+      ],
+    },
+    {
+      title: "Foto's",
+      choices: [
+        { kind: "photo", label: "Foto", hint: "Je achtergrond", color: "pink", icon: "image" },
+        { kind: "roll", label: "Fotorol", hint: "Eigen foto's om de beurt", color: "pink", icon: "layers" },
+      ],
+    },
+    {
+      title: "Links",
+      choices: [
+        { kind: "link", label: "Link", hint: "Een site die je vaak opent", color: "blue", icon: "link" },
+        { kind: "group", label: "Map", hint: "Een groep links", color: "orange", icon: "folder" },
+      ],
+    },
   ];
 
   const missingGroups = $derived(groupNames(links).filter((name) => !has(`group:${name}`)));
@@ -929,7 +1077,7 @@
           <Icon name="plus" size={13} /> Kaart toevoegen
         </button>
         {#if adding}
-          <div class="menu" transition:drop>
+          <div class="menu" class:wide={!pickingGroup} transition:drop>
             {#if pickingGroup}
               <button class="menu-back" onclick={() => (pickingGroup = false)}>
                 <Icon name="chevronLeft" size={13} /> Kies een map
@@ -943,14 +1091,21 @@
                 <p class="menu-note">Alle mappen staan er al. Een map ontstaat als je een link een map geeft.</p>
               {/each}
             {:else}
-              {#each CHOICES as choice (choice.kind)}
-                <button class="choice" disabled={chosen(choice.kind)} onclick={() => choose(choice.kind)}>
-                  <span class="choice-tile" data-color={choice.color}><Icon name={choice.icon} size={16} /></span>
-                  <span class="choice-text">
-                    <strong>{choice.label}</strong>
-                    <span>{chosen(choice.kind) ? "Staat er al" : choice.hint}</span>
-                  </span>
-                </button>
+              {#each CHOICE_GROUPS as group (group.title)}
+                <p class="group-title">{group.title}</p>
+                <div class="choice-grid">
+                  {#each group.choices as choice (choice.kind)}
+                    {@const there = chosen(choice.kind)}
+                    <button class="choice" class:there disabled={there} onclick={() => choose(choice.kind)}>
+                      <span class="choice-tile" data-color={choice.color}><Icon name={choice.icon} size={16} /></span>
+                      <span class="choice-text">
+                        <strong>{choice.label}</strong>
+                        <span>{there ? "Staat er al" : choice.hint}</span>
+                      </span>
+                      {#if there}<span class="choice-check"><Icon name="check" size={13} /></span>{/if}
+                    </button>
+                  {/each}
+                </div>
               {/each}
             {/if}
           </div>
@@ -1012,7 +1167,7 @@
           </div>
         {/if}
       </div>
-      <button class="pencil" title="Start aanpassen" aria-label="Start aanpassen" onclick={startEditing}>
+      <button class="pencil" title="{HOME_NAME} aanpassen" aria-label="{HOME_NAME} aanpassen" onclick={startEditing}>
         <Icon name="pencil" size={14} />
       </button>
     {/if}
@@ -1120,9 +1275,22 @@
           </div>
         {:else if kind === "photo"}
           {#if photoUrl}
-            <div class="photo" style="background-image: url({photoUrl})" role="img" aria-label="Je achtergrond"></div>
+            {@const focus = focusOf(card)}
+            <div
+              class="photo"
+              style="background-image: url({photoUrl}); background-position: {focus[0]}% {focus[1]}%"
+              role="img"
+              aria-label="Je achtergrond"
+            ></div>
             <!-- Nooit tekst rechtstreeks op de foto: het onderschrift staat op een eigen vlak. -->
             <span class="caption">Je achtergrond</span>
+            {#if editing}
+              <!-- Staat er al als de bewerkmodus opengaat, zodat er bij het vastpakken niets bijkomt. -->
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <span class="pan" title="Sleep om de foto te verschuiven" onpointerdown={(event) => panDown(event, card)}>
+                <Icon name="move" size={15} />
+              </span>
+            {/if}
           {:else}
             <div class="photo empty">
               <button class="btn small" onclick={onphoto}>Kies een foto</button>
@@ -1241,7 +1409,12 @@
               <span class="hours-big">{hoursText(work.week_done + work.week_planned)}</span>
               <span class="quiet">deze week{work.week_planned > 0 && work.week_done > 0 ? `, ${hoursText(work.week_done)} gedaan` : ""}</span>
             </div>
-            <p class="count-row"><span>Deze maand</span><span class="quiet">{hoursText(work.month_done + work.month_planned)}</span></p>
+            <p class="count-row" title={wage ? "Een schatting: de uren van deze maand maal je uurloon" : undefined}>
+              <span>Deze maand</span>
+              <span class="quiet">
+                {hoursText(work.month_done + work.month_planned)}{wage ? ` · ≈ ${euroText(earned(work.month_done + work.month_planned, wage))}` : ""}
+              </span>
+            </p>
             <p class="count-row">
               <span>Dit jaar</span>
               <span class="quiet">{hoursText(work.year_done + work.year_planned)}{hourLimit ? ` van ${hourLimit} u` : ""}</span>
@@ -1253,7 +1426,11 @@
                 <span class="hours-planned" style="width: {(share.planned * 100).toFixed(1)}%"></span>
               </span>
             {/if}
-            {#if card.h >= 3}<p class="quiet">Telt de shiften met een sjabloon van de soort Werk in je agenda.</p>{/if}
+            {#if card.h >= 3}
+              <p class="quiet">
+                Telt de shiften van de soort Werk in je agenda.{wage ? "" : " Vul je uurloon in (potloodje) voor een schatting van wat je verdient."}
+              </p>
+            {/if}
           {/if}
         {:else if kind === "notes"}
           <textarea
@@ -1266,6 +1443,61 @@
             oninput={notesTyped}
             onblur={saveNotes}
           ></textarea>
+        {:else if kind === "todo"}
+          <div class="task-head">
+            <h2><span class="mini" data-color="green"><Icon name="checklist" size={11} /></span> Taken</h2>
+            <span class="task-days">
+              <button class="task-nav" aria-label="Vorige dag" title="Vorige dag" disabled={taskStep <= -TASK_DAYS_KEPT} onclick={() => (taskStep -= 1)}>
+                <Icon name="chevronLeft" size={12} />
+              </button>
+              <button
+                class="task-day"
+                class:other={taskStep !== 0}
+                title={taskStep === 0 ? undefined : "Terug naar vandaag"}
+                onclick={() => (taskStep = 0)}>{dayLabel(taskDate, today)}</button
+              >
+              <button class="task-nav" aria-label="Volgende dag" title="Volgende dag" disabled={taskStep >= TASK_DAYS_AHEAD} onclick={() => (taskStep += 1)}>
+                <Icon name="chevronRight" size={12} />
+              </button>
+            </span>
+          </div>
+          <div class="task-list">
+            {#each tasks as task, index (index)}
+              <div class="task" class:done={task.done}>
+                <button
+                  class="task-tick"
+                  role="checkbox"
+                  aria-checked={task.done}
+                  aria-label={task.text}
+                  onclick={() => saveTasks(toggleTask(taskLists, taskDate, index))}
+                >
+                  <Icon name="check" size={10} />
+                </button>
+                <span class="task-text" title={task.text}>{task.text}</span>
+                <button class="task-del" aria-label="Taak weghalen" title="Weghalen" onclick={() => saveTasks(removeTask(taskLists, taskDate, index))}>
+                  <Icon name="close" size={11} />
+                </button>
+              </div>
+            {:else}
+              {#if extras}<p class="quiet">{taskStep === 0 ? "Nog niets voor vandaag" : "Niets op deze dag"}</p>{/if}
+            {/each}
+          </div>
+          {#if leftOpen}
+            {@const from = leftOpen.date}
+            <button class="task-carry" onclick={() => saveTasks(carryOver(taskLists, from, today))}>
+              {leftOpen.count} nog open van {dayLabel(from, today).toLowerCase()}: neem over
+            </button>
+          {/if}
+          <input
+            class="task-new"
+            type="text"
+            placeholder={tasks.length >= MAX_TASKS ? "De lijst is vol" : "Nieuwe taak"}
+            aria-label="Nieuwe taak"
+            maxlength={MAX_TASK_TEXT}
+            disabled={!extras || tasks.length >= MAX_TASKS}
+            bind:value={taskDraft}
+            onkeydown={taskKey}
+          />
         {:else if kind === "roll"}
           {#if rollId !== null}
             {#if rollUrls[rollId]}
@@ -1325,7 +1557,7 @@
 
     {#if ready && visible.length === 0 && !editing}
       <div class="empty-start">
-        <p><strong>Start is nog leeg</strong></p>
+        <p><strong>{HOME_NAME} is nog leeg</strong></p>
         <p class="quiet">Zet hier je deadlines, je dag en de sites die je vaak opent.</p>
         <button class="btn primary" onclick={() => (startEditing(), (adding = true))}>
           <Icon name="plus" size={13} /> Kaart toevoegen
@@ -1396,6 +1628,10 @@
                 Jaarlimiet
                 <input class="input" type="number" min="0" max="5000" step="1" value={hourLimit ?? ""} placeholder="geen" onchange={saveHourLimit} />
                 uur
+              </label>
+              <label class="dock-field">
+                Uurloon €
+                <input class="input" type="number" min="0" max="200" step="0.01" value={wage ?? ""} placeholder="geen" onchange={saveWage} />
               </label>
             {/if}
             {#if kind === "roll"}
@@ -1591,6 +1827,30 @@
     width: 320px;
   }
 
+  /* Kaart toevoegen: twee kolommen per groep. Past het niet in een laag venster, dan schuift het. */
+  .menu.wide {
+    width: 452px;
+    max-height: min(560px, calc(100vh - 150px));
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .choice-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+  }
+
+  .choice {
+    min-width: 0;
+  }
+
+  /* Staat er al: het vinkje zegt het, de kaart zelf blijft leesbaar. */
+  .choice-check {
+    margin-left: auto;
+    color: var(--label-2);
+  }
+
   .result,
   .choice,
   .menu-back {
@@ -1610,7 +1870,7 @@
   }
 
   .choice:disabled {
-    opacity: 0.45;
+    opacity: 0.55;
     cursor: default;
   }
 
@@ -1694,8 +1954,15 @@
     display: flex;
     flex-direction: column;
     gap: 1px;
+    min-width: 0;
     font-size: 12px;
     color: var(--label-2);
+  }
+
+  .choice-text span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .choice-text strong {
@@ -2423,6 +2690,199 @@
 
   .card[data-style="solid"] .notes-text::placeholder {
     color: var(--label-2);
+  }
+
+  /* Het handvat om de foto in haar kaart te verschuiven: een eigen dicht vlakje in het midden. */
+  .pan {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    margin: auto;
+    border-radius: 50%;
+    background: var(--bg-card);
+    color: var(--label);
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .pan:active {
+    cursor: grabbing;
+  }
+
+  /* Takenlijst */
+  .task-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .task-days {
+    display: flex;
+    align-items: center;
+    gap: 1px;
+  }
+
+  .task-nav,
+  .task-del {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    color: var(--label-2);
+  }
+
+  .task-nav:hover:not(:disabled),
+  .task-del:hover {
+    background: var(--bg-control);
+    color: var(--label);
+  }
+
+  .task-nav:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .task-day {
+    min-width: 58px;
+    padding: 2px 4px;
+    border: none;
+    border-radius: 6px;
+    background: none;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--label-2);
+  }
+
+  /* Een andere dag dan vandaag: de kleur zegt dat een klik je terugbrengt. */
+  .task-day.other {
+    color: var(--accent-text);
+  }
+
+  .task-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+
+  .task {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 24px;
+  }
+
+  .task-tick {
+    display: grid;
+    place-items: center;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    padding: 0;
+    border: 1.5px solid var(--card-color);
+    border-radius: 50%;
+    background: none;
+    color: transparent;
+  }
+
+  .task-tick:hover {
+    color: var(--card-color);
+  }
+
+  .task.done .task-tick {
+    background: var(--card-color);
+    color: #fff;
+  }
+
+  .card[data-style="solid"] .task-tick {
+    border-color: var(--on-card);
+  }
+
+  .card[data-style="solid"] .task-tick:hover {
+    color: var(--on-card);
+  }
+
+  .card[data-style="solid"] .task.done .task-tick {
+    background: var(--on-card);
+    color: var(--card-color);
+  }
+
+  .task-text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 13px;
+  }
+
+  .task.done .task-text {
+    text-decoration: line-through;
+    color: var(--label-2);
+  }
+
+  /* Het kruisje komt pas bij de taak onder de muis (of met Tab). */
+  .task-del {
+    opacity: 0;
+  }
+
+  .task:hover .task-del,
+  .task-del:focus-visible {
+    opacity: 1;
+  }
+
+  .task-carry {
+    align-self: flex-start;
+    max-width: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+    font-size: 12px;
+    color: var(--accent-text);
+    text-align: left;
+  }
+
+  .task-carry:hover {
+    text-decoration: underline;
+  }
+
+  .task-new {
+    flex-shrink: 0;
+    height: 28px;
+    box-sizing: border-box;
+    padding: 0 9px;
+    border: none;
+    border-radius: 8px;
+    outline: none;
+    background: var(--bg-control);
+    font: inherit;
+    font-size: 13px;
+    color: inherit;
+  }
+
+  .task-new::placeholder {
+    color: var(--placeholder);
+  }
+
+  .card[data-style="solid"] .task-new::placeholder {
+    color: var(--label-2);
+  }
+
+  .task-new:focus-visible {
+    box-shadow: inset 0 0 0 1.5px var(--accent-text);
   }
 
   /* Fotorol: zelfde vak als de fotokaart, met twee pijltjes. */

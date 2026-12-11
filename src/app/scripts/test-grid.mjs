@@ -6,15 +6,28 @@ import { fitColumns, firstFree, moveCard, overlaps, placeAll, resizeCard, rowsUs
 import { dominantColor, textOn } from "../src/lib/tone.ts";
 import { ago, mixSources, newsSlot, pickNews } from "../src/lib/news.ts";
 import {
+  MAX_TASKS,
+  addTask,
   barHeight,
   busiest,
   busyDays,
+  carryOver,
   daysUntil,
+  earned,
+  euroText,
+  hoursData,
   hoursText,
   limitShare,
+  openBefore,
   parseCountdowns,
   parseHourLimit,
+  parseTasks,
+  parseWage,
+  removeTask,
   rollIndex,
+  shiftDate,
+  tasksJson,
+  toggleTask,
   untilText,
   upcoming,
 } from "../src/lib/cards.ts";
@@ -231,4 +244,102 @@ test("de fotorol schuift elk kwartier een foto op", () => {
   assert.equal(rollIndex(at("2026-12-09T10:15:00Z"), 0, 3), (first + 1) % 3);
   assert.equal(rollIndex(at("2026-12-09T10:00:00Z"), -1, 3), (first + 2) % 3);
   assert.equal(rollIndex(at("2026-12-09T10:00:00Z"), 5, 0), 0);
+});
+
+// ---- Werkuren: uurloon ----
+
+test("het uurloon en de limiet staan samen in een tekst", () => {
+  const saved = hoursData(475, 14.5);
+  assert.equal(parseHourLimit(saved), 475);
+  assert.equal(parseWage(saved), 14.5);
+  assert.equal(parseHourLimit(hoursData(null, 12)), null);
+});
+
+test("geen of een onmogelijk uurloon geeft geen schatting", () => {
+  assert.equal(parseWage(null), null);
+  assert.equal(parseWage(JSON.stringify({ limit: 650 })), null);
+  assert.equal(parseWage(JSON.stringify({ wage: -3 })), null);
+  assert.equal(parseWage(JSON.stringify({ wage: 5000 })), null);
+  assert.equal(parseWage("kapot"), null);
+});
+
+test("verdiend is uren maal uurloon, in hele euro", () => {
+  assert.equal(earned(90, 14), 21);
+  assert.equal(earned(0, 14), 0);
+  assert.equal(euroText(431), "€ 431");
+  assert.equal(euroText(1250), "€ 1.250");
+});
+
+// ---- Takenlijst ----
+
+test("een taak komt onderaan de lijst van haar dag", () => {
+  let lists = addTask({}, "2026-12-11", "  Verslag nalezen  ");
+  lists = addTask(lists, "2026-12-11", "Boek terugbrengen");
+  assert.deepEqual(lists["2026-12-11"], [
+    { text: "Verslag nalezen", done: false },
+    { text: "Boek terugbrengen", done: false },
+  ]);
+});
+
+test("een lege taak of een volle lijst verandert niets", () => {
+  const lists = { "2026-12-11": Array.from({ length: MAX_TASKS }, (_, index) => ({ text: `taak ${index}`, done: false })) };
+  assert.equal(addTask(lists, "2026-12-11", "nog een"), lists);
+  assert.equal(addTask(lists, "2026-12-12", "   "), lists);
+});
+
+test("afvinken en weghalen raken alleen die ene taak", () => {
+  const lists = { "2026-12-10": [{ text: "a", done: false }, { text: "b", done: false }] };
+  const ticked = toggleTask(lists, "2026-12-10", 1);
+  assert.deepEqual(ticked["2026-12-10"].map((task) => task.done), [false, true]);
+  assert.deepEqual(toggleTask(ticked, "2026-12-10", 1), lists);
+  assert.deepEqual(removeTask(lists, "2026-12-10", 0)["2026-12-10"], [{ text: "b", done: false }]);
+  assert.equal(toggleTask(lists, "2026-12-10", 7), lists);
+});
+
+test("shiftDate gaat over een maand en een jaar heen", () => {
+  assert.equal(shiftDate("2026-12-31", 1), "2027-01-01");
+  assert.equal(shiftDate("2026-03-01", -1), "2026-02-28");
+  assert.equal(shiftDate("2026-12-11", 0), "2026-12-11");
+});
+
+test("wat bewaard is komt er hetzelfde weer uit, zonder lege of kapotte dagen", () => {
+  const lists = { "2026-12-10": [{ text: "a", done: true }], "2026-12-11": [] };
+  const json = tasksJson(lists, "2026-12-11");
+  assert.deepEqual(parseTasks(json), { "2026-12-10": [{ text: "a", done: true }] });
+  assert.deepEqual(parseTasks("kapot"), {});
+  assert.deepEqual(parseTasks(JSON.stringify({ days: { gisteren: [{ text: "a" }], "2026-12-11": [{ text: "" }, 4, { text: "b" }] } })), {
+    "2026-12-11": [{ text: "b", done: false }],
+  });
+});
+
+test("lijsten ouder dan zestig dagen vallen weg bij het bewaren", () => {
+  const lists = { "2026-09-01": [{ text: "oud", done: false }], "2026-12-01": [{ text: "nieuw", done: false }] };
+  assert.deepEqual(Object.keys(parseTasks(tasksJson(lists, "2026-12-11"))), ["2026-12-01"]);
+});
+
+test("te veel tekst: de oudste dagen vallen eerst weg", () => {
+  const long = "x".repeat(120);
+  const lists = {};
+  for (let day = 0; day < 40; day++) {
+    lists[shiftDate("2026-12-11", -day)] = Array.from({ length: 10 }, () => ({ text: long, done: false }));
+  }
+  const json = tasksJson(lists, "2026-12-11");
+  assert.ok(new TextEncoder().encode(json).length <= 18_000);
+  const kept = Object.keys(parseTasks(json));
+  assert.ok(kept.includes("2026-12-11"));
+  assert.ok(!kept.includes(shiftDate("2026-12-11", -39)));
+});
+
+test("openBefore vindt de laatste dag met iets open, en carryOver verhuist het naar vandaag", () => {
+  const lists = {
+    "2026-12-08": [{ text: "heel oud", done: false }],
+    "2026-12-10": [{ text: "klaar", done: true }, { text: "open", done: false }],
+    "2026-12-11": [{ text: "vandaag", done: false }],
+  };
+  assert.deepEqual(openBefore(lists, "2026-12-11"), { date: "2026-12-10", count: 1 });
+  const moved = carryOver(lists, "2026-12-10", "2026-12-11");
+  assert.deepEqual(moved["2026-12-10"], [{ text: "klaar", done: true }]);
+  assert.deepEqual(moved["2026-12-11"].map((task) => task.text), ["vandaag", "open"]);
+  assert.deepEqual(openBefore(moved, "2026-12-11"), { date: "2026-12-08", count: 1 });
+  assert.equal(openBefore({ "2026-12-11": [{ text: "x", done: false }] }, "2026-12-11"), null);
 });
