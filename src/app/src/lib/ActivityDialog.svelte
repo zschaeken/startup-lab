@@ -58,6 +58,10 @@
   // Sjabloon dat al bewaard is. Mislukt daarna de activiteit, dan maakt opnieuw proberen geen tweede.
   let savedTemplate: Template | null = null;
   let moreOpen = $state(false);
+  // Het menu "Meer" hangt links onder zijn knop. Staat de knop te ver naar rechts, dan zou het
+  // menu buiten het venster vallen: dan hangt het aan de rechterkant van de knop.
+  const MENU_WIDTH = 200;
+  let menuAtEnd = $state(false);
   let confirmDelete = $state(false);
   let saving = $state(false);
   let formError = $state<string | null>(null);
@@ -170,6 +174,13 @@
     }
   }
 
+  function toggleMore(event: MouseEvent) {
+    const button = event.currentTarget as HTMLElement;
+    const form = button.closest("form");
+    if (form) menuAtEnd = button.getBoundingClientRect().left + MENU_WIDTH > form.getBoundingClientRect().right - 12;
+    moreOpen = !moreOpen;
+  }
+
   // Escape sluit eerst het menu "Meer" en pas daarna het venster.
   function escape() {
     if (moreOpen) moreOpen = false;
@@ -203,11 +214,11 @@
         </button>
       {/each}
       <div class="more">
-        <button type="button" class="chip" aria-expanded={moreOpen} onclick={() => (moreOpen = !moreOpen)}>
+        <button type="button" class="chip" aria-expanded={moreOpen} onclick={toggleMore}>
           Meer <Icon name="chevronDown" size={12} />
         </button>
         {#if moreOpen}
-          <div class="menu" transition:drop>
+          <div class="menu" class:end={menuAtEnd} style="width: {MENU_WIDTH}px" transition:drop>
             {#each more as entry (entry.id)}
               <button type="button" data-color={entry.color} onclick={() => pick(entry.id)}>
                 <span class="dot"></span>{entry.name}
@@ -399,11 +410,16 @@
     z-index: 2;
     display: flex;
     flex-direction: column;
-    min-width: 180px;
+    box-sizing: border-box;
     padding: 4px;
     border-radius: 10px;
     background: var(--bg-card);
     box-shadow: var(--shadow-popover);
+  }
+
+  .menu.end {
+    left: auto;
+    right: 0;
   }
 
   .menu button {
@@ -438,8 +454,9 @@
     gap: 6px;
   }
 
+  /* Breed genoeg voor de langste datum ("zo 13 dec 2026") zonder puntjes. */
   .date {
-    width: 120px;
+    width: 130px;
   }
 
   .time {

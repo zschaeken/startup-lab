@@ -58,9 +58,17 @@
     noteEl.style.height = `${noteEl.scrollHeight}px`;
   }
 
+  // Wat het laatst bewaard is, zodat dezelfde tekst niet twee keer bewaard wordt.
+  // svelte-ignore state_referenced_locally
+  let savedNote = item.description ?? "";
+
   function saveNote() {
-    if (!isActivity || note.trim() === (item.description ?? "").trim()) return;
-    onnote(item, selection.date, note);
+    // Het veld verliest zijn focus ook op het moment dat de kaart sluit. Dan is er geen
+    // selectie meer, en is de notitie al bewaard door `close`.
+    const open = selection as typeof selection | null;
+    if (!open || open.item.activity_id === null || note.trim() === savedNote.trim()) return;
+    savedNote = note;
+    onnote(open.item, open.date, note);
   }
 
   function close() {

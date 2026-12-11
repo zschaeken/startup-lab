@@ -13,6 +13,19 @@ Format:
 
 ---
 
+## 2026-12-11: Three reports from Zjef: all three were the demo, plus two real small fixes
+- What Zjef reported after trying the app in the browser pane (demo data): a drag in the month to another week does not work, he cannot add a note to an activity, he cannot make a sjabloon.
+- Cause: the demo (`dev/mock.ts`), not the app. The demo answered `add_activities`, `update_activity` and `save_template` with nothing, so an activity, a note or a sjabloon never appeared (and "Bewaar als sjabloon" crashed on the empty answer). A move was only worked out inside the week it started in, so a block dragged to another week vanished. The Rust side of all three was read again and is right (`plan_activities`, `plan_edit`, `clean_template`, `plan_move`, `move_item`), and every command the window calls is registered in `lib.rs` (51 used, none missing).
+- Fix in the demo: it now remembers what you do until a reload, like the database does. Added activities (also weekly), changes per item key (`changes`: day, hours, title, place, note, valid in every week and month), sjablonen (add, change, delete, a double name is refused). Same rules and messages as hub-core where it matters (`timePair`, `repeatDates`).
+- Real fix 1: closing an activity card with Escape while the cursor was in the note gave an error in the console ("Cannot read properties of null"). The note field loses focus at the moment the card closes and tried to save again without a selection. `saveNote` in `EventPopover.svelte` now checks the selection and remembers what it saved last.
+- Real fix 2: in "Nieuwe activiteit" the menu "Meer" could stick out of the window (a scroll bar appeared). It now hangs from the right side of its button when there is no room (`toggleMore`, fixed width of 200 px). The date field is 130 px so "zo 13 dec 2026" is not cut off.
+- Words: three messages of hub-core said "template", now "sjabloon".
+- New: `npm run check:demo` (`scripts/check-demo.mjs` with the helper `scripts/edge.mjs`). It drives a headless Edge through 23 steps on the demo: drag to another day and hour, Ctrl Z, resize by both edges, an activity without an hour to an hour, trash and back, deadline tick and "Klaar", add with a note, change the note in the card, Aanpassen, Bewaar als sjabloon, an activity from a sjabloon with and without hours, a double sjabloon, month lines, a month drag to another week, double-click on a Sunday, sjablonen in Instellingen (add, rename, delete), Kaart toevoegen with the to-do card, and the photo background without live blur. Every step also fails on a console error. The dev server must be running.
+- Checked: `npm run check:demo` 23 of 23, `npm run check` 0 errors, `npm test` 33 pass. By hand in the browser pane: month drag to another week (with an hour and without), Ctrl Z, add with note and sjabloon, note kept after closing the card.
+- Not checked: the three things in the real app. They need a build (see the next entry).
+- Files: src/app/src/lib/dev/mock.ts, src/app/src/lib/{EventPopover,ActivityDialog}.svelte, src/app/scripts/{check-demo,edge}.mjs, src/app/package.json, src/crates/hub-core/src/store.rs, CLAUDE.md
+- Next: build, install with `scripts\install-local.cmd`, and try the three things in the installed app.
+
 ## 2026-12-11: Feedback round, part 2: Home, card picker, photo position, to-do card, earnings
 - Why: the second part of Zjef's list: everything on the start page. No Rust in this part.
 - Name: the place "Start" is called "Home" in the app (Zjef: "Home denk ik"). One constant `HOME_NAME` in `brand.ts`, used by the sidebar, the pencil, the empty page and the search action. Code names (`StartPage`, `start_layout`) and the download page stay as they are: the page describes release v0.1.0, where the place is still called Start. Change the page with the next release.

@@ -1,0 +1,336 @@
+// Loopt de schermen door in een onzichtbare Edge, met de demo-gegevens uit src/lib/dev/mock.ts:
+// slepen, uitrekken, prullenbak, notitie, sjabloon, deadlines, maand, Instellingen en Home.
+// Zo zie je na een wijziging in een minuut of alles nog werkt, zonder een zware build.
+//
+// Gebruik: start eerst `npm run dev`, daarna `npm run check:demo`.
+// Het script test alleen de vensterkant. Wat Rust doet, testen de tests van hub-core.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { open, sleep } from "./edge.mjs";
+
+// Een leeg profiel per keer, zodat een vorige run niets achterlaat.
+const profile = mkdtempSync(join(tmpdir(), "onefold-check-"));
+const b = await open(profile, 1280, 800);
+const URL = "http://localhost:1420/?demo=full";
+let failed = 0;
+
+const q = (value) => JSON.stringify(value);
+// Een element waarvan de tekst, de titel of het aria-label het stuk tekst bevat.
+const pick = (sel, text) =>
+  `[...document.querySelectorAll(${q(sel)})].find((x) => [x.textContent, x.title, x.getAttribute("aria-label")].some((t) => (t ?? "").includes(${q(text)})))`;
+const has = (sel, text) => b.ev(`!!${pick(sel, text)}`);
+const count = (sel) => b.ev(`document.querySelectorAll(${q(sel)}).length`);
+const rectOf = (sel, text) =>
+  b.ev(`(() => { const el = ${pick(sel, text)}; if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, cx: r.x + r.width / 2, cy: r.y + r.height / 2 }; })()`);
+const clickOn = async (sel, text, wait = 700) => {
+  const found = await b.ev(`(() => { const el = ${pick(sel, text)}; if (!el) return false; el.click(); return true; })()`);
+  if (!found) throw new Error(`niet gevonden: ${sel} "${text}"`);
+  await sleep(wait);
+};
+const fill = (sel, value) =>
+  b.ev(`(() => { const el = document.querySelector(${q(sel)}); if (!el) throw new Error("geen veld ${sel}"); el.focus(); el.value = ${q(value)}; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+const key = async (name, code, extra = {}) => {
+  await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: name, code: name, windowsVirtualKeyCode: code, ...extra });
+  await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: name, code: name, windowsVirtualKeyCode: code, ...extra });
+};
+const dragTo = async (x1, y1, x2, y2) => {
+  await b.mouse("mouseMoved", x1, y1);
+  await b.press(x1, y1);
+  for (let i = 1; i <= 10; i++) {
+    await b.drag(x1 + ((x2 - x1) * i) / 10, y1 + ((y2 - y1) * i) / 10);
+    await sleep(25);
+  }
+  await sleep(120);
+  await b.release(x2, y2);
+  await sleep(900);
+};
+const dbl = async (x, y) => {
+  await b.mouse("mouseMoved", x, y);
+  for (const n of [1, 2]) {
+    await b.mouse("mousePressed", x, y, { button: "left", buttons: 1, clickCount: n });
+    await b.mouse("mouseReleased", x, y, { button: "left", buttons: 0, clickCount: n });
+  }
+  await sleep(900);
+};
+const expect = (ok, what) => {
+  if (!ok) throw new Error(what);
+};
+const step = async (name, fn) => {
+  try {
+    await fn();
+    console.log("ok   ", name);
+    const seen = await b.ev(`(() => { const e = window.__errs ?? []; window.__errs = []; return e; })()`);
+    if (seen.length) { failed++; console.log("   CONSOLE na deze stap:", seen.join(" || ")); }
+  } catch (e) {
+    failed++;
+    console.log("FOUT ", name, "->", String(e.message ?? e).slice(0, 300));
+    // Een open venster of kaart mag de volgende stap niet in de weg zitten.
+    await key("Escape", 27);
+    await sleep(400);
+    await key("Escape", 27);
+    await sleep(400);
+  }
+};
+const errors = () => b.ev(`window.__errs ?? []`);
+const blocks = () => b.ev(`[...document.querySelectorAll(".block")].map((x) => x.getAttribute("aria-label") ?? x.title ?? x.textContent.trim())`);
+const columnOf = (label) =>
+  b.ev(`(() => { const el = ${pick(".block", label)}; return el ? [...document.querySelectorAll(".column")].indexOf(el.closest(".column")) : -1; })()`);
+const openAgenda = async () => {
+  await clickOn(".sidebar button, nav button, aside button", "Agenda", 1300);
+};
+
+try {
+  await b.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.__errs = []; window.addEventListener("error", (e) => window.__errs.push(String(e.message))); window.addEventListener("unhandledrejection", (e) => window.__errs.push("rejection: " + String(e.reason))); const ce = console.error; console.error = (...a) => { window.__errs.push(a.map(String).join(" ").slice(0, 300)); ce(...a); };`,
+  });
+  await b.go(URL);
+  await b.go(URL);
+
+  await step("Home laadt met kaarten en de naam Home", async () => {
+    expect((await count(".grid .card")) >= 4, "te weinig kaarten");
+    expect(await has("button", "Home"), "geen knop Home in de zijbalk");
+    expect(!(await has(".sidebar button, aside button", "Start")), "er staat nog Start in de zijbalk");
+  });
+
+  await openAgenda();
+  let hour = 0;
+  await step("Week: blokken staan er", async () => {
+    const r = await rectOf(".block", "Data Science, 08:30 - 10:30");
+    expect(r, "blok Data Science niet gevonden: " + (await blocks()).join(" | "));
+    hour = r.h / 2;
+  });
+
+  await step("Week: blok naar een andere dag en een ander uur slepen", async () => {
+    const r = await rectOf(".block", "Kort overleg, 13:00 - 13:30");
+    const cols = await b.ev(`[...document.querySelectorAll(".column")].map((c) => { const r = c.getBoundingClientRect(); return r.x + r.width / 2; })`);
+    await dragTo(r.cx, r.cy, cols[4], r.cy + hour * 2);
+    expect(await has(".block", "Kort overleg, 15:00 - 15:30"), "niet op 15:00: " + (await blocks()).filter((t) => t.includes("Kort")).join(" | "));
+    expect((await columnOf("Kort overleg")) === 4, "niet op vrijdag");
+    expect(await has("*", "Ongedaan maken"), "geen balk Ongedaan maken");
+  });
+
+  await step("Week: Ctrl Z zet het blok terug", async () => {
+    await key("z", 90, { modifiers: 2 });
+    await sleep(900);
+    expect(await has(".block", "Kort overleg, 13:00 - 13:30"), "niet terug op 13:00");
+    expect((await columnOf("Kort overleg")) === 2, "niet terug op woensdag");
+  });
+
+  await step("Week: blok langer trekken aan de onderrand", async () => {
+    const r = await rectOf(".block", "Kort overleg, 13:00 - 13:30");
+    await dragTo(r.cx, r.y + r.h - 2, r.cx, r.y + r.h - 2 + hour);
+    expect(await has(".block", "Kort overleg, 13:00 - 14:30"), "einde niet 14:30: " + (await blocks()).filter((t) => t.includes("Kort")).join(" | "));
+  });
+
+  await step("Week: blok korter trekken aan de bovenrand", async () => {
+    const r = await rectOf(".block", "Kort overleg, 13:00 - 14:30");
+    await dragTo(r.cx, r.y + 2, r.cx, r.y + 2 + hour / 2);
+    expect(await has(".block", "Kort overleg, 13:30 - 14:30"), "begin niet 13:30: " + (await blocks()).filter((t) => t.includes("Kort")).join(" | "));
+  });
+
+  await step("Week: activiteit zonder uur naar een uur slepen", async () => {
+    const r = await rectOf(".chip.movable", "Winkel");
+    expect(r, "geen activiteit zonder uur");
+    const col = await b.ev(`(() => { const r = document.querySelectorAll(".column")[3].getBoundingClientRect(); return { cx: r.x + r.width / 2, y: r.y }; })()`);
+    const ref = await rectOf(".block", "Data Science, 08:30 - 12:30");
+    await dragTo(r.cx, r.cy, col.cx, ref.y + ref.h + hour * 1.5);
+    const mine = (await blocks()).filter((t) => t.startsWith("Winkel"));
+    expect(mine.length === 2, "geen tweede blok Winkel: " + mine.join(" | "));
+  });
+
+  await step("Week: blok naar de prullenbak en terug", async () => {
+    const r = await rectOf(".block", "Tandarts");
+    const bin = await rectOf("button", "Prullenbak");
+    await dragTo(r.cx, r.cy, bin.cx, bin.cy);
+    expect(!(await has(".block", "Tandarts")), "Tandarts staat er nog");
+    await clickOn("button", "Ongedaan maken", 900);
+    expect(await has(".block", "Tandarts"), "Tandarts kwam niet terug");
+  });
+
+  await step("Deadline afvinken in de zijbalk", async () => {
+    const before = await count(".deadline.done");
+    await b.ev(`document.querySelector(".deadline .tick").click()`);
+    await sleep(800);
+    expect((await count(".deadline.done")) === before + 1, "geen deadline doorstreept");
+    await b.ev(`document.querySelector(".deadline.done .tick").click()`);
+    await sleep(800);
+    expect((await count(".deadline.done")) === before, "afvinken gaat niet terug");
+  });
+
+  await step("Deadline: knop Klaar in de kaart", async () => {
+    await b.ev(`document.querySelector(".day-head .flag").click()`);
+    await sleep(900);
+    expect(await has(".popover button", "Klaar"), "geen knop Klaar");
+    await clickOn(".popover button", "Klaar", 900);
+    expect((await count(".flag.done")) >= 1, "vlagje niet op klaar");
+    await key("Escape", 27);
+    await sleep(600);
+  });
+
+  await step("Nieuwe activiteit zonder uur, met notitie", async () => {
+    await clickOn("button", "Activiteit toevoegen", 900);
+    await fill(".dialog input[placeholder^='Bv.']", "Test zonder uur");
+    await fill(".dialog textarea", "Eerste notitie");
+    await clickOn(".dialog button[type=submit]", "Toevoegen", 1100);
+    expect(!(await count(".dialog")), "venster bleef open: " + (await b.ev(`document.querySelector(".problem")?.textContent ?? ""`)));
+    expect(await has(".chip", "Test zonder uur"), "activiteit staat niet bovenaan de dag");
+  });
+
+  await step("Notitie staat in de kaart en is daar aan te passen", async () => {
+    await clickOn(".chip", "Test zonder uur", 900);
+    expect((await b.ev(`document.querySelector(".popover textarea")?.value`)) === "Eerste notitie", "notitie niet in de kaart");
+    await fill(".popover textarea", "Eerste notitie, aangevuld");
+    await key("Escape", 27);
+    await sleep(900);
+    await clickOn(".chip", "Test zonder uur", 900);
+    expect((await b.ev(`document.querySelector(".popover textarea")?.value`)) === "Eerste notitie, aangevuld", "aangepaste notitie niet bewaard");
+  });
+
+  await step("Aanpassen: titel, uren en notitie", async () => {
+    await clickOn(".popover button", "Aanpassen", 900);
+    expect((await b.ev(`document.querySelector(".dialog textarea")?.value`)) === "Eerste notitie, aangevuld", "notitie niet in het venster");
+    await fill(".dialog input[placeholder^='Bv.']", "Test met uur");
+    expect(await b.ev(`${pick(".dialog label.check", "Hele dag")}.querySelector("input").checked`), "Hele dag staat niet aan bij een activiteit zonder uur");
+    await b.ev(`${pick(".dialog label.check", "Hele dag")}.querySelector("input").click()`);
+    await sleep(300);
+    await fill(".dialog input[aria-label='Van']", "18:00");
+    await fill(".dialog input[aria-label='Tot']", "19:00");
+    await fill(".dialog textarea", "Tweede notitie");
+    await clickOn(".dialog button[type=submit]", "Bewaren", 1100);
+    expect(!(await count(".dialog")), "venster bleef open: " + (await b.ev(`document.querySelector(".problem")?.textContent ?? ""`)));
+    expect(await has(".block", "Test met uur, 18:00 - 19:00"), "blok niet gevonden: " + (await blocks()).filter((t) => t.includes("Test")).join(" | "));
+    await clickOn(".block", "Test met uur", 900);
+    expect((await b.ev(`document.querySelector(".popover textarea")?.value`)) === "Tweede notitie", "notitie na aanpassen fout");
+    await key("Escape", 27);
+    await sleep(600);
+  });
+
+  await step("Bewaar als sjabloon maakt een sjabloon", async () => {
+    await clickOn("button", "Activiteit toevoegen", 900);
+    await fill(".dialog input[placeholder^='Bv.']", "Bijles");
+    await b.ev(`${pick(".dialog label.check", "Bewaar als sjabloon")}.querySelector("input").click()`);
+    await sleep(300);
+    expect((await count(".dialog .dot-btn")) === 8, "geen kleurkeuze");
+    await clickOn(".dialog button[type=submit]", "Toevoegen", 1100);
+    expect(!(await count(".dialog")), "venster bleef open: " + (await b.ev(`document.querySelector(".problem")?.textContent ?? ""`)));
+    expect(await has(".chip", "Bijles"), "activiteit Bijles staat er niet");
+    await clickOn("button", "Activiteit toevoegen", 900);
+    await clickOn(".dialog .chip", "Meer", 500);
+    expect(await has(".dialog .menu button", "Bijles"), "sjabloon Bijles staat niet in het menu");
+    const menu = await b.rect(".dialog .menu");
+    const dialog = await b.rect(".dialog");
+    expect(menu.x >= dialog.x && menu.x + menu.w <= dialog.x + dialog.w, "menu Meer valt buiten het venster");
+  });
+
+  await step("Activiteit van een sjabloon zonder uren", async () => {
+    await clickOn(".dialog .menu button", "Bijles", 500);
+    await clickOn(".dialog button[type=submit]", "Toevoegen", 1100);
+    expect(!(await count(".dialog")), "venster bleef open: " + (await b.ev(`document.querySelector(".problem")?.textContent ?? ""`)));
+    expect((await b.ev(`[...document.querySelectorAll(".chip")].filter((x) => x.textContent.includes("Bijles")).length`)) === 2, "geen tweede Bijles");
+  });
+
+  await step("Activiteit van een sjabloon met uren (Winkel)", async () => {
+    const before = (await blocks()).filter((t) => t.startsWith("Winkel, 09:00 - 17:00")).length;
+    await clickOn("button", "Activiteit toevoegen", 900);
+    await clickOn(".dialog .chip", "Winkel", 400);
+    await clickOn(".dialog button[type=submit]", "Toevoegen", 1100);
+    expect(!(await count(".dialog")), "venster bleef open: " + (await b.ev(`document.querySelector(".problem")?.textContent ?? ""`)));
+    expect((await blocks()).filter((t) => t.startsWith("Winkel, 09:00 - 17:00")).length === before + 1, "geen blok Winkel erbij: " + (await blocks()).join(" | "));
+  });
+
+  await step("Dubbel sjabloon geeft een nette melding", async () => {
+    await clickOn("button", "Activiteit toevoegen", 900);
+    await fill(".dialog input[placeholder^='Bv.']", "Bijles");
+    await b.ev(`${pick(".dialog label.check", "Bewaar als sjabloon")}.querySelector("input").click()`);
+    await clickOn(".dialog button[type=submit]", "Toevoegen", 900);
+    const text = await b.ev(`document.querySelector(".problem")?.textContent ?? ""`);
+    expect(text.includes("sjabloon"), "geen melding: " + text);
+    await key("Escape", 27);
+    await sleep(600);
+    await b.ev(`${pick(".dialog button", "Annuleren")}?.click()`);
+    await sleep(600);
+  });
+
+  await step("Maand: zelfde stijl, regels staan er", async () => {
+    await clickOn(".seg button", "Maand", 1300);
+    expect((await count(".month .line")) > 20, "te weinig regels in de maand");
+  });
+
+  await step("Maand: regel naar een andere week slepen", async () => {
+    const info = await b.ev(`(() => { const days = [...document.querySelectorAll(".month .day")]; const from = days.findIndex((d) => !d.classList.contains("outside") && [...d.querySelectorAll(".line.movable .title")].some((t) => t.textContent === "Internet of Things" || t.textContent === "IT Project")); const line = [...days[from].querySelectorAll(".line.movable")].find((l) => ["Internet of Things", "IT Project"].includes(l.querySelector(".title").textContent)); const r = line.getBoundingClientRect(); const to = days[from + 11].getBoundingClientRect(); return { from, title: line.querySelector(".title").textContent, x: r.x + 20, y: r.y + r.height / 2, tx: to.x + to.width / 2, ty: to.y + to.height / 2 }; })()`);
+    await dragTo(info.x, info.y, info.tx, info.ty);
+    const where = await b.ev(`(() => { const days = [...document.querySelectorAll(".month .day")]; return { old: [...days[${info.from}].querySelectorAll(".line .title")].map((t) => t.textContent), now: [...days[${info.from + 11}].querySelectorAll(".line .title")].map((t) => t.textContent), more: days[${info.from + 11}].querySelector(".more")?.textContent ?? "" }; })()`);
+    expect(!where.old.includes(info.title), `${info.title} staat nog op de oude dag`);
+    expect(where.now.includes(info.title) || where.more !== "", `${info.title} staat niet op de nieuwe dag: ${where.now.join(", ")}`);
+    expect(await has("*", "Ongedaan maken"), "geen balk Ongedaan maken");
+  });
+
+  await step("Maand: dubbelklik op een zondag opent Nieuwe activiteit met die datum", async () => {
+    const day = await b.ev(`(() => { const days = [...document.querySelectorAll(".month .day")]; const el = days[20]; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height - 12, number: el.querySelector(".number").textContent }; })()`);
+    await dbl(day.x, day.y);
+    expect((await count(".dialog")) === 1, "geen venster");
+    const text = await b.ev(`document.querySelector(".dialog .date").innerText`);
+    expect(text.startsWith("zo ") && text.includes(` ${day.number} `), "verkeerde datum: " + text);
+    const fits = await b.ev(`(() => { const t = document.querySelector(".dialog .date .text"); return t.scrollWidth <= t.clientWidth; })()`);
+    expect(fits, "de datum wordt afgekapt");
+    await fill(".dialog input[placeholder^='Bv.']", "Zondag ding");
+    await clickOn(".dialog button[type=submit]", "Toevoegen", 1100);
+    expect(await has(".month .line", "Zondag ding"), "activiteit niet in de maand");
+  });
+
+  await step("Instellingen: nieuw sjabloon maken, aanpassen en verwijderen", async () => {
+    await clickOn("button", "Instellingen", 1300);
+    await clickOn("button", "Sjablonen", 700);
+    expect(await has(".row.link", "Bijles"), "sjabloon Bijles staat niet in Instellingen");
+    await clickOn(".row.add", "Nieuw sjabloon", 900);
+    await fill(".dialog input.input", "Zaalvoetbal");
+    await clickOn(".dialog button[type=submit]", "", 1100);
+    expect(!(await count(".dialog")), "venster bleef open: " + (await b.ev(`document.querySelector(".problem")?.textContent ?? ""`)));
+    expect(await has(".row.link", "Zaalvoetbal"), "nieuw sjabloon staat er niet");
+    await clickOn(".row.link", "Zaalvoetbal", 900);
+    await fill(".dialog input.input", "Zaalvoetbal 2");
+    await clickOn(".dialog button[type=submit]", "", 1100);
+    expect(await has(".row.link", "Zaalvoetbal 2"), "naam niet aangepast");
+    await clickOn(".row.link", "Zaalvoetbal 2", 900);
+    await clickOn(".dialog button", "Verwijderen", 600);
+    await clickOn(".dialog button.danger, .dialog .btn.danger", "erwijder", 1100);
+    expect(!(await has(".row.link", "Zaalvoetbal 2")), "sjabloon niet verwijderd");
+  });
+
+  await step("Terug naar Home: kaart toevoegen in groepen", async () => {
+    await clickOn("button", "Terug", 1300);
+    await clickOn(".sidebar button, nav button, aside button", "Home", 1300);
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(1200);
+    await clickOn("button", "Kaart toevoegen", 700);
+    for (const group of ["Je dag", "Werk en nieuws", "Foto's", "Links"]) expect(await has(".menu", group), "groep ontbreekt: " + group);
+    await clickOn(".menu button", "Taken", 900);
+    expect((await count(".card.todo")) === 1, "geen kaart Taken");
+    await clickOn("button", "Klaar", 900);
+    await fill(".card.todo .task-new", "Rugzak maken");
+    await key("Enter", 13);
+    await sleep(700);
+    expect(await has(".card.todo .task", "Rugzak maken"), "taak niet toegevoegd");
+    await b.ev(`${pick(".card.todo .task", "Rugzak maken")}.querySelector(".task-tick").click()`);
+    await sleep(600);
+    expect(await b.ev(`${pick(".card.todo .task", "Rugzak maken")}.className.includes("done")`), "taak niet afgevinkt");
+  });
+
+
+  await step("Foto als achtergrond: vaste vervaagde foto, geen live blur", async () => {
+    await b.go(URL + "&photo=clear");
+    await sleep(1500);
+    const info = await b.ev(`(() => { const app = document.querySelector(".app"); const cs = getComputedStyle(app); return { filter: cs.backdropFilter || cs.webkitBackdropFilter || "none", live: app.classList.contains("live-blur"), wall: !!document.querySelector(".wallpaper") }; })()`);
+    expect(info.filter === "none" && !info.live, "er staat nog een live blur op .app: " + JSON.stringify(info));
+  });
+} finally {
+  await b.close();
+}
+// Edge heeft even nodig om zijn profiel los te laten. Lukt het wissen niet, dan is dat geen ramp.
+await sleep(500);
+try {
+  rmSync(profile, { recursive: true, force: true });
+} catch {}
+console.log(failed === 0 ? "ALLES OK" : `${failed} FOUT`);
+process.exit(failed === 0 ? 0 : 1);

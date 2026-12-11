@@ -6,7 +6,7 @@
 //   full (standaard), late, many, empty, welcome, failed, syncfail, savefail
 //   show: een nette week zonder randgevallen, voor schermbeelden (de downloadpagina in site/)
 // Met `&photo=soft` of `&photo=clear` erbij krijgt de demo een getekende foto als achtergrond.
-import type { ColorName, DayView, FeedRow, Link, NewsItem, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
+import type { ActivityKind, ColorName, DayView, FeedRow, Link, NewsItem, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
 
 const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
 
@@ -183,50 +183,199 @@ function addLateLessons(day: DayView) {
   day.timed.push(lesson("Avondles twee", 1400, 1420, "green"), lesson("Avondles drie", 1420, 1439, "orange"));
 }
 
-// ---- Slepen en de prullenbak, nagespeeld ----
+// ---- Toevoegen, aanpassen, slepen en de prullenbak, nagespeeld ----
 // De echte app bewaart dit in de database. Hier onthouden we het tot de pagina herlaadt.
 type Known = { item: WeekItem; date: string };
 const known = new Map<string, Known>();
-const moves = new Map<string, { date: string; minute: number; end: number | null }>();
+// Wat de gebruiker veranderde aan iets dat al in de agenda stond: een andere dag, andere uren
+// of een andere tekst. Per sleutel, zodat het ook in een andere week of maand terugkomt.
+type Change = { date: string; start: number | null; end: number | null; fields: Partial<WeekItem> };
+const changes = new Map<string, Change>();
 // Wat de gebruiker in de demo aanduidde als "gaat niet door" (of, bij een deadline, "klaar").
 const marks = new Map<string, boolean>();
 const trashed = new Map<string, Known>();
+// Eigen activiteiten die in de demo zijn toegevoegd.
+const added: Known[] = [];
+let nextActivity = 1000;
 
 /** Een vaste sleutel per dag en plaats, zodat een verplaatsing een herlading overleeft. */
 function nameItems(day: DayView) {
   [...day.top, ...day.timed].forEach((entry, index) => {
-    const prefix = entry.activity_id !== null ? "activity" : "feed";
-    entry.item_key = `${prefix}:${day.date}:${index}`;
+    const own = entry.activity_id !== null;
+    entry.item_key = `${own ? "activity" : "feed"}:${day.date}:${index}`;
+    // Elke week toont dezelfde demo-activiteiten: een eigen nummer per dag houdt ze uit elkaar.
+    if (own) entry.activity_id = Number(day.date.replace(/-/g, "")) * 100 + index;
     known.set(entry.item_key, { item: entry, date: day.date });
   });
 }
 
-/** Haalt weg wat in de prullenbak ligt en zet versleepte blokken op hun nieuwe dag en uur. */
+/** Zet de toegevoegde activiteiten van deze dag erbij. */
+function addOwn(day: DayView) {
+  for (const { item: entry, date } of added) {
+    if (date !== day.date) continue;
+    (entry.start_minute === null ? day.top : day.timed).push({ ...entry });
+  }
+}
+
+/** Het item zoals het nu in de agenda staat: de basis met wat de gebruiker eraan veranderde. */
+function shown(key: string): Known | null {
+  const base = known.get(key);
+  if (!base) return null;
+  const change = changes.get(key);
+  if (!change) return base;
+  const entry: WeekItem = { ...base.item, ...change.fields, start_minute: change.start, end_minute: change.end };
+  entry.start_time = change.start === null ? null : timeText(change.start);
+  entry.end_time = change.end === null ? null : timeText(change.end);
+  // Alleen een les uit een agenda onthoudt dat ze afwijkt van de bron.
+  entry.moved = base.item.activity_id === null;
+  return { item: entry, date: change.date };
+}
+
+/** Haalt weg wat in de prullenbak ligt en zet wat veranderd is op zijn nieuwe dag en uur. */
 function applyChanges(days: DayView[]) {
-  // Ook wat een hele dag duurt: een eigen activiteit zonder uur kan naar een uur gesleept worden.
-  const all = days.flatMap((day) => [...day.top, ...day.timed].map((entry) => ({ entry, day })));
-  for (const { entry } of all) {
+  const gone = (entry: WeekItem) => trashed.has(entry.item_key) || changes.has(entry.item_key);
+  for (const day of days) {
+    day.top = day.top.filter((entry) => !gone(entry));
+    day.timed = day.timed.filter((entry) => !gone(entry));
+  }
+  // Niet alleen wat in deze week stond: een blok kan ook uit een andere week hierheen gesleept zijn.
+  for (const key of changes.keys()) {
+    const now = shown(key);
+    const target = now && days.find((day) => day.date === now.date);
+    if (!now || !target || trashed.has(key)) continue;
+    (now.item.start_minute === null ? target.top : target.timed).push({ ...now.item });
+  }
+  for (const entry of days.flatMap((day) => [...day.top, ...day.timed])) {
     const mark = marks.get(entry.item_key);
     if (mark !== undefined) entry.cancelled = mark;
   }
-  for (const day of days) {
-    day.top = day.top.filter((entry) => !trashed.has(entry.item_key) && !moves.has(entry.item_key));
-    day.timed = day.timed.filter((entry) => !trashed.has(entry.item_key) && !moves.has(entry.item_key));
+}
+
+function minuteOf(text: string): number {
+  const [hours, minutes] = text.split(":").map(Number);
+  return hours * 60 + minutes;
+}
+
+/** Begin en einde in minuten, of twee keer null voor "zonder uur". Zelfde regels als hub-core. */
+function timePair(startText: string, endText: string): [number | null, number | null] {
+  if (!startText && !endText) return [null, null];
+  if (!startText || !endText) throw "vul zowel een begin- als een einduur in, of geen van beide voor een hele dag";
+  const start = minuteOf(startText);
+  const end = minuteOf(endText);
+  if (start === end) throw "begin- en einduur zijn hetzelfde";
+  // Een einde voor het begin is in de echte app de volgende dag. De demo stopt om middernacht.
+  return [start, end < start ? 1440 : end];
+}
+
+/** De eerste datum, en bij herhalen elke week dezelfde weekdag tot en met `until`. */
+function repeatDates(first: string, until: string): string[] {
+  if (!until) return [first];
+  if (until < first) throw "de herhaling stopt voor de eerste datum";
+  const dates: string[] = [];
+  const [year, month, day] = first.split("-").map(Number);
+  for (let week = 0; week < 60; week++) {
+    const date = dateText(new Date(year, month - 1, day + week * 7));
+    if (date > until) break;
+    dates.push(date);
   }
-  for (const { entry } of all) {
-    const move = moves.get(entry.item_key);
-    const target = move && days.find((day) => day.date === move.date);
-    if (!move || !target || trashed.has(entry.item_key)) continue;
-    // Zonder eigen einde blijft de duur. Iets dat een hele dag duurde, krijgt een uur.
-    const length = entry.start_minute === null ? 60 : (entry.end_minute ?? 0) - entry.start_minute;
-    const end = move.end ?? move.minute + length;
-    const moved = { ...entry, start_minute: move.minute, end_minute: end };
-    moved.start_time = timeText(move.minute);
-    moved.end_time = timeText(end);
-    // Alleen een les uit een agenda onthoudt dat ze afwijkt van de bron.
-    moved.moved = entry.activity_id === null;
-    target.timed.push(moved);
+  return dates;
+}
+
+let templateList: Template[] | null = null;
+
+function templates(): Template[] {
+  templateList ??= buildTemplates();
+  return templateList;
+}
+
+function saveTemplate(id: number | null, input: Record<string, unknown>): Template {
+  const text = (name: string) => String(input[name] ?? "").trim();
+  const name = text("name");
+  if (!name) throw "vul de naam in";
+  if (templates().some((entry) => entry.id !== id && entry.name.toLowerCase() === name.toLowerCase())) {
+    throw `er bestaat al een sjabloon "${name}"`;
   }
+  timePair(text("start_time"), text("end_time"));
+  const old = templates().find((entry) => entry.id === id);
+  const saved: Template = {
+    id: old?.id ?? Math.max(0, ...templates().map((entry) => entry.id)) + 1,
+    kind: (text("kind") || "free") as ActivityKind,
+    name,
+    location: text("location") || null,
+    start_time: text("start_time") || null,
+    end_time: text("end_time") || null,
+    break_minutes: 0,
+    color: (text("color") || old?.color || "blue") as ColorName,
+  };
+  templateList = old ? templates().map((entry) => (entry === old ? saved : entry)) : [...templates(), saved];
+  return saved;
+}
+
+/** Zoals `plan_activities` in hub-core: een activiteit, of een per week bij herhalen. */
+function addActivities(input: Record<string, unknown>): number {
+  const text = (name: string) => String(input[name] ?? "").trim();
+  const template = templates().find((entry) => entry.id === input.template_id) ?? null;
+  const kind = template?.kind ?? "free";
+  let title = text("title") || template?.name || "";
+  if (kind === "match") {
+    if (!text("opponent")) throw "vul de tegenstander in";
+    title = input.away ? `Uitmatch bij ${text("opponent")}` : `Thuismatch tegen ${text("opponent")}`;
+  }
+  if (!title) throw "vul de titel in";
+  if (!text("date")) throw "kies een datum";
+  const [start, end] = timePair(text("start_time"), text("end_time"));
+  const lines: string[] = [];
+  if (kind === "match" && text("meet_time")) lines.push(`Verzamelen om ${text("meet_time")}`);
+  if (text("note")) lines.push(text("note"));
+  const ownPlace = kind === "match" && input.away ? null : (template?.location ?? null);
+  const dates = repeatDates(text("date"), text("repeat_until"));
+  for (const date of dates) {
+    const id = nextActivity++;
+    const entry = item({
+      title,
+      source: "Eigen",
+      kind: "activity",
+      color: template?.color ?? "blue",
+      activity_id: id,
+      course: template ? `tpl:${template.id}` : title,
+      course_name: template?.name ?? null,
+      location: text("location") || ownPlace,
+      description: lines.join("\n") || null,
+      repeats: dates.length > 1,
+      start_minute: start,
+      end_minute: end,
+      start_time: start === null ? null : timeText(start),
+      end_time: end === null ? null : timeText(end),
+      item_key: `activity:new:${id}`,
+    });
+    added.push({ item: entry, date });
+    known.set(entry.item_key, { item: entry, date });
+  }
+  return dates.length;
+}
+
+/** Zoals `update_activity`: alle velden van een eigen activiteit in een keer. */
+function updateActivity(id: number, edit: Record<string, unknown>) {
+  const text = (name: string) => String(edit[name] ?? "").trim();
+  const key = [...known.keys()].find((name) => known.get(name)?.item.activity_id === id);
+  if (!key) throw "die activiteit bestaat niet meer";
+  if (!text("title")) throw "vul de titel in";
+  if (!text("date")) throw "kies een datum";
+  const [start, end] = timePair(text("start_time"), text("end_time"));
+  const fields = { title: text("title"), location: text("location") || null, description: text("description") || null };
+  changes.set(key, { date: text("date"), start, end, fields });
+}
+
+/** Zoals `move_item`: een andere dag en een ander beginuur. Zonder einde blijft de duur. */
+function moveItem(key: string, date: string, startText: string, endText: string | null) {
+  const now = shown(key);
+  if (!now) throw "dat staat niet meer in de agenda";
+  const start = minuteOf(startText);
+  // Iets dat een hele dag duurde, krijgt een uur.
+  const length = now.item.start_minute === null || now.item.end_minute === null ? 60 : now.item.end_minute - now.item.start_minute;
+  const end = endText ? minuteOf(endText) : start + length;
+  if (end <= start) throw "het einduur moet na het beginuur liggen";
+  changes.set(key, { date, start, end, fields: changes.get(key)?.fields ?? {} });
 }
 
 /** Banen naast elkaar voor blokken die overlappen, en wie met wie overlapt. */
@@ -284,6 +433,7 @@ function buildWeek(start: Date): WeekView {
     else if (!isEmpty()) fillDay(day, index);
     if (scenario() === "late" && day.is_today) addLateLessons(day);
     nameItems(day);
+    addOwn(day);
     days.push(day);
   }
   applyChanges(days);
@@ -393,7 +543,12 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
     case "fetch_link_icons":
       return 0;
     case "load_templates":
-      return buildTemplates();
+      return templates().map((entry) => ({ ...entry }));
+    case "save_template":
+      return saveTemplate(args.id === null || args.id === undefined ? null : Number(args.id), args.input as Args);
+    case "delete_template":
+      templateList = templates().filter((entry) => entry.id !== Number(args.id));
+      return null;
     case "load_start_extras":
       return {
         countdown: cardData.countdown,
@@ -461,31 +616,21 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       await wait(1500);
       if (scenario() === "syncfail") throw "de gegevens zijn even bezet, wellicht werkt de app net bij. Probeer het zo opnieuw";
       return null;
-    case "move_item": {
-      const key = String(args.item);
-      const [hours, minutes] = String(args.startTime).split(":").map(Number);
-      const [endHours, endMinutes] = args.endTime ? String(args.endTime).split(":").map(Number) : [null, null];
-      const end = endHours === null || endMinutes === null ? null : endHours * 60 + endMinutes;
-      moves.set(key, { date: String(args.date), minute: hours * 60 + minutes, end });
+    case "move_item":
+      moveItem(String(args.item), String(args.date), String(args.startTime), args.endTime ? String(args.endTime) : null);
       return null;
-    }
     case "set_cancelled":
       marks.set(String(args.item), Boolean(args.cancelled));
       return null;
     case "reset_move":
-      moves.delete(String(args.item));
+      changes.delete(String(args.item));
       return null;
     case "trash_item": {
       const key = String(args.item);
-      const found = known.get(key);
-      if (!found) throw "dat staat niet meer in de agenda";
       // Het uur van nu onthouden, ook als het blok versleept was.
-      const move = moves.get(key);
-      const length = (found.item.end_minute ?? 0) - (found.item.start_minute ?? 0);
-      const shown = move
-        ? { ...found.item, start_time: timeText(move.minute), end_time: timeText(move.end ?? move.minute + length) }
-        : found.item;
-      trashed.set(key, { item: shown, date: move?.date ?? found.date });
+      const found = shown(key);
+      if (!found) throw "dat staat niet meer in de agenda";
+      trashed.set(key, found);
       return [key];
     }
     case "restore_items":
@@ -494,9 +639,12 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
     case "load_trash":
       return buildTrash();
     case "add_activities":
+      if (scenario() === "savefail") throw "het einduur moet na het beginuur liggen";
+      return addActivities(args.input as Args);
     case "update_activity":
       if (scenario() === "savefail") throw "het einduur moet na het beginuur liggen";
-      return 1;
+      updateActivity(Number(args.id), args.edit as Args);
+      return null;
     case "add_feed":
       throw "dit is geen Canvas-link. Kopieer de link onder Kalenderfeed";
     case "add_link":

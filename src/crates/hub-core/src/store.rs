@@ -790,7 +790,7 @@ impl Store {
         self.templates()?
             .into_iter()
             .find(|template| template.id == id)
-            .ok_or_else(|| "dat template bestaat niet meer".to_string())
+            .ok_or_else(|| "dat sjabloon bestaat niet meer".to_string())
     }
 
     /// Maakt een template (`id` leeg) of past er een aan.
@@ -811,7 +811,7 @@ impl Store {
             .map_err(db_error)?;
         if taken > 0 {
             // De kleur hangt aan de naam: twee templates met dezelfde naam zouden hun kleur delen.
-            return Err(format!("er bestaat al een template \"{}\"", clean.name));
+            return Err(format!("er bestaat al een sjabloon \"{}\"", clean.name));
         }
 
         let now = now_text();
@@ -880,7 +880,7 @@ impl Store {
     pub fn delete_template(&self, id: i64) -> Result<(), String> {
         let removed = self.conn.execute("DELETE FROM templates WHERE id = ?1", params![id]).map_err(db_error)?;
         if removed == 0 {
-            return Err("dat template bestaat niet meer".to_string());
+            return Err("dat sjabloon bestaat niet meer".to_string());
         }
         Ok(())
     }
