@@ -54,7 +54,7 @@ export function drop(_node: Element, { duration = FAST, y = -6 }: Options = {}) 
 let running = 0;
 
 /** Soorten overgang. theme.css kiest per soort welke delen bewegen. */
-export type TransitionKind = "place" | "settings" | "agenda-fade" | "agenda-next" | "agenda-prev";
+export type TransitionKind = "agenda-fade" | "agenda-next" | "agenda-prev";
 
 /** Voert `update` uit met een korte overgang van het oude naar het nieuwe beeld
  *  (View Transitions API). `kind` komt als data-vt op <html>. Bestaat de API niet, of wil

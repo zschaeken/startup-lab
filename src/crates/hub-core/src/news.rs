@@ -275,6 +275,33 @@ fn search_url(topic: &str) -> String {
     url
 }
 
+/// De zoekfeed van een eigen woord geeft geen foto's mee: Google Nieuws stuurt alleen titels.
+/// Voor woorden die veel gekozen worden kennen we een gewone feed over hetzelfde onderwerp
+/// die wel bij elk stuk een foto geeft. Die komt er vanzelf bij, zodat de kaart een beeld heeft.
+/// (woorden, naam van de bron, adres). Alle adressen gaven op 2026-12-12 een feed met foto's.
+static PICTURE_FEEDS: [(&[&str], &str, &str); 9] = [
+    (&["voetbal"], "HLN Voetbal", "https://www.hln.be/sport/voetbal/rss.xml"),
+    (&["voetbal"], "NOS Voetbal", "https://feeds.nos.nl/nosvoetbal"),
+    (&["sport"], "NOS Sport", "https://feeds.nos.nl/nossportalgemeen"),
+    (&["wielrennen", "koers"], "NOS Wielrennen", "https://feeds.nos.nl/nossportwielrennen"),
+    (&["formule 1", "f1"], "NOS Formule 1", "https://feeds.nos.nl/nossportformule1"),
+    (&["tennis"], "NOS Tennis", "https://feeds.nos.nl/nossporttennis"),
+    (&["politiek"], "NOS Politiek", "https://feeds.nos.nl/nosnieuwspolitiek"),
+    (&["economie"], "NOS Economie", "https://feeds.nos.nl/nosnieuwseconomie"),
+    (&["buitenland"], "NOS Buitenland", "https://feeds.nos.nl/nosnieuwsbuitenland"),
+];
+
+/// De feeds met foto's die bij een eigen bron horen: (naam, adres). Leeg als de bron geen
+/// zoekfeed is van een woord uit `PICTURE_FEEDS`.
+fn picture_feeds(source_url: &str) -> Vec<(&'static str, &'static str)> {
+    PICTURE_FEEDS
+        .iter()
+        // Het woord staat in het adres zoals de gebruiker het typte: "Voetbal" of "voetbal".
+        .filter(|(words, _, _)| words.iter().any(|word| source_url.eq_ignore_ascii_case(&search_url(word))))
+        .map(|(_, name, url)| (*name, *url))
+        .collect()
+}
+
 /// "https://www.example.com/feed?x=1" wordt "example.com".
 fn host(url: &str) -> String {
     let root = favicon::site_root(url).unwrap_or_default();
@@ -310,7 +337,16 @@ fn active_sources(store: &Store) -> Result<Vec<ActiveSource>, String> {
         if sources.iter().any(|known| known.url == entry.url) {
             continue;
         }
+        let extra = picture_feeds(&entry.url);
+        // De feed met foto's toont het woord van de gebruiker als onderwerp ("Voetbal").
+        let word = entry.name.clone();
         sources.push(ActiveSource { name: entry.name, url: entry.url, topic: CUSTOM_TOPIC.to_string(), deep: entry.deep });
+        for (name, url) in extra {
+            if sources.iter().any(|known| known.url == url || known.name == name) {
+                continue;
+            }
+            sources.push(ActiveSource { name: name.to_string(), url: url.to_string(), topic: word.clone(), deep: false });
+        }
     }
     Ok(sources)
 }
@@ -998,6 +1034,28 @@ mod tests {
         assert_eq!(attribute(" width=40 height=30", "height").as_deref(), Some("30"));
         assert_eq!(attribute(" alt", "src"), None);
         assert_eq!(host("https://www.example.com/feed?sleutel=geheim"), "example.com");
+    }
+
+    #[test]
+    fn a_search_word_brings_a_feed_with_pictures() {
+        let store = Store::open_in_memory().unwrap();
+        add_topic(&store, "Voetbal").unwrap();
+        add_topic(&store, "gezondheid").unwrap();
+        let sources = active_sources(&store).unwrap();
+        let names: Vec<&str> = sources.iter().map(|entry| entry.name.as_str()).collect();
+        assert_eq!(names, vec!["Voetbal", "HLN Voetbal", "NOS Voetbal", "Gezondheid"]);
+        // De extra bron hoort bij het woord van de gebruiker, niet bij "Eigen bron".
+        assert_eq!(sources[1].topic, "Voetbal");
+        assert_eq!(sources[0].topic, CUSTOM_TOPIC);
+
+        // Een woord met een spatie, zoals het in het adres staat.
+        assert_eq!(picture_feeds(&search_url("Formule 1")), vec![("NOS Formule 1", "https://feeds.nos.nl/nossportformule1")]);
+        // Een gewone eigen feed krijgt niets extra.
+        assert!(picture_feeds("https://www.example.com/feed.xml").is_empty());
+        for (words, name, url) in &PICTURE_FEEDS {
+            assert!(url.starts_with("https://") && !words.is_empty(), "{name}");
+            assert!(words.iter().all(|word| *word == word.to_lowercase()), "{name}");
+        }
     }
 
     #[test]

@@ -154,7 +154,11 @@
           <button type="button" class="text-btn danger" disabled={busy} onclick={() => removeSource(source.id)}>Weghalen</button>
         </div>
       {/each}
-      <p class="note">Voor een eigen onderwerp zoekt de app in Google Nieuws. Google ziet dan dat woord, niet wie je bent.</p>
+      <p class="note">
+        Voor een eigen onderwerp zoekt de app in Google Nieuws. Google ziet dan dat woord, niet wie je bent. Google Nieuws geeft
+        geen foto's mee: bij voetbal, sport, wielrennen, formule 1, tennis, politiek, economie en buitenland komt er daarom ook
+        nieuws met foto's van HLN of NOS bij.
+      </p>
       {#if feedOpen}
         <form class="add" oninput={() => (touched = true)} onsubmit={addSource}>
           <input class="input" bind:value={name} placeholder="Naam" aria-label="Naam van de bron" required maxlength="60" />

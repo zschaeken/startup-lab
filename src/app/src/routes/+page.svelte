@@ -121,6 +121,9 @@
   let booted = $state(false);
   // De indeling van Start is geladen. Daarvoor is "Start is leeg" nog niet waar.
   let startReady = $state(false);
+  // De Agenda wordt pas gebouwd als de app even niets te doen heeft (of bij de eerste klik),
+  // zodat het opstarten niet trager wordt. Daarna blijft ze staan.
+  let agendaBuilt = $state(false);
   let appearance = $state<Appearance>({ background: "plain", photo_style: "soft" });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
@@ -462,16 +465,15 @@
     }
   }
 
-  // Naar een andere plek, met een korte overgang van de inhoud (zie motion.ts).
-  // Instellingen wisselt ook de zijbalk, daarom is dat een eigen soort overgang.
+  // Naar een andere plek. Home en de Agenda blijven allebei staan en we tonen er een van:
+  // zo hoeft er bij een wissel niets opnieuw gebouwd te worden. Vroeger bouwde elke wissel
+  // de hele plek opnieuw binnen een overgang die het beeld zolang bevroor (0,2 tot 0,3 s
+  // flikkering, gemeten op 2026-12-12). De nieuwe plek komt nu meteen, met een korte fade in CSS.
   function goTo(next: Place, after?: () => unknown) {
     selection = null;
-    if (place === next) return Promise.resolve(after?.());
-    const kind = next === "settings" || place === "settings" ? "settings" : "place";
-    return viewTransition(kind, async () => {
-      place = next;
-      await after?.();
-    });
+    if (next === "agenda") agendaBuilt = true;
+    place = next;
+    return Promise.resolve(after?.());
   }
 
   function openSettings(category: SettingsCategory | null = null) {
@@ -621,9 +623,12 @@
     loadTemplates();
     weekCache.clear();
     const show = () => {
+      // Een nieuwe activiteit telt ook mee op Home (vandaag, drukte, werkuren).
+      loadStartWeeks();
+      loadExtras();
       if (view === "week") return showWeek(weeksBetween(new Date(), parseDate(date)));
       monthOffset = monthsBetween(new Date(), parseDate(date));
-      return reloadAgenda();
+      return Promise.all([loadCalendar(), loadDeadlines()]);
     };
     if (place === "agenda") await viewTransition("agenda-fade", show);
     else await goTo("agenda", show);
@@ -652,22 +657,41 @@
   }
 
   // Zet de agenda op een week en laat de deadlines in de zijbalk meegaan.
+  // Alleen de agenda zelf: bladeren verandert niets aan Home of aan de werkuren.
   function showWeek(offset: number) {
     weekOffset = offset;
     deadlineOffset = offset;
-    return reloadAgenda();
+    return Promise.all([loadCalendar(), loadDeadlines()]);
   }
 
   // Vorige of volgende week of maand: het rooster schuift een klein stukje in die richting.
   // Alleen hier en bij de functies hieronder beweegt de agenda, nooit bij het verversen
   // per minuut of na het bijwerken.
-  function move(step: number) {
+  // Eerst laden, dan pas de overgang: tijdens een overgang staat het beeld stil, en dat
+  // mag niet duren tot Rust geantwoord heeft.
+  async function move(step: number) {
     selection = null;
-    viewTransition(step > 0 ? "agenda-next" : "agenda-prev", () => {
-      if (view === "week") return showWeek(weekOffset + step);
-      monthOffset += step;
-      return loadCalendar();
-    });
+    const kind = step > 0 ? "agenda-next" : "agenda-prev";
+    if (view === "week") {
+      const target = weekOffset + step;
+      weekOffset = target;
+      deadlineOffset = target;
+      const loaded = await loadWeek(target);
+      // Intussen al verder gebladerd: die latere klik toont zijn eigen week.
+      if (weekOffset !== target || !loaded) return;
+      viewTransition(kind, () => {
+        week = loaded;
+        deadlineWeek = loaded;
+      });
+    } else {
+      const target = monthOffset + step;
+      monthOffset = target;
+      const loaded = await call<MonthView>("load_month", { offsetMonths: target });
+      if (monthOffset !== target || !loaded) return;
+      viewTransition(kind, () => {
+        month = loaded;
+      });
+    }
   }
 
   function goToToday() {
@@ -865,6 +889,9 @@
       .then(() => {
         startReady = true;
         refreshNews();
+        // De WebView van macOS kent requestIdleCallback niet: daar een korte wachttijd.
+        if (typeof requestIdleCallback === "function") requestIdleCallback(() => (agendaBuilt = true), { timeout: 3000 });
+        else setTimeout(() => (agendaBuilt = true), 500);
       });
     loadCalendar();
     loadDeadlines();
@@ -890,7 +917,8 @@
       <!-- Leeg tot we weten wat er moet komen. Dat duurt maar even. -->
     {:else if onboarding}
       <WelcomeScreen onstart={startOnboarding} onlater={finishOnboarding} />
-    {:else if place === "settings"}
+    {:else}
+      {#if place === "settings"}
       <SettingsPage
         bind:category={settingsCategory}
         {feeds}
@@ -903,7 +931,10 @@
         onedittemplate={(template) => (templateEdit = { template })}
         onchange={loadAppearance}
       />
-    {:else}
+      {/if}
+
+      <!-- De zijbalk en de plekken blijven bestaan terwijl Instellingen open is: alleen verborgen. -->
+      <div class="shell" hidden={place === "settings"}>
       <Sidebar
         {place}
         feeds={overview?.feeds ?? []}
@@ -937,8 +968,10 @@
           </p>
         {/if}
 
-        {#if place === "start"}
+        <div class="places">
+        <div class="place" class:away={place !== "start"}>
           <StartPage
+            onscreen={place === "start"}
             cards={startCards}
             {links}
             weeks={startWeeks}
@@ -966,7 +999,10 @@
             onrolladd={addRollPhotos}
             onrollremove={removeRollPhoto}
           />
-        {:else}
+        </div>
+
+        {#if agendaBuilt}
+        <div class="place" class:away={place !== "agenda"}>
           <header class="toolbar">
             <div>
               <h1>{title}</h1>
@@ -1035,8 +1071,11 @@
               </div>
             </div>
           {/if}
+        </div>
         {/if}
+        </div>
       </main>
+      </div>
     {/if}
   </div>
 </div>
@@ -1184,6 +1223,49 @@
     position: absolute;
     inset: 0;
     background: rgb(255 255 255 / var(--photo-scrim));
+  }
+
+  /* Zijbalk en inhoud samen. Zelf geen vak: de twee staan gewoon naast elkaar in .body. */
+  .shell {
+    display: contents;
+  }
+
+  .shell[hidden] {
+    display: none;
+  }
+
+  /* Home en de Agenda liggen op elkaar in hetzelfde vak, en een van de twee is onzichtbaar.
+     Niet display: none: dan gooit de WebView de opmaak weg en rekent hij ze bij elke wissel
+     opnieuw uit. Zo is een wissel alleen nog tekenen. */
+  .places {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  /* Een plek komt met een korte fade in beeld: alleen opacity, en "minder beweging" zet de
+     duur op 0. */
+  .place {
+    grid-area: 1 / 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-height: 0;
+    min-width: 0;
+    animation: place-in var(--dur-fast) var(--ease-out);
+  }
+
+  /* Onzichtbaar is ook: geen klik, geen focus met Tab, niet voorgelezen. */
+  .place.away {
+    visibility: hidden;
+    animation: none;
+  }
+
+  @keyframes place-in {
+    from {
+      opacity: 0;
+    }
   }
 
   main {

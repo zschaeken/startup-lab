@@ -10,7 +10,7 @@ export const SLOT_HOURS = 2;
 const HOUR_MS = 3_600_000;
 /** Uit zoveel stukken wordt gekozen. Meer zou oud nieuws naar boven halen. */
 const POOL = 12;
-/** Pas vanaf zoveel lange stukken met een beeld kiezen we alleen daaruit. */
+/** Pas vanaf zoveel stukken met een beeld kiezen we alleen daaruit. */
 const MIN_WITH_IMAGE = 3;
 
 /** Het nummer van het blok van twee uur waarin `now` valt. */
@@ -55,8 +55,12 @@ export function pickNews(items: NewsItem[], slot: number, shortCount: number): N
 
   const deep = mixed.filter((item) => item.deep);
   const pictured = deep.filter((item) => item.image);
-  // Liefst lang en met beeld. Zijn er te weinig, dan elk lang stuk, en anders gewoon alles.
-  const candidates = pictured.length >= MIN_WITH_IMAGE ? pictured : deep.length > 0 ? deep : mixed;
+  const withImage = mixed.filter((item) => item.image);
+  // Liefst lang en met beeld. Zijn er te weinig, dan elk stuk met een beeld: een kaart met
+  // een foto is het doel, en een zoekwoord (Google Nieuws) geeft nooit een foto mee.
+  // Daarna elk lang stuk, en anders gewoon alles.
+  const candidates =
+    pictured.length >= MIN_WITH_IMAGE ? pictured : withImage.length >= MIN_WITH_IMAGE ? withImage : deep.length > 0 ? deep : mixed;
   const leads = candidates.slice(0, POOL);
   const lead = leads[wrap(slot, leads.length)];
 

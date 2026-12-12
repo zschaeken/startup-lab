@@ -21,7 +21,7 @@ use crate::feeds::{self, Feed};
 use crate::settings::{FeedKind, FeedSettings};
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-const SCHEMA_VERSION: i32 = 11;
+const SCHEMA_VERSION: i32 = 12;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -197,6 +197,14 @@ const SCHEMA_V11: &str = "
 UPDATE links SET icon_checked = NULL WHERE url LIKE '%.sharepoint.com%';
 ";
 
+/// Versie 12: geen nieuwe tabel. `favicon.rs` kent nu het logo van Outlook, OneDrive, Gmail en
+/// andere sites achter een aanmeldpagina, en neemt nooit meer het logo van de aanmeldpagina
+/// van Microsoft of Google. Alle logo's een keer opnieuw proberen. Lukt dat niet (geen
+/// internet), dan blijft het oude logo staan: zie `set_link_icon`.
+const SCHEMA_V12: &str = "
+UPDATE links SET icon_checked = NULL;
+";
+
 /// Zo lang blijft iets in de prullenbak staan.
 pub const TRASH_DAYS: u64 = 30;
 
@@ -341,6 +349,9 @@ impl Store {
         }
         if version < 11 {
             self.conn.execute_batch(SCHEMA_V11).map_err(db_error)?;
+        }
+        if version < 12 {
+            self.conn.execute_batch(SCHEMA_V12).map_err(db_error)?;
         }
         // Alleen schrijven als er iets veranderde. Het venster opent de database bij elke vraag:
         // zonder deze test was elke vraag ook een kleine schrijfactie, die moest wachten als
@@ -668,6 +679,8 @@ impl Store {
     }
 
     /// Bewaart het logo van een link, of onthoudt dat er geen gevonden werd (None).
+    /// Een logo dat er al was blijft dan staan: een mislukte poging (geen internet) mag een
+    /// goed logo niet wissen. Bij een andere link wist `update_link` het logo zelf.
     pub fn set_link_icon(&self, id: i64, icon: Option<&Icon>) -> Result<(), String> {
         let (bytes, mime) = match icon {
             Some(icon) => (Some(icon.bytes.as_slice()), Some(icon.mime)),
@@ -675,7 +688,8 @@ impl Store {
         };
         self.conn
             .execute(
-                "UPDATE links SET icon = ?2, icon_type = ?3, icon_checked = ?4 WHERE id = ?1",
+                "UPDATE links SET icon = COALESCE(?2, icon), icon_type = COALESCE(?3, icon_type), icon_checked = ?4
+                 WHERE id = ?1",
                 params![id, bytes, mime, now_text()],
             )
             .map_err(db_error)?;
@@ -1894,10 +1908,30 @@ mod tests {
         assert!(store.links_needing_icon().unwrap().is_empty());
         assert_eq!(store.links().unwrap()[0].icon.as_deref(), Some("data:image/png;base64,iVBORw=="));
 
-        // Geen logo gevonden: niet meteen opnieuw proberen, en het tegeltje blijft een letter.
+        // Een latere poging mislukt (geen internet): het logo dat er was blijft staan.
         store.set_link_icon(link.id, None).unwrap();
         assert!(store.links_needing_icon().unwrap().is_empty());
-        assert!(store.links().unwrap()[0].icon.is_none());
+        assert_eq!(store.links().unwrap()[0].icon.as_deref(), Some("data:image/png;base64,iVBORw=="));
+
+        // Geen logo gevonden voor een nieuwe link: niet meteen opnieuw proberen, en het
+        // tegeltje blijft een letter.
+        let other = store.add_link("Ander", "ander.be", "", false).unwrap();
+        store.set_link_icon(other.id, None).unwrap();
+        assert!(store.links_needing_icon().unwrap().is_empty());
+        assert!(store.links().unwrap().iter().find(|saved| saved.id == other.id).unwrap().icon.is_none());
+    }
+
+    #[test]
+    fn version_12_tries_every_logo_again() {
+        let store = Store::open_in_memory().unwrap();
+        let link = store.add_link("Outlook", "outlook.office.com/mail", "", false).unwrap();
+        store.set_link_icon(link.id, None).unwrap();
+        assert!(store.links_needing_icon().unwrap().is_empty());
+
+        // Een database van voor versie 12 openen: de stap loopt een keer.
+        store.conn.pragma_update(None, "user_version", 11).unwrap();
+        store.migrate().unwrap();
+        assert_eq!(store.links_needing_icon().unwrap().len(), 1);
     }
 
     fn work_template() -> TemplateInput {

@@ -188,10 +188,12 @@ button {
   }
 }
 
-/* ---- Overgangen tussen plekken en weken (View Transitions API, zie motion.ts) ----
+/* ---- Overgangen tussen weken (View Transitions API, zie motion.ts) ----
    De browser maakt een foto van het oude en het nieuwe beeld en laat die in elkaar
    overlopen. Alleen de delen met een naam bewegen, en alleen zolang <html> data-vt draagt.
-   Het venster zelf (met de foto en de blur) krijgt geen overgang: dat staat er meteen. */
+   Het venster zelf (met de foto en de blur) krijgt geen overgang: dat staat er meteen.
+   Alleen de Agenda gebruikt dit nog. Een wissel van plek (Home, Agenda, Instellingen) niet
+   meer: daar bevroor het beeld 0,2 tot 0,3 s terwijl de nieuwe plek gebouwd werd. */
 ::view-transition {
   /* Anders vangt de laag met de foto's 200 ms lang elke klik op. */
   pointer-events: none;
@@ -215,19 +217,8 @@ button {
   animation-duration: var(--dur-medium);
 }
 
-:root[data-vt="place"] main,
-:root[data-vt="settings"] main,
-:root[data-vt="settings"] .settings > .content {
-  view-transition-name: content;
-}
-
-:root[data-vt="settings"] .sidebar,
-:root[data-vt="settings"] .settings > .side {
-  view-transition-name: side;
-}
-
-:root[data-vt^="agenda"] main > .calendar,
-:root[data-vt^="agenda"] main > .month {
+:root[data-vt^="agenda"] main .calendar,
+:root[data-vt^="agenda"] main .month {
   view-transition-name: agenda;
 }
 

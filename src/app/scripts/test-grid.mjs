@@ -140,6 +140,18 @@ test("pickNews licht een lang stuk met beeld uit en wisselt per blok", () => {
   assert.equal(pickNews(items, -1, 2).lead.title, "c 8");
 });
 
+test("pickNews kiest een stuk met beeld als een zoekwoord er geen geeft", () => {
+  // Een zoekwoord (Google Nieuws) geeft nooit een beeld. De feed met foto's die erbij komt wel.
+  const photo = { image: "https://img.example.com/x.jpg" };
+  const items = [story("zoek", 12), story("zoek", 11), story("zoek", 10), story("foto", 9, photo), story("foto", 8, photo), story("foto", 7, photo)];
+  const pick = pickNews(items, 0, 2);
+  assert.equal(pick.lead.title, "foto 9", "het nieuwste stuk met een beeld, niet het nieuwste stuk");
+  assert.equal(pick.leads, 3);
+  assert.ok(pick.shorts.every((item) => item !== pick.lead));
+  // Twee stukken met beeld is te weinig om alleen daaruit te kiezen: dan gewoon alles.
+  assert.equal(pickNews(items.slice(0, 5), 0, 2).lead.title, "zoek 12");
+});
+
 test("pickNews werkt ook met weinig of geen nieuws", () => {
   assert.deepEqual(pickNews([], 5, 2), { lead: null, shorts: [], leads: 0 });
   const only = pickNews([story("a", 10)], 7, 2);

@@ -317,12 +317,60 @@ try {
     expect(await b.ev(`${pick(".card.todo .task", "Rugzak maken")}.className.includes("done")`), "taak niet afgevinkt");
   });
 
+  await step("Drukte: pijltje toont volgende week en terug", async () => {
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(1200);
+    await clickOn("button", "Kaart toevoegen", 700);
+    await clickOn(".menu button", "Drukte", 900);
+    await clickOn("button", "Klaar", 900);
+    expect(await has(".card.busy h2", "Deze week"), "kaart Drukte toont niet deze week");
+    const before = await b.ev(`[...document.querySelectorAll(".card.busy .busy-fill")].map((x) => x.style.height).join(",")`);
+    await clickOn(".card.busy .task-nav", "Volgende week", 600);
+    expect(await has(".card.busy h2", "Volgende week"), "titel werd niet Volgende week");
+    expect((await count(".card.busy .busy-day.today")) === 0, "volgende week heeft geen vandaag");
+    const after = await b.ev(`[...document.querySelectorAll(".card.busy .busy-fill")].map((x) => x.style.height).join(",")`);
+    expect(before !== after, "de balken veranderden niet: " + after);
+    await clickOn(".card.busy .task-nav", "Deze week", 600);
+    expect(await has(".card.busy h2", "Deze week"), "terug naar deze week lukt niet");
+  });
+
+  await step("Wissel van plek: Home en Agenda blijven staan, niets wordt opnieuw gebouwd", async () => {
+    await b.ev(`(() => { window.__home = document.querySelector(".start"); window.__grid = document.querySelector(".calendar, .month"); })()`);
+    // In de bewerkmodus weggaan: bij terugkomen staat Home weer gewoon.
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(900);
+    expect(await b.ev(`document.querySelector(".start").classList.contains("editing")`), "bewerkmodus ging niet open");
+    await openAgenda();
+    const away = await b.ev(`(() => { const place = (el) => getComputedStyle(el.closest(".place")).visibility; return { home: place(document.querySelector(".start")), agenda: place(document.querySelector(".toolbar")), same: window.__home === document.querySelector(".start"), editing: document.querySelector(".start").classList.contains("editing") }; })()`);
+    expect(away.home === "hidden" && away.agenda === "visible", "verkeerde plek zichtbaar: " + JSON.stringify(away));
+    expect(away.same, "Home werd opnieuw gebouwd");
+    expect(!away.editing, "Home bleef in de bewerkmodus staan");
+    expect(!(await b.ev(`document.documentElement.dataset.vt`)), "er loopt nog een overgang die het beeld bevriest");
+    await clickOn(".sidebar button, nav button, aside button", "Home", 900);
+    const back = await b.ev(`(() => ({ home: getComputedStyle(document.querySelector(".start").closest(".place")).visibility, same: window.__grid === document.querySelector(".calendar, .month"), cards: document.querySelectorAll(".grid .card").length }))()`);
+    expect(back.home === "visible" && back.same && back.cards >= 4, "na terugkeren klopt Home niet: " + JSON.stringify(back));
+    // Instellingen en terug: de zijbalk en Home zijn nog dezelfde.
+    await clickOn(".sidebar button, nav button, aside button", "Instellingen", 900);
+    expect((await count(".settings")) === 1, "Instellingen ging niet open");
+    await clickOn("button", "Terug", 900);
+    expect(await b.ev(`window.__home === document.querySelector(".start") && document.querySelectorAll(".settings").length === 0`), "Home werd opnieuw gebouwd na Instellingen");
+  });
 
   await step("Foto als achtergrond: vaste vervaagde foto, geen live blur", async () => {
     await b.go(URL + "&photo=clear");
     await sleep(1500);
     const info = await b.ev(`(() => { const app = document.querySelector(".app"); const cs = getComputedStyle(app); return { filter: cs.backdropFilter || cs.webkitBackdropFilter || "none", live: app.classList.contains("live-blur"), wall: !!document.querySelector(".wallpaper") }; })()`);
     expect(info.filter === "none" && !info.live, "er staat nog een live blur op .app: " + JSON.stringify(info));
+  });
+
+  await step("Fotokaart: het min-knopje wordt niet afgesneden", async () => {
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(1200);
+    const info = await b.ev(`(() => { const card = document.querySelector(".card.photo"); if (!card) return null; const remove = card.querySelector(".remove"); const c = card.getBoundingClientRect(); const r = remove.getBoundingClientRect(); return { overflow: getComputedStyle(card).overflow, outside: r.left < c.left && r.top < c.top, radius: getComputedStyle(card.querySelector(".photo")).borderTopLeftRadius }; })()`);
+    expect(info, "geen fotokaart in de demo met foto");
+    expect(info.overflow === "visible" && info.outside, "de kaart snijdt het knopje nog af: " + JSON.stringify(info));
+    expect(info.radius !== "0px", "de foto heeft geen ronde hoek meer: " + JSON.stringify(info));
+    await clickOn("button", "Klaar", 600);
   });
 } finally {
   await b.close();

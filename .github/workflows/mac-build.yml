@@ -52,6 +52,12 @@ jobs:
       - name: Tests op macOS
         run: cargo test -p hub-core
 
+      # Vraagt echte sites (Outlook, Gmail, GitHub...) om hun logo. Een site die even niet
+      # antwoordt mag de build niet tegenhouden: het resultaat lezen we in het logboek.
+      - name: Proef met echte sites (logo's van links)
+        continue-on-error: true
+        run: cargo test -p hub-core real_sites -- --ignored --nocapture
+
       # Clippy op de Mac ziet ook de code achter #[cfg(target_os = "macos")], die Windows overslaat.
       - name: Clippy op macOS
         run: cargo clippy --workspace --all-targets -- -D warnings

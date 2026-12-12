@@ -88,6 +88,7 @@
     extras,
     rollUrls,
     ready,
+    onscreen,
     modalOpen,
     connected,
     searchRequest,
@@ -106,6 +107,8 @@
     onrolladd,
     onrollremove,
   }: {
+    /** Home is de plek die je nu ziet. De pagina blijft bestaan als je naar de Agenda gaat. */
+    onscreen: boolean;
     /** Bewaarde kaarten met hun plek, grootte en stijl. */
     cards: StartCard[];
     links: Link[];
@@ -270,8 +273,23 @@
     }
   }
 
+  // Je gaat naar een andere plek: de pagina blijft bestaan, dus ruimen we zelf op.
+  // Anders stond Home bij terugkomen nog in de bewerkmodus of met een open menu.
+  $effect(() => {
+    if (onscreen) return;
+    untrack(() => {
+      if (gesture || pan) cancelGesture();
+      if (editing) stopEditing();
+      searchOpen = false;
+      // Wie terugkomt, staat weer op vandaag en op deze week.
+      taskStep = 0;
+      busyNext = false;
+    });
+  });
+
   // Klik naast het menu of de zoekresultaten: dicht, zoals elk menu.
   function closeOnOutside(event: PointerEvent) {
+    if (!onscreen) return;
     const target = event.target as HTMLElement;
     if (adding && !target.closest(".add-wrap")) {
       adding = false;
@@ -284,6 +302,7 @@
 
   // Escape sluit eerst het menu en pas daarna de bewerkmodus.
   function escapeKey(event: KeyboardEvent) {
+    if (!onscreen) return;
     // Ctrl Z zet een weggehaalde kaart terug, zolang de melding er staat.
     if (event.key === "z" && (event.ctrlKey || event.metaKey) && undo && !modalOpen) {
       undoRemove();
@@ -317,6 +336,8 @@
   $effect(() => {
     if (!gridEl) return;
     const observer = new ResizeObserver(([entry]) => {
+      // Verborgen (je bent op een andere plek): de breedte is dan 0 en zegt niets.
+      if (entry.contentRect.width === 0) return;
       cols = Math.max(4, Math.floor((entry.contentRect.width + GAP) / (MIN_CELL + GAP)));
     });
     observer.observe(gridEl);
@@ -745,7 +766,9 @@
   }
 
   // ---- Kleine kaarten: Drukte, Aftellen, Werkuren, Kladblok, Fotorol ----
-  const days = $derived(busyDays(weeks[0]));
+  // De kaart Drukte toont deze week, of met het pijltje al de volgende.
+  let busyNext = $state(false);
+  const days = $derived(busyDays(weeks[busyNext ? 1 : 0]));
   const countdowns = $derived(upcoming(parseCountdowns(extras?.countdown ?? null), today));
   const hourLimit = $derived(parseHourLimit(extras?.hours ?? null));
 
@@ -1359,7 +1382,17 @@
           {/if}
         {:else if kind === "busy"}
           {@const top = busiest(days)}
-          <h2><span class="mini" data-color="teal"><Icon name="bars" size={11} /></span> Deze week</h2>
+          <div class="task-head">
+            <h2><span class="mini" data-color="teal"><Icon name="bars" size={11} /></span> {busyNext ? "Volgende week" : "Deze week"}</h2>
+            <span class="task-days">
+              <button class="task-nav" aria-label="Deze week" title="Deze week" disabled={!busyNext} onclick={() => (busyNext = false)}>
+                <Icon name="chevronLeft" size={12} />
+              </button>
+              <button class="task-nav" aria-label="Volgende week" title="Volgende week" disabled={busyNext || !weeks[1]} onclick={() => (busyNext = true)}>
+                <Icon name="chevronRight" size={12} />
+              </button>
+            </span>
+          </div>
           <div class="busy-bars" role="img" aria-label={busySummary()}>
             {#each days as day (day.date)}
               <div class="busy-day" class:today={day.isToday} title="{weekdayName(day.date)}: {hoursText(day.minutes)}">
@@ -1372,7 +1405,7 @@
             {/each}
           </div>
           <p class="quiet">
-            {top ? `Drukste dag: ${weekdayName(top.date)}, ${hoursText(top.minutes)}` : "Niets met een uur deze week"}
+            {top ? `Drukste dag: ${weekdayName(top.date)}, ${hoursText(top.minutes)}` : `Niets met een uur ${busyNext ? "volgende" : "deze"} week`}
           </p>
         {:else if kind === "countdown"}
           {@const first = countdowns[0]}
@@ -2278,13 +2311,19 @@
 
   .card.photo {
     padding: 0;
-    overflow: hidden;
   }
 
   .photo {
     flex: 1;
     background-size: cover;
     background-position: center;
+  }
+
+  /* De foto wordt hier afgerond en niet op de kaart zelf (met overflow: hidden): anders
+     snijdt de kaart het min-knopje af dat in de bewerkmodus over haar hoek steekt.
+     Met "> ": de kaart zelf heet ook .photo en mag haar eigen hoek niet erven van het raster. */
+  .card > .photo {
+    border-radius: inherit;
   }
 
   .photo.empty {
@@ -2888,7 +2927,6 @@
   /* Fotorol: zelfde vak als de fotokaart, met twee pijltjes. */
   .card.roll {
     padding: 0;
-    overflow: hidden;
   }
 
   .roll-step {

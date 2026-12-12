@@ -141,7 +141,7 @@ fn fetch_missing_icons() -> Result<usize, String> {
 
 fn fetch_icons_until_done() -> Result<usize, String> {
     let store = open_store()?;
-    // Per website maar een keer vragen, ook als er drie links naar dezelfde site zijn.
+    // Per logo maar een keer vragen, ook als er drie links naar dezelfde site zijn.
     let mut by_site: HashMap<String, Option<Icon>> = HashMap::new();
     let mut found = 0;
     // Opnieuw kijken na elke ronde: er kan intussen een link bijgekomen zijn.
@@ -152,9 +152,8 @@ fn fetch_icons_until_done() -> Result<usize, String> {
             return Ok(found);
         }
         for (id, url) in pending {
-            let site = favicon::site_root(&url).unwrap_or_default();
             let icon = by_site
-                .entry(site)
+                .entry(favicon::icon_key(&url))
                 .or_insert_with(|| favicon::fetch_icon(&url).ok());
             if icon.is_some() {
                 found += 1;
