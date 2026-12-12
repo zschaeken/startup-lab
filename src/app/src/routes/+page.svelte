@@ -968,7 +968,7 @@
           </p>
         {/if}
 
-        <div class="places">
+        <div class="stack">
         <div class="place" class:away={place !== "start"}>
           <StartPage
             onscreen={place === "start"}
@@ -1237,8 +1237,11 @@
   /* Home en de Agenda liggen op elkaar in hetzelfde vak, en een van de twee is onzichtbaar.
      Niet display: none: dan gooit de WebView de opmaak weg en rekent hij ze bij elke wissel
      opnieuw uit. Zo is een wissel alleen nog tekenen. */
-  .places {
+  .stack {
     display: grid;
+    /* Het vak is zo groot als de inhoud van het venster, nooit zo groot als wat erin staat:
+       Home schuift dan zelf. */
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     flex: 1;
     min-height: 0;
     min-width: 0;
