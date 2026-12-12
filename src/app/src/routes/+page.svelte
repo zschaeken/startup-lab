@@ -288,11 +288,16 @@
     overview = (await call<Overview>("load_overview")) ?? overview;
   }
 
+  // Een keer per start vragen we Rust altijd of er logo's opnieuw geprobeerd moeten worden:
+  // na een update kan dat ook voor links die al een logo hebben (schema versie 12).
+  let iconsAsked = false;
+
   async function loadLinks() {
     links = (await call<Link[]>("load_links")) ?? links;
     // Eerst de lijst tonen, de logo's volgen als ze binnen zijn. Zonder internet
     // blijft het tegeltje gewoon een letter.
-    if (links.some((link) => link.icon === null)) fetchLinkIcons();
+    if (!iconsAsked || links.some((link) => link.icon === null)) fetchLinkIcons();
+    iconsAsked = true;
   }
 
   async function fetchLinkIcons() {

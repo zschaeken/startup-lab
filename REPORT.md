@@ -13,6 +13,21 @@ Format:
 
 ---
 
+## 2026-12-12: Build of 13:00 installed, the six fixes checked in the real program
+- What: Zjef said yes to a build. `npm run tauri build` took 4 min 44 s (exe 6.026.752 bytes, setup 2,27 MB). Installed with `scripts\install-local.cmd` through the Verkenner. The log shows no "LET OP", the program file has the size of the build, and the task "Onefold bijwerken" still points to the installed program.
+- Checked in a test copy of the installed program (own browser folder, port 9335, test database, stopped by its own process id afterwards, port closed again):
+  - Logos: seven real links (Outlook on two addresses, OneDrive on SharePoint, Gmail, Sheets, GitHub, VRT) all got a logo. A second round with the sites of Zjef's own links: Outlook on `outlook.cloud.microsoft` gets the Outlook logo, Canvas the Canvas logo (not the one of the Microsoft login page), Miruro, GitHub, YouTube, Gmail and OneDrive too. Picture: `src/target/shots/logos-echte-app.png`.
+  - Frog (Zjef's own server) got no logo in the test: its name did not resolve at that moment (curl exit 6). In the real data the old logo stays, because a failed try keeps what was there.
+  - Page switch: Home and Agenda four times back and forth. The first show of the Agenda has one frame of 117 ms, every later switch has a slowest frame of 17 or 18 ms and no long frame. Home is the same element afterwards, no `data-vt`, also after Instellingen and back.
+  - News: the own word "voetbal" gives 10 items from Google News without a picture, 10 from HLN Voetbal and 10 from NOS Voetbal, all 20 with a picture. The first of five fetches reported Google News as failed (the other four worked, cause not found, curl got the feed at the same moment). The test source was removed again.
+- Found while checking, fixed in the code but not in this build: the page only asked Rust for logos when a link had no logo at all. After an update that wants every logo tried again (schema version 12), a user whose links all had a (wrong) logo would keep it. `loadLinks` now always asks once per start (`iconsAsked` in `+page.svelte`). For Zjef it made no difference: his Outlook link had no logo, so the page asked anyway.
+- Checked after that change: `npm run check` 0 errors, `npm run check:demo` 27 of 27.
+- Not checked: Zjef's own window (the test copy runs on the test database), the feel of the page switch by eye, the minus button and the Drukte arrow in the real program (they were only checked in the demo).
+- Files: `src/app/src/routes/+page.svelte`, `REPORT.md`, `CLAUDE.md`.
+- Next: Zjef looks at the real app. The `iconsAsked` change goes along with the next build.
+
+---
+
 ## 2026-12-12: Six reports from Zjef: page switch flicker, Outlook logo, busy card arrow, minus button, news picture, smoothness
 - What Zjef reported in the installed app: switching between pages flickers for 0,3 s, the Outlook link still has no right logo (and prevent it for other links), the Drukte card needs an arrow to next week, the minus button on the photo cards sits oddly, the news shows no picture, and the app does not feel smooth anymore.
 - Page switch (cause measured): every switch built the whole place again inside a view transition, and a view transition freezes the picture until the new page is ready. Measured in the demo with a 4x slower CPU: one frozen frame of 200 to 300 ms per switch, then the crossfade. Fix: Home and the Agenda both stay in the page, on top of each other in one grid cell (`.stack`), and only `visibility` changes. Not `display: none`: that throws the layout away. The sidebar and the places also stay while Instellingen is open (`.shell`, hidden). A switch is now about 30 ms of work without a frozen frame, plus a fade of 120 ms on the new place (CSS, opacity only). The Agenda is built when the app is idle after the start, so the start is not slower. `goTo` no longer uses a view transition, the kinds "place" and "settings" are gone from `motion.ts` and `theme.css`.
