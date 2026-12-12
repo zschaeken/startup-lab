@@ -1,7 +1,7 @@
 # 0014: Public download page and GitHub releases
 
 - Date: 2026-12-09
-- Status: accepted
+- Status: accepted, hosting replaced by decision 0015
 
 ## Context
 Onefold was only installed on Zjef's laptop. The Mac build was a private run artifact (decision 0003: nothing published). Zjef asked for a professional download page for Windows and Mac in the style of the app, on a subdomain of couchfrog.com or else on a new Vercel project.

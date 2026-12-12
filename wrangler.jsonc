@@ -1,0 +1,15 @@
+// Cloudflare Worker die de Onefold-pagina serveert op onefold.zschaeken.com.
+// Alleen de map site/ gaat online, de rest van de repo niet.
+{
+  "name": "onefold",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "routes": [
+    { "pattern": "onefold.zschaeken.com", "custom_domain": true }
+  ],
+  "workers_dev": false
+}

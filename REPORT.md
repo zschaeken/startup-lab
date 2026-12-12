@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-12: Download page moved to Cloudflare, onefold.zschaeken.com
+- What: Zjef bought zschaeken.com at Cloudflare. The page in `site/` now runs as Cloudflare Worker `onefold` (static assets) on https://onefold.zschaeken.com. Added `wrangler.jsonc`, decision 0015, and pointed `og:image` to the new address. The Vercel project `onefold` is paused.
+- Why: Zjef wants his own projects on his own domain at Cloudflare and off Vercel. The old address `onefold-livid.vercel.app` would have broken the share picture.
+- Checked: the page, `img/og.jpg` and the SSL certificate answer 200 on the new address. `onefold-livid.vercel.app` gives 503 now. `npx wrangler@4 deploy --dry-run` reads the 7 files of `site/`.
+- Not checked: automatic deploys. They need Workers Builds linked to this repo in the Cloudflare dashboard, which only Zjef can do.
+- Files: wrangler.jsonc, site/index.html, docs/decisions/0014-download-page.md, docs/decisions/0015-hosting-cloudflare.md, CLAUDE.md, REPORT.md
+- Next: link Workers Builds (deploy command `npx wrangler deploy`). `onefold.couchfrog.com` is dead: add a redirect in the couchfrog.com Cloudflare account if old links matter.
+
 ## 2026-12-12: Build of 13:00 installed, the six fixes checked in the real program
 - What: Zjef said yes to a build. `npm run tauri build` took 4 min 44 s (exe 6.026.752 bytes, setup 2,27 MB). Installed with `scripts\install-local.cmd` through the Verkenner. The log shows no "LET OP", the program file has the size of the build, and the task "Onefold bijwerken" still points to the installed program.
 - Checked in a test copy of the installed program (own browser folder, port 9335, test database, stopped by its own process id afterwards, port closed again):
