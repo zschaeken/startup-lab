@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-12: New build installed and the three reports checked in the real app
+- What: `npm run tauri build` (10 min 27 s, Zjef asked for it), installed with `scripts\install-local.cmd` through the Verkenner. The log shows no error and the installed program has the size of the build (6,016,512 bytes). The installed app now has the whole feedback round of 2026-12-11 and the fixes of the entry below. The Mac build for commit a1449aa passed (run 48877612575), so the changed messages in hub-core compile and the tests pass.
+- Checked in the real program (Rust and WebView together), with a test copy on the test database, not on Zjef's data: add an activity without an hour with a note and "Bewaar als sjabloon", the note in the card, change the note and close with Escape, the sjabloon in "Nieuwe activiteit", drag in the month from day 12 to day 21 (another week), still there after a reload, the note moved along, drag to an hour in the week (12:45 - 13:45), pull longer (to 14:30), to the trash, delete the sjabloon. 9 of 9 steps, no console error. The test database was from 2026-12-08 (schema version 8), so the move up to version 11 worked too.
+- How: computer use is switched off in the Claude settings, so no mouse and keyboard. The installed program was started a second time from Claude with its own browser folder and an inspection port, and driven by `scripts/check-app.mjs` (new, the way is in its header and in CLAUDE.md). The first try without an own browser folder stopped at once (WebView2 refuses a second copy with other arguments on the same folder) and changed nothing. Zjef's open app kept running, the task "Onefold bijwerken" still points to the installed program, the test copy and its browser processes are stopped, port 9335 is closed.
+- Not checked: Zjef's own data in the new build (only he sees that), the look on his photo, whether the blur flicker is gone, the photo drag with a real photo.
+- Files: src/app/scripts/check-app.mjs, CLAUDE.md
+- Next: Zjef tries the installed app. Then his pick from the bigger ideas.
+
 ## 2026-12-11: Three reports from Zjef: all three were the demo, plus two real small fixes
 - What Zjef reported after trying the app in the browser pane (demo data): a drag in the month to another week does not work, he cannot add a note to an activity, he cannot make a sjabloon.
 - Cause: the demo (`dev/mock.ts`), not the app. The demo answered `add_activities`, `update_activity` and `save_template` with nothing, so an activity, a note or a sjabloon never appeared (and "Bewaar als sjabloon" crashed on the empty answer). A move was only worked out inside the week it started in, so a block dragged to another week vanished. The Rust side of all three was read again and is right (`plan_activities`, `plan_edit`, `clean_template`, `plan_move`, `move_item`), and every command the window calls is registered in `lib.rs` (51 used, none missing).
