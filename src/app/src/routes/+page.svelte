@@ -14,7 +14,8 @@
   import CardSetupDialog, { type SetupKind, type SetupValues } from "#lib/CardSetupDialog.svelte";
   import { hoursData, parseCountdowns, parseHourLimit, savingsJson, type Countdown } from "#lib/cards.ts";
   import { parseStations, stationsJson, trainMoment } from "#lib/train.ts";
-  import { busStopJson, parseBusStop, parseStops } from "#lib/bus.ts";
+  import { busStopJson, parseBuses, parseBusStop, parseStops } from "#lib/bus.ts";
+  import { busLeg, parseRoute, routeJson, trainFrom, type Route } from "#lib/route.ts";
   import MonthGrid from "#lib/MonthGrid.svelte";
   import SettingsPage from "#lib/SettingsPage.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
@@ -97,9 +98,11 @@
   // Gegevens van de kleine kaarten op Start (aftellen, kladblok, werkuren, fotorol).
   let extras = $state.raw<StartExtras | null>(null);
   let countdownEdit = $state(false);
-  // Kaarten met iets van buiten: treinen, bussen en eigen feeds.
+  // Kaarten met iets van buiten: treinen, bussen, een route en eigen feeds.
   let trains = $state.raw<Fetched | null>(null);
   let buses = $state.raw<Fetched | null>(null);
+  let routeBuses = $state.raw<Fetched | null>(null);
+  let routeTrains = $state.raw<Fetched | null>(null);
   let cardFeeds = $state.raw<CardFeedView[] | null>(null);
   // Het venster om zo'n kaart in te stellen (stations, project, spaardoel, nieuwe feed).
   let setupKind = $state<SetupKind | null>(null);
@@ -524,6 +527,34 @@
     asking.delete("bus");
   }
 
+  // Kaart Route. Eerst de bus: de trein wordt pas gevraagd vanaf de eerste aankomst aan de
+  // overstap, dus na het antwoord van De Lijn. Eerst de trein: beide tegelijk, vanaf nu.
+  async function askRoute(route: Route, key: string): Promise<[Fetched, Fetched]> {
+    const busArgs = { stop: route.busFrom.stop, to: route.busTo.stop };
+    const trainArgs = (moment: { date: string; time: string }) => ({ from: route.trainFrom, to: route.trainTo, ...moment });
+    if (route.order === "bus-train") {
+      const bus = await fetchOutside("load_buses", busArgs, key);
+      const firsts = bus.body ? parseBuses(bus.body, now, "", 20).map((entry) => busLeg(entry, route.ride)) : [];
+      const train = await fetchOutside("load_trains", trainArgs(trainFrom(firsts, route.transfer, now)), key);
+      return [bus, train];
+    }
+    const [train, bus] = await Promise.all([
+      fetchOutside("load_trains", trainArgs(trainFrom([], 0, now)), key),
+      fetchOutside("load_buses", busArgs, key),
+    ]);
+    return [bus, train];
+  }
+
+  async function loadRoute(force = false) {
+    const route = parseRoute(extras?.route ?? null);
+    if (!route || !onHome("route") || asking.has("route")) return;
+    const key = routeJson(route);
+    if (!force && !stale(routeBuses, key, BUS_EVERY_MS)) return;
+    asking.add("route");
+    [routeBuses, routeTrains] = await askRoute(route, key);
+    asking.delete("route");
+  }
+
   async function searchBusStops(query: string) {
     const answer = await fetchOutside("search_bus_stops", { query }, query);
     return { stops: answer.body ? parseStops(answer.body) : [], problem: answer.problem };
@@ -545,6 +576,7 @@
   function loadOutside() {
     loadTrains();
     loadBuses();
+    loadRoute();
     refreshCardFeeds();
   }
 
@@ -578,12 +610,36 @@
       return null;
     }
     if (kind === "bus") {
-      const stop = values.stop?.trim() ?? "";
+      const stop = values.queryStop?.trim() ?? "";
       if (!stop) return "Kies eerst een halte.";
       const answer = await fetchOutside("load_buses", { stop }, stop);
       if (answer.problem?.includes("niet gevonden")) return answer.problem;
-      saveCardData("bus", busStopJson({ stop, name: values.name ?? "", to: values.to ?? "" }));
+      saveCardData("bus", busStopJson({ stop, name: values.queryName ?? "", to: values.to ?? "" }));
       buses = answer;
+      return null;
+    }
+    if (kind === "route") {
+      const transfer = money(values.transfer);
+      const ride = money(values.ride);
+      if (Number.isNaN(transfer) || Number.isNaN(ride)) return "Typ de minuten als een getal, bv. 5.";
+      const route = parseRoute(
+        routeJson({
+          order: values.order === "train-bus" ? "train-bus" : "bus-train",
+          busFrom: { stop: values.busFromStop ?? "", name: values.busFromName ?? "" },
+          busTo: { stop: values.busToStop ?? "", name: values.busToName ?? "" },
+          trainFrom: values.trainFrom ?? "",
+          trainTo: values.trainTo ?? "",
+          transfer: transfer ?? 5,
+          ride,
+        }),
+      );
+      if (!route) return "Vul twee verschillende haltes en beide stations in.";
+      // Eerst vragen: een station dat iRail niet kent, merk je dan meteen. Zonder internet bewaren we toch.
+      const key = routeJson(route);
+      const [bus, train] = await askRoute(route, key);
+      for (const problem of [bus.problem, train.problem]) if (problem?.includes("niet gevonden")) return problem;
+      saveCardData("route", key);
+      [routeBuses, routeTrains] = [bus, train];
       return null;
     }
     if (kind === "savings") {
@@ -623,6 +679,7 @@
     const added = cards.find((card) => !onHome(card.id));
     if (added?.id === "train" && !parseStations(extras?.train ?? null)) setupKind = "train";
     else if (added?.id === "bus" && !parseBusStop(extras?.bus ?? null)) setupKind = "bus";
+    else if (added?.id === "route" && !parseRoute(extras?.route ?? null)) setupKind = "route";
     else if (added?.id === "savings" && !extras?.savings) setupKind = "savings";
   }
 
@@ -1198,6 +1255,8 @@
             {cardFeeds}
             {trains}
             {buses}
+            {routeBuses}
+            {routeTrains}
             onsetup={(kind) => (setupKind = kind)}
             onfeeddelete={deleteCardFeed}
             {rollUrls}

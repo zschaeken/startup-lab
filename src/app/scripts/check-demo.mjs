@@ -432,6 +432,31 @@ try {
     await sleep(1800);
   });
 
+  await step("Route: bus en trein samen, halte zoeken in het venster", async () => {
+    await b.go(URL + "&cards=route");
+    await sleep(1600);
+    expect((await count(".card.route .ride")) >= 2, "geen reizen: " + (await b.ev(`document.querySelector(".card.route")?.textContent`)));
+    expect(await has(".card.route", "min overstap"), "geen overstap te zien");
+    expect(await has(".card.route", "Google Maps"), "geen knop voor Google Maps");
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(1000);
+    await b.ev(`document.querySelector(".card.route").click()`);
+    await sleep(400);
+    await clickOn(".dock button", "Route aanpassen", 700);
+    expect((await count(".dialog select")) === 1, "geen keuze voor de volgorde");
+    await fill(".dialog label:nth-of-type(2) input", "campus");
+    await clickOn(".dialog button", "Zoeken", 900);
+    expect((await count(".dialog .choice")) === 2, "geen keuze uit twee haltes voor Bus van");
+    await clickOn(".dialog .choice", "Campus Zuid", 400);
+    await clickOn(".dialog button", "Bewaren", 1200);
+    expect((await count(".dialog")) === 0, "het venster bleef open: " + (await b.ev(`document.querySelector(".dialog .problem")?.textContent`)));
+    await key("Escape", 27);
+    await sleep(500);
+    expect((await count(".card.route .ride")) >= 1, "na bewaren geen reizen meer");
+    await b.go(URL + "&cards=savings,overview,train,feed:1");
+    await sleep(1800);
+  });
+
   await step("Trein: een onbekend station blijft in het venster staan", async () => {
     await b.ev(`document.querySelector("button.pencil").click()`);
     await sleep(1000);

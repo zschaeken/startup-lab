@@ -22,8 +22,14 @@ Three options were weighed:
 - The app asks only while the Bus card is on Home and Home is on screen, at most every 2 minutes (`BUS_EVERY_MS`). Rust remembers an answer for one minute.
 - Endpoint shape (paths, fields, the header) comes from the source of `pydelijn` (github.com/bollewolle/pydelijn, `client.py`), because the De Lijn docs pages gave 404. It notes that the live API sends `real-timeTijdstip` where the docs say `doorkomstTijdstip`: the Worker reads both.
 
+## Update 2026-12-14: card Route (bus and train together)
+- Zjef asked for bus and train combined, like Google Maps. A planner for any trip needs a real route planner (not in the free De Lijn product, too heavy for a Worker, or Google's paid service), so the card is a fixed route instead: bus from stop A to stop B, train from station C to D (or train first, then bus).
+- `/api/bus/vertrek?halte=A&naar=B` gives every bus at A with its `aankomst` at B. The Worker finds the same trip (day, line and trip number from `doorkomstId`) in the departures at B. Checked live: Leuven Station perron 2 to Gasthuisberg Kliniek perron 2, line 43, 12 to 14 minutes.
+- At the last stop of a line De Lijn shows no arrivals (checked: line 42 at Tienen Station). For a bus that ends at the station, the user fills in the ride time once (field "Busrit min").
+- The window combines (`lib/route.ts`, `combine`): every first trip with the first second trip you still catch after the transfer time. The train is asked from the first bus arrival plus the transfer. A button opens the same route in Google Maps (only the names of start and end go to Google, and only on a click).
+
 ## Not done
-- A full route door to door (bus plus train). The free product may have route planning, but that is not checked. Bus and Trein are two cards next to each other.
+- A planner for any trip, door to door.
 - A rate limit per user on the Worker. The cache and the input checks keep it small for now. If the Worker gets abused: add the Workers rate limiting binding.
 
 ## Consequences

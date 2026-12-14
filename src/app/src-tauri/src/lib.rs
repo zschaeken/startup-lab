@@ -178,10 +178,11 @@ struct StartExtras {
     notes: Option<String>,
     hours: Option<String>,
     todo: Option<String>,
-    /// Spaardoel, de stations voor de trein en de halte voor de bus (JSON van de kaart).
+    /// Spaardoel, de stations voor de trein, de halte voor de bus en de route (JSON van de kaart).
     savings: Option<String>,
     train: Option<String>,
     bus: Option<String>,
+    route: Option<String>,
     work: WorkHours,
     /// Nummers van de foto's in de fotorol.
     roll: Vec<u32>,
@@ -201,6 +202,7 @@ fn load_start_extras() -> Result<StartExtras, String> {
         savings: store.card_data("savings")?,
         train: store.card_data("train")?,
         bus: store.card_data("bus")?,
+        route: store.card_data("route")?,
         work: cards::work_hours(&shifts, now, &Local),
         roll: appearance::roll_photos(&data_dir()?)?,
     })
@@ -678,11 +680,12 @@ async fn search_bus_stops(query: String) -> Result<String, String> {
         .map_err(|err| format!("haltes zoeken onverwacht gestopt: {err}"))?
 }
 
-/// De volgende bussen aan halte `stop` ("200552"). Het venster leest het antwoord (lib/bus.ts).
+/// De volgende bussen aan halte `stop` ("200552"), met `to` ook hun aankomst aan die halte
+/// (kaart Route). Het venster leest het antwoord (lib/bus.ts).
 #[tauri::command]
-async fn load_buses(stop: String) -> Result<String, String> {
-    let key = format!("bus|{}", stop.trim());
-    tauri::async_runtime::spawn_blocking(move || remembered(key, BUS_MEMORY, || bus::fetch_departures(&stop)))
+async fn load_buses(stop: String, to: Option<String>) -> Result<String, String> {
+    let key = format!("bus|{}|{}", stop.trim(), to.as_deref().unwrap_or("").trim());
+    tauri::async_runtime::spawn_blocking(move || remembered(key, BUS_MEMORY, || bus::fetch_departures(&stop, to.as_deref())))
         .await
         .map_err(|err| format!("bussen ophalen onverwacht gestopt: {err}"))?
 }

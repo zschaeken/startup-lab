@@ -10,7 +10,7 @@ use crate::model::EventTime;
 use crate::store::StoredEvent;
 
 /// De kaarten die een eigen stukje tekst mogen bewaren.
-pub const CARD_NAMES: [&str; 7] = ["countdown", "notes", "hours", "todo", "savings", "train", "bus"];
+pub const CARD_NAMES: [&str; 8] = ["countdown", "notes", "hours", "todo", "savings", "train", "bus", "route"];
 /// Een kladblok van een paar bladzijden past hier ruim in. Groter is een fout in de app.
 pub const MAX_CARD_DATA: usize = 20_000;
 

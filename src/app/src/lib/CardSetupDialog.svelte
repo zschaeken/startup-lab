@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** De kaarten die met dit venster ingesteld worden. */
-  export type SetupKind = "train" | "bus" | "savings" | "feed";
+  export type SetupKind = "train" | "bus" | "route" | "savings" | "feed";
 
   /** Wat de gebruiker invulde, per veld. Altijd tekst: bedragen mogen een komma hebben. */
   export type SetupValues = Record<string, string>;
@@ -14,10 +14,11 @@
   import { parseSavings, parseWage } from "./cards.ts";
   import { parseStations } from "./train.ts";
   import { parseBusStop, type StopChoice } from "./bus.ts";
+  import { DEFAULT_TRANSFER, parseRoute } from "./route.ts";
   import type { StartExtras } from "./types.ts";
 
   // Een venster voor de kaarten die iets moeten weten voor ze iets tonen: twee stations,
-  // een halte, een spaardoel of de link van een feed. Een venster in plaats van
+  // een halte, een route, een spaardoel of de link van een feed. Een venster in plaats van
   // velden in de kaart zelf: zo werkt het ook als de kaart klein is.
   let {
     kind,
@@ -31,11 +32,21 @@
     onclose: () => void;
     /** Bewaart. Geeft een foutzin terug als het niet lukte: dan blijft het venster open. */
     onsave: (values: SetupValues) => Promise<string | null>;
-    /** Zoekt haltes (kaart Bus). Geeft de gevonden haltes of een foutzin. */
+    /** Zoekt haltes (kaarten Bus en Route). Geeft de gevonden haltes of een foutzin. */
     onsearch?: (query: string) => Promise<{ stops: StopChoice[]; problem: string | null }>;
   } = $props();
 
-  type Field = { name: string; label: string; placeholder: string; money?: boolean; hint?: string };
+  type Field = {
+    name: string;
+    label: string;
+    placeholder: string;
+    money?: boolean;
+    hint?: string;
+    /** Een halte van De Lijn: zoeken en kiezen. De keuze staat in `<name>Stop` en `<name>Name`. */
+    stop?: boolean;
+    /** Een keuze uit een paar mogelijkheden in plaats van vrije tekst. */
+    options?: { value: string; label: string }[];
+  };
 
   const SETUP: Record<SetupKind, { title: string; intro: string; fields: Field[] }> = {
     train: {
@@ -50,8 +61,35 @@
       title: "Bus",
       intro: "De volgende bussen aan je halte, live van De Lijn. Alleen de naam of het nummer van de halte gaat naar buiten, via de server van Onefold.",
       fields: [
-        { name: "query", label: "Halte", placeholder: "Bv. Leuven Station", hint: "Een naam, of het nummer van het bordje aan de halte." },
+        { name: "query", label: "Halte", placeholder: "Bv. Leuven Station", hint: "Een naam, of het nummer van het bordje aan de halte.", stop: true },
         { name: "to", label: "Richting", placeholder: "Leeg = alle bussen", hint: "Alleen bussen met dit woord in hun bestemming, bv. Station." },
+      ],
+    },
+    route: {
+      title: "Route",
+      intro: "Bus en trein samen, voor een vaste rit zoals naar huis. Live van De Lijn en iRail. Alleen de haltes en stations gaan naar buiten.",
+      fields: [
+        {
+          name: "order",
+          label: "Eerst",
+          placeholder: "",
+          options: [
+            { value: "bus-train", label: "De bus, dan de trein" },
+            { value: "train-bus", label: "De trein, dan de bus" },
+          ],
+        },
+        { name: "busFrom", label: "Bus van", placeholder: "Bv. Campus Noord", stop: true },
+        { name: "busTo", label: "Bus tot", placeholder: "Bv. Leuven Station perron 2", stop: true },
+        { name: "trainFrom", label: "Trein van", placeholder: "Bv. Leuven" },
+        { name: "trainTo", label: "Trein naar", placeholder: "Bv. Hasselt" },
+        { name: "transfer", label: "Overstap min", placeholder: String(DEFAULT_TRANSFER), money: true },
+        {
+          name: "ride",
+          label: "Busrit min",
+          placeholder: "Leeg = De Lijn weet het",
+          money: true,
+          hint: "Alleen nodig als de bus aan die halte eindigt: daar geeft De Lijn geen aankomst.",
+        },
       ],
     },
     savings: {
@@ -84,7 +122,27 @@
     }
     if (kind === "bus") {
       const saved = parseBusStop(extras?.bus ?? null);
-      return { query: saved?.name ?? "", stop: saved?.stop ?? "", name: saved?.name ?? "", to: saved?.to ?? "" };
+      return { query: saved?.name ?? "", queryStop: saved?.stop ?? "", queryName: saved?.name ?? "", to: saved?.to ?? "" };
+    }
+    if (kind === "route") {
+      // Een nieuwe route begint met wat de kaarten Trein en Bus al weten.
+      const route = parseRoute(extras?.route ?? null);
+      const stations = parseStations(extras?.train ?? null);
+      const bus = parseBusStop(extras?.bus ?? null);
+      const from = route?.busFrom ?? (bus ? { stop: bus.stop, name: bus.name } : null);
+      return {
+        order: route?.order ?? "bus-train",
+        busFrom: from?.name ?? "",
+        busFromStop: from?.stop ?? "",
+        busFromName: from?.name ?? "",
+        busTo: route?.busTo.name ?? "",
+        busToStop: route?.busTo.stop ?? "",
+        busToName: route?.busTo.name ?? "",
+        trainFrom: route?.trainFrom ?? stations?.from ?? "",
+        trainTo: route?.trainTo ?? stations?.to ?? "",
+        transfer: String(route?.transfer ?? DEFAULT_TRANSFER),
+        ride: route?.ride === null || route?.ride === undefined ? "" : String(route.ride),
+      };
     }
     if (kind === "savings") {
       const savings = parseSavings(extras?.savings ?? null);
@@ -104,28 +162,35 @@
   let problem = $state<string | null>(null);
   let touched = false;
 
-  // Bus: eerst de halte zoeken. Een treffer wordt meteen gekozen, bij meer kiest de gebruiker.
-  let choices = $state<StopChoice[]>([]);
+  // Haltes: eerst zoeken. Een treffer wordt meteen gekozen, bij meer kiest de gebruiker uit een lijst.
+  let choices = $state<Record<string, StopChoice[]>>({});
+  const stopFields = $derived(setup.fields.filter((field) => field.stop));
+  /** Er is nog een halte die gezocht moet worden: dan zoekt de knop eerst. */
+  const searching = $derived(stopFields.some((field) => !values[`${field.name}Stop`]));
 
-  function pick(choice: StopChoice) {
-    values.stop = choice.stop;
-    values.name = choice.name;
-    values.query = choice.name;
-    choices = [];
+  function pick(field: string, choice: StopChoice) {
+    values[`${field}Stop`] = choice.stop;
+    values[`${field}Name`] = choice.name;
+    values[field] = choice.name;
+    choices = { ...choices, [field]: [] };
   }
 
-  /** Zoekt de getypte halte. Geeft true als er een halte gekozen is. */
-  async function findStop(): Promise<boolean> {
-    const query = values.query?.trim() ?? "";
+  /** Zoekt de getypte halte van een veld. Geeft true als er een halte gekozen is. */
+  async function findStop(field: Field): Promise<boolean> {
+    const query = values[field.name]?.trim() ?? "";
     if (/^\d{5,6}$/.test(query)) {
-      pick({ stop: query, name: `Halte ${query}`, town: "" });
+      pick(field.name, { stop: query, name: `Halte ${query}`, town: "" });
       return true;
+    }
+    if (!query) {
+      problem = `Vul "${field.label}" in.`;
+      return false;
     }
     if (!onsearch) return false;
     const found = await onsearch(query);
-    problem = found.problem ?? (found.stops.length === 0 ? "Geen halte gevonden. Probeer een ander woord." : null);
-    if (found.stops.length === 1) pick(found.stops[0]);
-    else choices = found.stops;
+    problem = found.problem ?? (found.stops.length === 0 ? `Geen halte gevonden voor "${query}". Probeer een ander woord.` : null);
+    if (found.stops.length === 1) pick(field.name, found.stops[0]);
+    else choices = { ...choices, [field.name]: found.stops };
     return found.stops.length === 1;
   }
 
@@ -133,7 +198,13 @@
     event.preventDefault();
     saving = true;
     problem = null;
-    if (kind === "bus" && !values.stop && !(await findStop())) {
+    // Elke halte die nog niet gekozen is: zoeken. Een lijst om uit te kiezen houdt het venster open.
+    let ready = true;
+    for (const field of stopFields) {
+      if (!values[`${field.name}Stop`] && !(await findStop(field))) ready = false;
+      if (problem) break;
+    }
+    if (!ready || problem) {
       saving = false;
       return;
     }
@@ -142,12 +213,12 @@
     if (problem === null) onclose();
   }
 
-  // Wie de naam van de halte aanpast, moet opnieuw zoeken.
+  // Wie de naam van een halte aanpast, moet opnieuw zoeken.
   function typed(name: string) {
     touched = true;
-    if (kind === "bus" && name === "query") {
-      values.stop = "";
-      choices = [];
+    if (stopFields.some((field) => field.name === name)) {
+      values[`${name}Stop`] = "";
+      choices = { ...choices, [name]: [] };
     }
   }
 </script>
@@ -173,23 +244,29 @@
   {#each setup.fields as field, index (field.name)}
     <label class="form-row">
       <span class="form-label">{field.label}</span>
-      <!-- svelte-ignore a11y_autofocus -->
-      <input
-        class="input"
-        name={field.name}
-        inputmode={field.money ? "decimal" : undefined}
-        bind:value={values[field.name]}
-        placeholder={field.placeholder}
-        spellcheck="false"
-        autocomplete="off"
-        autofocus={index === 0}
-      />
+      {#if field.options}
+        <select class="input" name={field.name} bind:value={values[field.name]}>
+          {#each field.options as option (option.value)}<option value={option.value}>{option.label}</option>{/each}
+        </select>
+      {:else}
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          class="input"
+          name={field.name}
+          inputmode={field.money ? "decimal" : undefined}
+          bind:value={values[field.name]}
+          placeholder={field.placeholder}
+          spellcheck="false"
+          autocomplete="off"
+          autofocus={index === 0}
+        />
+      {/if}
     </label>
     {#if field.hint}<p class="hint">{field.hint}</p>{/if}
-    {#if field.name === "query" && choices.length > 0}
-      <div class="choices" role="listbox" aria-label="Kies je halte">
-        {#each choices as choice (choice.stop)}
-          <button type="button" class="choice" role="option" aria-selected="false" onclick={() => pick(choice)}>
+    {#if (choices[field.name] ?? []).length > 0}
+      <div class="choices" role="listbox" aria-label="Kies de halte voor {field.label}">
+        {#each choices[field.name] as choice (choice.stop)}
+          <button type="button" class="choice" role="option" aria-selected="false" onclick={() => pick(field.name, choice)}>
             <span>{choice.name}</span>
             <span class="quiet">{choice.town ? `${choice.town} · ` : ""}{choice.stop}</span>
           </button>
@@ -204,7 +281,7 @@
     <span class="grow"></span>
     <button type="button" class="btn" onclick={onclose}>Annuleren</button>
     <button type="submit" class="btn primary" disabled={saving}>
-      {saving ? "Bezig..." : kind === "bus" && !values.stop ? "Zoeken" : "Bewaren"}
+      {saving ? "Bezig..." : searching ? "Zoeken" : "Bewaren"}
     </button>
   </footer>
 </form>

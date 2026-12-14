@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-14: Route card, bus and train together
+- What: new Home card "Route": a fixed trip with bus and train (or train and bus), for example from the campus by bus to the station and then the train home. Each row: the first bus, the train you still catch after the transfer, the minutes to change and the arrival at the end. A button opens the same route in Google Maps. The Worker got `&naar=` on `/api/bus/vertrek`: the arrival of each bus at the second stop, by finding the same trip there (deployed, version 5c9fca0e). Setup window: fields can now be a stop with search and pick, or a choice. Dialogs now sit above the Home edit bar (that bar covered the bottom of a tall window).
+- Why: Zjef wants the bus and train cards combined, like Google Maps. A free planner for any trip does not exist in the De Lijn product, so it is a fixed route (option A, Zjef's yes).
+- Found live: at the last stop of a line De Lijn shows no arrivals (line 42 at Tienen Station), at a stop in the middle it does (line 43 Leuven Station to Gasthuisberg Kliniek, 12 to 14 min). So there is an optional ride time field.
+- Checked: `npm run check` 0 errors, `npm test` 65 pass (combine, missed and cancelled trips, guessed arrival, train time after midnight, Maps link without stop numbers), `check:demo` all steps (new: route card and its window). Rust through the Mac build.
+- Not checked: the installed app, a real trip from start to end with real trains.
+- Files: `worker/index.js`, `hub-core/src/bus.rs`, `cards.rs` ("route"), `src-tauri/src/lib.rs`, `lib/route.ts` (new), `bus.ts`, `train.ts`, `CardSetupDialog.svelte`, `StartPage.svelte`, `+page.svelte`, `start.ts`, `types.ts`, `icons.ts` (icon `route`), `theme.css`, `dev/mock.ts`, tests, decision 0017, `CLAUDE.md`.
+
+---
+
 ## 2026-12-14: Build with the bus card installed
 - What: release build of commit 2437a03 (setup 2,32 MB, program 6,18 MB), installed with `scripts\install-local.cmd` through Explorer. Has the bus card and no GitHub card anymore.
 - Checked: setup exit code 0, the installed program has the size of the build, no "LET OP" line, the app runs from `%LOCALAPPDATA%\Onefold\hub-app.exe`, the task "Onefold bijwerken" still points there. The app was not open, so taskkill found nothing (normal).

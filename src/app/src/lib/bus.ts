@@ -17,6 +17,10 @@ export type Bus = {
   /** Er is een live tijd van De Lijn (anders alleen de dienstregeling). */
   live: boolean;
   canceled: boolean;
+  /** Echt vertrek (met vertraging) in ms, om met de trein te combineren. */
+  leavesAt: number;
+  /** Aankomst aan de tweede halte in ms (kaart Route), null als De Lijn ze niet kent. */
+  arrivesAt: number | null;
 };
 
 export function parseBusStop(json: string | null): BusStop | null {
@@ -82,7 +86,7 @@ function goesTo(destination: string, filter: string): boolean {
 export function parseBuses(json: string, now: Date, filter = "", max = 3): Bus[] {
   const list = (parse(json) as { vertrek?: unknown })?.vertrek;
   if (!Array.isArray(list)) return [];
-  const buses: (Bus & { leaves: number })[] = [];
+  const buses: Bus[] = [];
   for (const entry of list) {
     const planned = moment(entry?.gepland);
     if (!planned) continue;
@@ -98,15 +102,16 @@ export function parseBuses(json: string, now: Date, filter = "", max = 3): Bus[]
       delay: expected ? Math.max(0, Math.round((expected.getTime() - planned.getTime()) / 60_000)) : 0,
       live: expected !== null,
       canceled: entry?.geschrapt === true,
-      leaves,
+      leavesAt: leaves,
+      arrivesAt: moment(entry?.aankomst)?.getTime() ?? null,
     });
   }
-  buses.sort((a, b) => a.leaves - b.leaves);
-  return buses.slice(0, max).map(({ leaves: _leaves, ...bus }) => bus);
+  buses.sort((a, b) => a.leavesAt - b.leavesAt);
+  return buses.slice(0, max);
 }
 
-/** "over 4 min" voor een bus die bijna vertrekt, anders niets (dan toont de kaart het uur). */
-export function minutesLeft(bus: Bus, now: Date): number | null {
+/** "over 4 min" voor een bus (of trein) die bijna vertrekt, anders niets (dan toont de kaart het uur). */
+export function minutesLeft(bus: Pick<Bus, "departure" | "delay">, now: Date): number | null {
   const [hours, minutes] = bus.departure.split(":").map(Number);
   const leaves = new Date(now);
   leaves.setHours(hours, minutes + bus.delay, 0, 0);

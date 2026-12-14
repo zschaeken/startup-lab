@@ -553,10 +553,11 @@ input.switch:disabled {
    witte velden rechts, onderaan links een extra keuze en rechts Annuleren en Bewaren. */
 
 /* Lichte waas achter het venster: wat eronder staat blijft zichtbaar. */
+/* Boven de balk van de bewerkmodus op Home (30), onder de foutmeldingen (40). */
 .dialog-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 20;
+  z-index: 34;
   background: rgb(0 0 0 / 0.18);
 }
 
@@ -564,7 +565,7 @@ input.switch:disabled {
    zou de datumkiezer (position: fixed) binnen dit venster opsluiten en afknippen. */
 .dialog {
   position: fixed;
-  z-index: 21;
+  z-index: 35;
   inset: 0;
   margin: auto;
   height: fit-content;

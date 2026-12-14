@@ -21,6 +21,7 @@ export type CardKind =
   | "overview"
   | "train"
   | "bus"
+  | "route"
   | "feed"
   | "link"
   | "group";
@@ -42,6 +43,7 @@ export const SINGLE_CARDS: CardKind[] = [
   "overview",
   "train",
   "bus",
+  "route",
 ];
 
 type Size = { w: number; h: number; minW: number; minH: number; maxW: number; maxH: number };
@@ -64,6 +66,7 @@ const SIZES: Record<CardKind, Size> = {
   overview: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 3 },
   train: { w: 3, h: 2, minW: 3, minH: 2, maxW: 6, maxH: 3 },
   bus: { w: 3, h: 2, minW: 3, minH: 2, maxW: 6, maxH: 3 },
+  route: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 3 },
   feed: { w: 3, h: 2, minW: 2, minH: 2, maxW: 8, maxH: 5 },
   link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
   group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },
@@ -87,6 +90,7 @@ const STYLES: Record<CardKind, { style: CardStyle; color: ColorName | null }> = 
   overview: { style: "glass", color: "indigo" },
   train: { style: "glass", color: "blue" },
   bus: { style: "glass", color: "teal" },
+  route: { style: "glass", color: "indigo" },
   feed: { style: "glass", color: "orange" },
   link: { style: "tint", color: null },
   group: { style: "glass", color: "orange" },

@@ -79,6 +79,7 @@
   import { weekSentences } from "./overview.ts";
   import { parseStations, parseTrains, trainMoment } from "./train.ts";
   import { minutesLeft, parseBuses, parseBusStop } from "./bus.ts";
+  import { busLeg, clockOf, combine, destination, mapsUrl, parseRoute, trainLeg, type Journey } from "./route.ts";
   import type { SetupKind } from "./CardSetupDialog.svelte";
   import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
   import { tick, untrack } from "svelte";
@@ -113,6 +114,8 @@
     cardFeeds,
     trains,
     buses,
+    routeBuses,
+    routeTrains,
     rollUrls,
     ready,
     onscreen,
@@ -156,6 +159,9 @@
     /** Het laatste antwoord voor de trein en de bus, of null als er nog niets gevraagd is. */
     trains: Fetched | null;
     buses: Fetched | null;
+    /** Kaart Route: de bussen (met aankomst aan de overstap) en de treinen. */
+    routeBuses: Fetched | null;
+    routeTrains: Fetched | null;
     /** Geladen foto's van de fotorol, per nummer. */
     rollUrls: Record<number, string>;
     /** De indeling is geladen. Daarvoor tonen we geen "Start is leeg". */
@@ -189,7 +195,7 @@
     oncarddata: (name: CardDataName, data: string) => void;
     /** Venster om de dagen van de kaart Aftellen te kiezen. */
     oncountdown: () => void;
-    /** Venster om de kaart Trein, Bus of Spaardoel in te stellen, of een nieuwe feed. */
+    /** Venster om de kaart Trein, Bus, Route of Spaardoel in te stellen, of een nieuwe feed. */
     onsetup: (kind: SetupKind) => void;
     /** Haalt een eigen feed helemaal weg, met zijn kaart. */
     onfeeddelete: (id: number) => void;
@@ -936,6 +942,24 @@
   const afterLessons = $derived(trainMoment(weeks[0], today, now).afterLessons);
   const busStop = $derived(parseBusStop(extras?.bus ?? null));
   const busList = $derived(buses?.body ? parseBuses(buses.body, now, busStop?.to ?? "") : []);
+  const route = $derived(parseRoute(extras?.route ?? null));
+  const journeys = $derived(route ? routeJourneys() : []);
+
+  // De reizen van de kaart Route: elke eerste rit met wat je daarna nog haalt.
+  function routeJourneys(): Journey[] {
+    if (!route || !routeBuses?.body || !routeTrains?.body) return [];
+    const buses = parseBuses(routeBuses.body, now, "", 20).map((bus) => busLeg(bus, route.ride));
+    const trains = parseTrains(routeTrains.body, now, 10).map(trainLeg);
+    return route.order === "bus-train" ? combine(buses, trains, route.transfer, now) : combine(trains, buses, route.transfer, now);
+  }
+
+  /** "trein IC 17:34 +2" of "bus 42 18:12": de tweede rit in een paar woorden. */
+  function legText(journey: Journey): string {
+    const second = journey.second;
+    if (!second) return route?.order === "bus-train" ? "geen trein meer" : "geen bus meer";
+    const name = second.kind === "bus" ? `bus ${second.badge}` : second.badge;
+    return `${name} ${second.departure}${second.delay > 0 ? ` +${second.delay}` : ""}${journey.wait !== null ? `, ${journey.wait} min overstap` : ""}`;
+  }
 
   function findFeed(id: StartCardId): CardFeedView | undefined {
     return cardFeeds?.find((feed) => feed.id === feedId(id));
@@ -1051,6 +1075,7 @@
     overview: "Je week",
     train: "Trein",
     bus: "Bus",
+    route: "Route",
     feed: "Feed",
     link: "Link",
     group: "Map",
@@ -1090,6 +1115,7 @@
         { kind: "overview", label: "Je week", hint: "Je week in drie zinnen", color: "indigo", icon: "summary" },
         { kind: "train", label: "Trein", hint: "Treinen na je laatste les", color: "blue", icon: "train" },
         { kind: "bus", label: "Bus", hint: "Live vertrek aan je halte", color: "teal", icon: "bus" },
+        { kind: "route", label: "Route", hint: "Bus en trein samen naar huis", color: "indigo", icon: "route" },
         { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", icon: "clock" },
       ],
     },
@@ -1773,6 +1799,42 @@
           {:else}
             <p class="quiet">Bussen laden...</p>
           {/if}
+        {:else if kind === "route"}
+          <h2>
+            <span class="mini" data-color="indigo"><Icon name="route" size={11} /></span>
+            <span class="train-title">{route ? `Naar ${destination(route)}` : "Route"}</span>
+          </h2>
+          {#if !route}
+            {#if extras}
+              <p class="quiet">Bus en trein samen: welke bus je neemt en welke trein je dan haalt.</p>
+              <button class="btn small connect" onclick={() => onsetup("route")}>Route kiezen</button>
+            {/if}
+          {:else if journeys.length > 0}
+            <div class="train-list">
+              {#each journeys.slice(0, card.h >= 3 ? 3 : 2) as journey (journey.first.leavesAt + journey.first.badge)}
+                {@const first = journey.first}
+                {@const left = minutesLeft(first, now)}
+                <p class="ride" class:missed={!journey.second}>
+                  <span class="line-no">{first.badge}</span>
+                  <span class="train-time">{left === null ? first.departure : left === 0 ? "nu" : `${left} min`}</span>
+                  {#if first.delay > 0}<span class="train-late">+{first.delay}</span>{/if}
+                  <span class="train-info quiet" title={first.guessed ? "Aankomst geschat met de rittijd" : undefined}>{legText(journey)}</span>
+                  <span class="train-arrive" class:quiet={!journey.arrivesAt}>{journey.arrivesAt ? clockOf(journey.arrivesAt) : "?"}</span>
+                </p>
+              {/each}
+            </div>
+            <p class="quiet foot route-foot">
+              <span>Aankomst rechts · De Lijn en iRail</span>
+              <button class="maps" onclick={() => onread(mapsUrl(route))}>Google Maps</button>
+            </p>
+          {:else if routeBuses?.problem || routeTrains?.problem}
+            <p class="quiet">{routeBuses?.problem ?? routeTrains?.problem}</p>
+          {:else if routeBuses?.body && routeTrains?.body}
+            <p class="quiet">Geen ritten meer gevonden.</p>
+            <button class="btn small connect" onclick={() => onread(mapsUrl(route))}>Google Maps</button>
+          {:else}
+            <p class="quiet">Route zoeken...</p>
+          {/if}
         {:else if kind === "feed"}
           {@const feed = findFeed(id)}
           <h2><span class="mini" data-color="orange"><Icon name="rss" size={11} /></span> <span class="train-title">{feed?.name ?? "Feed"}</span></h2>
@@ -1895,6 +1957,7 @@
             {#if kind === "countdown"}<button class="btn small" onclick={oncountdown}>Dagen aanpassen</button>{/if}
             {#if kind === "train"}<button class="btn small" onclick={() => onsetup("train")}>Stations aanpassen</button>{/if}
             {#if kind === "bus"}<button class="btn small" onclick={() => onsetup("bus")}>Halte aanpassen</button>{/if}
+            {#if kind === "route"}<button class="btn small" onclick={() => onsetup("route")}>Route aanpassen</button>{/if}
             {#if kind === "savings"}<button class="btn small" onclick={() => onsetup("savings")}>Spaardoel aanpassen</button>{/if}
             {#if kind === "feed"}
               {@const id = feedId(selectedCard.id)}
@@ -2989,6 +3052,29 @@
 
   .train-arrive {
     flex-shrink: 0;
+  }
+
+  /* Route: een rit zonder aansluiting is minder belangrijk. */
+  .ride.missed {
+    opacity: 0.55;
+  }
+
+  .route-foot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .maps {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--accent-text);
+    font-size: 11px;
+  }
+
+  .maps:hover {
+    text-decoration: underline;
   }
 
   /* Het lijnnummer als een klein bordje, zoals voorop de bus. */

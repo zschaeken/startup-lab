@@ -569,6 +569,7 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
         savings: cardData.savings,
         train: cardData.train,
         bus: cardData.bus,
+        route: cardData.route,
         work: { week_done: 270, week_planned: 480, month_done: 1110, month_planned: 960, year_done: 12480, year_planned: 960 },
         roll: [...rollPhotos],
       };
@@ -609,7 +610,7 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
     case "search_bus_stops":
       return demoStops(String(args.query));
     case "load_buses":
-      return demoBuses(String(args.stop));
+      return demoBuses(String(args.stop), args.to ? String(args.to) : null);
     case "load_card_feeds":
       return demoCardFeeds.map((feed) => ({ ...feed }));
     case "add_card_feed": {
@@ -723,11 +724,20 @@ function dayFromNow(days: number): string {
 }
 
 const cardData: Record<string, string | null> = isEmpty()
-  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, train: null, bus: null }
+  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, train: null, bus: null, route: null }
   : {
       savings: JSON.stringify({ name: "Nieuwe fiets", goal: 400, saved: 120 }),
       train: JSON.stringify({ from: "Leuven", to: "Hasselt" }),
       bus: JSON.stringify({ stop: "300125", name: "Campus Noord", to: "Station" }),
+      route: JSON.stringify({
+        order: "bus-train",
+        busFrom: { stop: "300125", name: "Campus Noord" },
+        busTo: { stop: "300410", name: "Station perron 2" },
+        trainFrom: "Leuven",
+        trainTo: "Hasselt",
+        transfer: 5,
+        ride: null,
+      }),
       countdown: JSON.stringify([
         { title: "Examen Data Science", date: dayFromNow(5) },
         { title: "Kerstvakantie", date: dayFromNow(10) },
@@ -766,7 +776,8 @@ function demoStops(query: string): string {
 }
 
 /** Vier bussen vanaf nu, de tweede met vertraging en een naar een andere bestemming. */
-function demoBuses(stop: string): string {
+/** Met `to` ook een aankomst: twaalf minuten later, behalve lijn 5 (die rijdt daar niet langs). */
+function demoBuses(stop: string, to: string | null = null): string {
   if (stop === "999999") throw "halte niet gevonden. Kijk de naam of het nummer na";
   const local = (date: Date) =>
     `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`;
@@ -782,6 +793,7 @@ function demoBuses(stop: string): string {
     gepland: local(at(bus.after)),
     verwacht: local(at(bus.after + bus.late)),
     geschrapt: false,
+    ...(to ? { aankomst: bus.lijn === "5" ? null : local(at(bus.after + bus.late + 12)) } : {}),
   }));
   return JSON.stringify({ vertrek });
 }

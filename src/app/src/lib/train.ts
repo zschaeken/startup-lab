@@ -18,6 +18,9 @@ export type Train = {
   /** Aantal keer overstappen. */
   transfers: number;
   canceled: boolean;
+  /** Echt vertrek en echte aankomst (met vertraging) in ms, om met de bus te combineren. */
+  leavesAt: number;
+  arrivesAt: number;
 };
 
 export function parseStations(json: string | null): Stations | null {
@@ -74,6 +77,8 @@ export function parseTrains(json: string, now: Date, max = 3): Train[] {
       platform: String(departure.platform ?? "").trim(),
       transfers: number(entry?.vias?.number),
       canceled: String(departure.canceled) === "1",
+      leavesAt: leaves.getTime() + delay * 60_000,
+      arrivesAt: (number(arrival.time) + number(arrival.delay)) * 1000,
     });
     if (trains.length >= max) break;
   }

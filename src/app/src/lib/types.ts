@@ -141,10 +141,11 @@ export type StartExtras = {
   hours: string | null;
   /** De takenlijsten per dag (JSON), zie cards.ts. */
   todo: string | null;
-  /** Spaardoel (JSON), de twee stations voor de trein en de halte voor de bus (JSON). */
+  /** Spaardoel, de twee stations voor de trein, de halte voor de bus en de route (JSON). */
   savings: string | null;
   train: string | null;
   bus: string | null;
+  route: string | null;
   work: WorkHours;
   /** Nummers van de foto's in de fotorol. */
   roll: number[];
@@ -210,7 +211,7 @@ export type CardFeedView = {
   failed: boolean;
 };
 
-/** Wat er van buiten opgehaald is voor de kaarten Trein en Bus. */
+/** Wat er van buiten opgehaald is voor de kaarten Trein, Bus en Route. */
 export type Fetched = {
   /** Waarvoor gevraagd werd: stations en moment, of de halte. */
   key: string;
@@ -222,4 +223,4 @@ export type Fetched = {
 };
 
 /** De namen waaronder een kaart een eigen tekst bewaart (cards::CARD_NAMES in Rust). */
-export type CardDataName = "countdown" | "notes" | "hours" | "todo" | "savings" | "train" | "bus";
+export type CardDataName = "countdown" | "notes" | "hours" | "todo" | "savings" | "train" | "bus" | "route";

@@ -42,8 +42,13 @@ pub fn stops_url(query: &str) -> Result<String, String> {
     Ok(format!("{API}/haltes?q={}", fetch::encode_query(&check_query(query)?)))
 }
 
-pub fn departures_url(stop: &str) -> Result<String, String> {
-    Ok(format!("{API}/vertrek?halte={}", check_stop(stop)?))
+/// Met `to` krijgt elke bus ook zijn aankomst aan die tweede halte (kaart Route).
+pub fn departures_url(stop: &str, to: Option<&str>) -> Result<String, String> {
+    let stop = check_stop(stop)?;
+    match to.map(str::trim).filter(|to| !to.is_empty()) {
+        Some(to) => Ok(format!("{API}/vertrek?halte={stop}&naar={}", check_stop(to)?)),
+        None => Ok(format!("{API}/vertrek?halte={stop}")),
+    }
 }
 
 /// Zoekt haltes op naam. Geeft het antwoord van de Worker: `{"haltes":[{nummer,naam,gemeente}]}`.
@@ -51,9 +56,10 @@ pub fn search_stops(query: &str) -> Result<String, String> {
     ask(&stops_url(query)?)
 }
 
-/// De volgende vertrekken aan een halte: `{"vertrek":[{lijn,bestemming,gepland,verwacht,geschrapt}]}`.
-pub fn fetch_departures(stop: &str) -> Result<String, String> {
-    ask(&departures_url(stop)?)
+/// De volgende vertrekken aan een halte: `{"vertrek":[{lijn,bestemming,gepland,verwacht,geschrapt}]}`,
+/// met `to` ook `aankomst` aan die halte (of null als de bus daar niet langskomt).
+pub fn fetch_departures(stop: &str, to: Option<&str>) -> Result<String, String> {
+    ask(&departures_url(stop, to)?)
 }
 
 fn ask(url: &str) -> Result<String, String> {
@@ -80,7 +86,12 @@ mod tests {
     #[test]
     fn the_urls_hold_only_the_query_or_the_stop() {
         assert_eq!(stops_url(" Leuven station ").unwrap(), "https://onefold.zschaeken.com/api/bus/haltes?q=Leuven%20station");
-        assert_eq!(departures_url("200552").unwrap(), "https://onefold.zschaeken.com/api/bus/vertrek?halte=200552");
+        assert_eq!(departures_url("200552", None).unwrap(), "https://onefold.zschaeken.com/api/bus/vertrek?halte=200552");
+        assert_eq!(departures_url("200552", Some(" ")).unwrap(), "https://onefold.zschaeken.com/api/bus/vertrek?halte=200552");
+        assert_eq!(
+            departures_url("303126", Some("310468")).unwrap(),
+            "https://onefold.zschaeken.com/api/bus/vertrek?halte=303126&naar=310468"
+        );
     }
 
     #[test]
@@ -88,10 +99,11 @@ mod tests {
         assert!(stops_url("a").is_err());
         assert!(stops_url(&"x".repeat(41)).is_err());
         assert!(stops_url("hal\u{7}te").is_err());
-        assert!(departures_url("1234").is_err());
-        assert!(departures_url("2005521").is_err());
-        assert!(departures_url("20055a").is_err());
-        assert!(departures_url("../../x").is_err());
+        assert!(departures_url("1234", None).is_err());
+        assert!(departures_url("2005521", None).is_err());
+        assert!(departures_url("20055a", None).is_err());
+        assert!(departures_url("../../x", None).is_err());
+        assert!(departures_url("200552", Some("x&y=1")).is_err());
     }
 
     #[test]

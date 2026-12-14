@@ -19,8 +19,9 @@ const DEPARTURES_SECONDS = 30;
 /** Haltes en lijnnummers veranderen bijna nooit. */
 const STOPS_SECONDS = 24 * 60 * 60;
 const LINE_SECONDS = 7 * 24 * 60 * 60;
-/** Genoeg vertrekken om er na het filter op richting nog drie over te houden. */
-const MAX_DEPARTURES = 12;
+/** Genoeg om na het filter op richting nog drie bussen te houden, en om een bus die over een
+ *  half uur aankomt aan de overstaphalte nog terug te vinden. */
+const MAX_DEPARTURES = 20;
 /** Een groot station heeft veel perrons (Leuven Station: 15). */
 const MAX_STOPS = 16;
 
@@ -105,25 +106,54 @@ async function searchStops(url, env, ctx) {
   });
 }
 
-// ---- Vertrekken aan een halte ----
+// ---- Vertrekken aan een halte, en eventueel de aankomst aan een tweede halte ----
 
+const STOP_NUMBER = /^\d{5,6}$/;
+
+/**
+ * `?halte=` geeft de volgende bussen aan die halte. Met `&naar=` krijgt elke bus ook zijn aankomst
+ * aan die tweede halte (de overstap voor de trein), of null als die bus daar niet langskomt.
+ * De Lijn heeft geen routeplanner in de gratis dienst: we zoeken dezelfde rit (zelfde dag, lijn en
+ * ritnummer) terug in de doorkomsten aan de tweede halte.
+ */
 async function departures(url, env, ctx) {
   const stop = url.searchParams.get("halte") ?? "";
-  if (!/^\d{5,6}$/.test(stop)) return reply({ fout: "dat is geen haltenummer" }, 400);
-  const key = `${url.origin}/api/bus/vertrek?halte=${stop}`;
-  return cached(ctx, key, DEPARTURES_SECONDS, async () => {
+  const to = url.searchParams.get("naar") ?? "";
+  if (!STOP_NUMBER.test(stop) || (to && (!STOP_NUMBER.test(to) || to === stop))) {
+    return reply({ fout: "dat is geen haltenummer" }, 400);
+  }
+  const leaving = await passesAt(url, env, ctx, stop);
+  if (!to) return reply({ vertrek: leaving.map(withoutTrip) }, 200, DEPARTURES_SECONDS);
+
+  const there = new Map((await passesAt(url, env, ctx, to)).map((pass) => [pass.rit, pass]));
+  const rides = leaving.map((pass) => {
+    const arrival = there.get(pass.rit);
+    const at = arrival ? (arrival.verwacht ?? arrival.gepland) : null;
+    // Alleen een aankomst na het vertrek: een bus die de andere kant op rijdt, telt niet.
+    return { ...withoutTrip(pass), aankomst: at && at > (pass.verwacht ?? pass.gepland) ? at : null };
+  });
+  return reply({ vertrek: rides }, 200, DEPARTURES_SECONDS);
+}
+
+function withoutTrip({ rit: _trip, ...pass }) {
+  return pass;
+}
+
+/** De doorkomsten aan een halte, kort bewaard. Met `rit` om dezelfde bus aan een andere halte te vinden. */
+async function passesAt(url, env, ctx, stop) {
+  const response = await cached(ctx, `${url.origin}/api/bus/halte/${stop}`, DEPARTURES_SECONDS, async () => {
     // Het eerste cijfer van het haltenummer is de entiteit (de provincie), zo wil De Lijn het.
     const data = await ask(env, `${KERN}/haltes/${stop[0]}/${stop}/real-time?maxAantalDoorkomsten=${MAX_DEPARTURES}`);
     const passes = [];
     for (const group of Array.isArray(data?.halteDoorkomsten) ? data.halteDoorkomsten : []) {
       for (const pass of Array.isArray(group?.doorkomsten) ? group.doorkomsten : []) passes.push(pass);
     }
-    const leaving = [];
+    const list = [];
     for (const pass of passes) {
-      const line = await publicLine(url, env, ctx, pass);
       const statuses = [].concat(pass?.predictionStatussen ?? []);
-      leaving.push({
-        lijn: line,
+      list.push({
+        rit: tripKey(pass),
+        lijn: await publicLine(url, env, ctx, pass),
         bestemming: String(pass?.bestemming ?? "").trim(),
         gepland: String(pass?.dienstregelingTijdstip ?? ""),
         // De handleiding zegt doorkomstTijdstip, de echte API stuurt real-timeTijdstip (nagekeken).
@@ -132,8 +162,19 @@ async function departures(url, env, ctx) {
         geschrapt: pass?.status === "CANCELLED" || statuses.includes("GESCHRAPT"),
       });
     }
-    return { vertrek: leaving.filter((item) => item.gepland) };
+    return { doorkomsten: list.filter((item) => item.gepland) };
   });
+  return (await response.json()).doorkomsten;
+}
+
+/**
+ * Dezelfde rit aan elke halte. doorkomstId is "2026-12-14_3041_101_13_303126": dag, entiteit
+ * met lijn, ritnummer, volgnummer en halte. De eerste drie delen zijn de rit.
+ */
+function tripKey(pass) {
+  const parts = String(pass?.doorkomstId ?? "").split("_");
+  if (parts.length >= 5) return parts.slice(0, 3).join("_");
+  return `${pass?.entiteitnummer}_${pass?.lijnnummer}_${pass?.ritnummer}`;
 }
 
 /**

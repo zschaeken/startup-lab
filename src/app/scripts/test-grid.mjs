@@ -524,7 +524,17 @@ test("trein: het antwoord van iRail, zonder treinen die al weg zijn", () => {
   });
   const trains = parseTrains(answer, new Date(2026, 11, 14, 17, 15));
   assert.equal(trains.length, 2);
-  assert.deepEqual(trains[0], { departure: "17:12", delay: 8, arrival: "17:51", vehicle: "IC 2608", platform: "6", transfers: 1, canceled: false });
+  assert.deepEqual(trains[0], {
+    departure: "17:12",
+    delay: 8,
+    arrival: "17:51",
+    vehicle: "IC 2608",
+    platform: "6",
+    transfers: 1,
+    canceled: false,
+    leavesAt: new Date(2026, 11, 14, 17, 20).getTime(),
+    arrivesAt: new Date(2026, 11, 14, 17, 51).getTime(),
+  });
   assert.equal(trains[1].canceled, true);
   assert.deepEqual(parseTrains("geen json", new Date()), []);
 });
@@ -613,4 +623,86 @@ test("bus: minuten tot vertrek alleen voor wat binnen het kwartier vertrekt", ()
   assert.equal(minutesLeft(bus("17:04", 3), now), 7);
   assert.equal(minutesLeft(bus("17:30"), now), null);
   assert.equal(minutesLeft(bus("00:05"), new Date(2026, 11, 14, 23, 58)), 7);
+});
+
+// ---- Route: bus en trein samen ----
+
+import { busLeg, combine, destination, mapsUrl, parseRoute, routeJson, trainFrom as routeTrainFrom, trainLeg } from "../src/lib/route.ts";
+
+const ROUTE = {
+  order: "bus-train",
+  busFrom: { stop: "300125", name: "Campus Noord" },
+  busTo: { stop: "300410", name: "Station perron 2" },
+  trainFrom: "Leuven",
+  trainTo: "Hasselt",
+  transfer: 5,
+  ride: null,
+};
+
+test("route: bewaren en lezen, kapotte routes vallen weg", () => {
+  assert.deepEqual(parseRoute(routeJson(ROUTE)), ROUTE);
+  assert.equal(parseRoute(JSON.stringify({ ...ROUTE, busTo: ROUTE.busFrom })), null, "zelfde halte twee keer");
+  assert.equal(parseRoute(JSON.stringify({ ...ROUTE, trainTo: "" })), null);
+  assert.equal(parseRoute("kapot"), null);
+  const odd = parseRoute(JSON.stringify({ ...ROUTE, order: "iets", transfer: 900, ride: "12" }));
+  assert.equal(odd.order, "bus-train");
+  assert.equal(odd.transfer, 5, "een rare overstaptijd wordt de standaard");
+  assert.equal(odd.ride, 12);
+  assert.equal(destination(ROUTE), "Hasselt");
+  assert.equal(destination({ ...ROUTE, order: "train-bus" }), "Station perron 2");
+});
+
+const at = (hours, minutes) => new Date(2026, 11, 14, hours, minutes).getTime();
+const bus = (line, leaves, arrives, extra = {}) => ({
+  line, destination: "Station", departure: "", delay: 0, live: true, canceled: false, leavesAt: leaves, arrivesAt: arrives, ...extra,
+});
+const train = (vehicle, leaves, arrives, extra = {}) => ({
+  departure: "", delay: 0, arrival: "", vehicle, platform: "", transfers: 0, canceled: false, leavesAt: leaves, arrivesAt: arrives, ...extra,
+});
+
+test("route: elke bus krijgt de eerste trein die je na het overstappen nog haalt", () => {
+  const now = new Date(at(17, 0));
+  const buses = [bus("42", at(17, 5), at(17, 20)), bus("7", at(17, 15), at(17, 29)), bus("2", at(17, 30), at(17, 44))];
+  const trains = [train("IC 2608", at(17, 24), at(18, 0)), train("IC 2610", at(17, 34), at(18, 10)), train("L 4012", at(17, 54), at(18, 40))];
+  const journeys = combine(buses.map((b) => busLeg(b, null)), trains.map(trainLeg), 5, now);
+  assert.deepEqual(journeys.map((j) => j.second?.badge), ["IC", "IC", "L"]);
+  assert.equal(journeys[0].second.leavesAt, at(17, 34), "17:20 + 5 min overstap mist de trein van 17:24");
+  assert.equal(journeys[0].wait, 14);
+  assert.equal(journeys[1].second.leavesAt, at(17, 34));
+  assert.equal(journeys[2].arrivesAt, at(18, 40));
+});
+
+test("route: afgeschafte en vertrokken ritten tellen niet, geen aansluiting wordt null", () => {
+  const now = new Date(at(17, 10));
+  const buses = [bus("42", at(17, 5), at(17, 20)), bus("7", at(17, 15), at(17, 29), { canceled: true }), bus("2", at(17, 30), at(17, 44))];
+  const trains = [train("IC 2610", at(17, 34), at(18, 10)), train("IC 2612", at(17, 54), at(18, 30), { canceled: true })];
+  const journeys = combine(buses.map((b) => busLeg(b, null)), trains.map(trainLeg), 5, now);
+  assert.equal(journeys.length, 1);
+  assert.equal(journeys[0].first.badge, "2");
+  assert.equal(journeys[0].second, null, "de enige trein daarna is afgeschaft");
+});
+
+test("route: aan een eindhalte schat de rittijd de aankomst, zonder rittijd geen aansluiting", () => {
+  const now = new Date(at(17, 0));
+  const lonely = bus("42", at(17, 5), null);
+  const trains = [train("IC 2608", at(17, 24), at(18, 0))];
+  assert.equal(combine([busLeg(lonely, null)], trains.map(trainLeg), 5, now)[0].second, null);
+  const guessed = busLeg(lonely, 12);
+  assert.equal(guessed.guessed, true);
+  assert.equal(guessed.arrivesAt, at(17, 17));
+  assert.equal(combine([guessed], trains.map(trainLeg), 5, now)[0].second.leavesAt, at(17, 24));
+});
+
+test("route: de trein wordt gevraagd vanaf de eerste aankomst plus overstap", () => {
+  const now = new Date(2026, 11, 14, 23, 50);
+  const late = busLeg(bus("42", new Date(2026, 11, 14, 23, 55).getTime(), new Date(2026, 11, 15, 0, 3).getTime()), null);
+  assert.deepEqual(routeTrainFrom([late], 5, now), { date: "151226", time: "0008" });
+  assert.deepEqual(routeTrainFrom([], 5, now), { date: "141226", time: "2350" });
+});
+
+test("route: Google Maps krijgt alleen de namen van begin en einde", () => {
+  const url = mapsUrl(ROUTE);
+  assert.ok(url.startsWith("https://www.google.com/maps/dir/?api=1&"));
+  assert.ok(url.includes("origin=Campus+Noord") && url.includes("destination=Hasselt+station") && url.includes("travelmode=transit"));
+  assert.ok(!url.includes("300125"), "geen haltenummers naar Google");
 });
