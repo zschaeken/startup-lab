@@ -623,7 +623,6 @@ fn run_sync() -> Result<(), String> {
     sync::run(&settings, &db_path).map(|_| ())
 }
 
-/// Dezelfde map als de database: de foto hoort bij deze computer en hoeft niet te "roamen".
 // ---- Kaarten die iets van buiten halen: trein, GitHub en eigen feeds ----
 
 /// Een antwoord dat we even onthouden: zo vraagt een kaart die elke minuut ververst niet elke
@@ -762,6 +761,7 @@ fn restore_backup(name: String) -> Result<String, String> {
     backup::restore_backup(&name, &data_dir()?, &documents()?, Local::now().naive_local())
 }
 
+/// Dezelfde map als de database: de foto hoort bij deze computer en hoeft niet te "roamen".
 fn data_dir() -> Result<PathBuf, String> {
     Ok(paths::app_dirs().ok_or("geen map voor app-gegevens gevonden")?.data)
 }
