@@ -303,7 +303,7 @@ fn picture_feeds(source_url: &str) -> Vec<(&'static str, &'static str)> {
 }
 
 /// "https://www.example.com/feed?x=1" wordt "example.com".
-fn host(url: &str) -> String {
+pub(crate) fn host(url: &str) -> String {
     let root = favicon::site_root(url).unwrap_or_default();
     let host = root.split_once("://").map(|(_, rest)| rest).unwrap_or_default().trim_end_matches('/');
     host.strip_prefix("www.").unwrap_or(host).to_string()

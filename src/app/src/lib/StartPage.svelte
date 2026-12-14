@@ -29,6 +29,7 @@
     cardStyle,
     clampSize,
     cleanLayout,
+    feedId,
     groupName,
     groupNames,
     linkId,
@@ -41,6 +42,7 @@
   } from "./start.ts";
   import { COLOR_HEX, logoColor, textOn } from "./tone.ts";
   import { ago, newsSlot, pickNews } from "./news.ts";
+  import { parseQuickAdd, quickText, type QuickAdd } from "./quickadd.ts";
   import {
     MAX_TASKS,
     MAX_TASK_TEXT,
@@ -53,16 +55,20 @@
     carryOver,
     earned,
     euroText,
+    halfHours,
     hoursData,
+    hoursToGo,
     hoursText,
     limitShare,
     openBefore,
     parseCountdowns,
     parseHourLimit,
+    parseSavings,
     parseTasks,
     parseWage,
     removeTask,
     rollIndex,
+    savedShare,
     shiftDate,
     tasksJson,
     toggleTask,
@@ -70,9 +76,27 @@
     upcoming,
     type TaskLists,
   } from "./cards.ts";
+  import { weekSentences } from "./overview.ts";
+  import { parseStations, parseTrains, trainMoment } from "./train.ts";
+  import { parseRepo } from "./github.ts";
+  import type { SetupKind } from "./CardSetupDialog.svelte";
   import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
   import { tick, untrack } from "svelte";
-  import type { ColorName, DatedItem, FeedKind, Link, NewsFeed, StartCardId, StartExtras, WeekItem, WeekView } from "./types.ts";
+  import type {
+    CardDataName,
+    CardFeedView,
+    ColorName,
+    DatedItem,
+    FeedKind,
+    Fetched,
+    Link,
+    NewsFeed,
+    StartCardId,
+    StartExtras,
+    Template,
+    WeekItem,
+    WeekView,
+  } from "./types.ts";
 
   // Start (v7): een begroeting met wat er nu komt, een zoekbalk die ook de agenda en de
   // acties vindt (Ctrl K), en kaarten op een vrij raster.
@@ -86,13 +110,18 @@
     photoUrl,
     news,
     extras,
+    cardFeeds,
+    trains,
+    github,
     rollUrls,
     ready,
     onscreen,
     modalOpen,
     connected,
     searchRequest,
+    templates,
     onaction,
+    onquickadd,
     onconnect,
     onsave,
     onopen,
@@ -103,6 +132,8 @@
     onread,
     oncarddata,
     oncountdown,
+    onsetup,
+    onfeeddelete,
     onrollwant,
     onrolladd,
     onrollremove,
@@ -120,6 +151,11 @@
     news: NewsFeed | null;
     /** Gegevens van de kaarten Aftellen, Kladblok, Werkuren, Taken en Fotorol. Null zolang ze laden. */
     extras: StartExtras | null;
+    /** De eigen feeds, ook die zonder kaart. Null zolang ze laden. */
+    cardFeeds: CardFeedView[] | null;
+    /** Het laatste antwoord van iRail en van GitHub, of null als er nog niets gevraagd is. */
+    trains: Fetched | null;
+    github: Fetched | null;
     /** Geladen foto's van de fotorol, per nummer. */
     rollUrls: Record<number, string>;
     /** De indeling is geladen. Daarvoor tonen we geen "Start is leeg". */
@@ -130,8 +166,12 @@
     connected: FeedKind[] | null;
     /** Telt op bij Ctrl K: de zoekbalk krijgt dan de focus. */
     searchRequest: number;
+    /** Sjablonen, zodat "werk za 9-17" in de zoekbalk het sjabloon Werk vindt. */
+    templates: Template[];
     /** Een actie uit de zoekbalk die de pagina moet uitvoeren (bv. "Nieuwe activiteit"). */
     onaction: (id: ActionId) => void;
+    /** Snel toevoegen vanuit de zoekbalk ("training morgen 19u"). */
+    onquickadd: (quick: QuickAdd) => void;
     /** Opent de gids om een agenda van die soort te koppelen. */
     onconnect: (kind: FeedKind) => void;
     onsave: (cards: StartCard[]) => void;
@@ -146,16 +186,20 @@
     /** Opent een nieuwsstuk in de browser. */
     onread: (url: string) => void;
     /** Bewaart de tekst van een kaart ("notes", "hours", "todo"). */
-    oncarddata: (name: "notes" | "hours" | "todo", data: string) => void;
+    oncarddata: (name: CardDataName, data: string) => void;
     /** Venster om de dagen van de kaart Aftellen te kiezen. */
     oncountdown: () => void;
+    /** Venster om de kaart Trein, GitHub of Spaardoel in te stellen, of een nieuwe feed. */
+    onsetup: (kind: SetupKind) => void;
+    /** Haalt een eigen feed helemaal weg, met zijn kaart. */
+    onfeeddelete: (id: number) => void;
     /** De fotorol wil deze foto tonen: de pagina laadt haar. */
     onrollwant: (id: number) => void;
     onrolladd: (files: File[]) => void;
     onrollremove: (id: number) => void;
   } = $props();
 
-  const visible = $derived(cleanLayout(cards, links));
+  const visible = $derived(cleanLayout(cards, links, cardFeeds?.map((feed) => feed.id) ?? null));
 
   // Tijd tussen twee kaarten bij het binnenkomen. Kort, zodat ook twaalf kaarten vlot klaar zijn.
   const STAGGER_MS = 30;
@@ -227,9 +271,16 @@
   let searchInput = $state<HTMLInputElement>();
   // Het resultaat dat Enter uitvoert. Pijltjes verplaatsen het.
   let active = $state(0);
-  const hits = $derived(searchStart(query, links, weeks, today));
+  // Een zin als "werk za 9-17" is ook een activiteit om toe te voegen. Dat staat dan bovenaan,
+  // maar de gewone resultaten blijven eronder: wie iets zocht, vindt het nog.
+  type Hit = SearchHit | { type: "quick"; key: string; quick: QuickAdd };
+  const quick = $derived(parseQuickAdd(query, today, templates));
+  const hits = $derived<Hit[]>([
+    ...(quick ? [{ type: "quick" as const, key: "quick", quick }] : []),
+    ...searchStart(query, links, weeks, today),
+  ]);
 
-  const GROUP_TITLES: Record<SearchHit["type"], string> = { link: "Links", item: "Agenda", action: "Acties" };
+  const GROUP_TITLES: Record<Hit["type"], string> = { quick: "Toevoegen", link: "Links", item: "Agenda", action: "Acties" };
 
   // Ctrl K (in +page.svelte) telt searchRequest op. Bij het openen van Start telt de stand
   // van dat moment niet mee, anders kreeg de balk de focus bij elke wissel naar Start.
@@ -249,12 +300,15 @@
     active = 0;
   }
 
-  function run(hit: SearchHit) {
+  function run(hit: Hit) {
+    // Er ontbreekt nog iets (bv. tegen wie de match is): de regel zegt wat, de balk blijft open.
+    if (hit.type === "quick" && hit.quick.problem) return;
     // De popover van een agenda-item hangt aan de zoekbalk: het resultaat zelf verdwijnt.
     const anchor = searchInput?.closest<HTMLElement>(".search") ?? searchInput;
     closeSearch();
     searchInput?.blur();
-    if (hit.type === "link") onopen(hit.link);
+    if (hit.type === "quick") onquickadd(hit.quick);
+    else if (hit.type === "link") onopen(hit.link);
     else if (hit.type === "item" && anchor) onselect(hit.item, hit.date, anchor);
     else if (hit.type === "action" && hit.action.id === "edit") startEditing();
     else if (hit.type === "action") onaction(hit.action.id);
@@ -294,6 +348,7 @@
     if (adding && !target.closest(".add-wrap")) {
       adding = false;
       pickingGroup = false;
+      pickingFeed = false;
     }
     if (searchOpen && !target.closest(".search-wrap")) searchOpen = false;
     // Klik naast de kaarten: geen kaart meer gekozen.
@@ -313,6 +368,7 @@
     if (adding) {
       adding = false;
       pickingGroup = false;
+      pickingFeed = false;
     } else if (gesture || pan) {
       cancelGesture();
     } else if (selected) {
@@ -361,6 +417,7 @@
   let editing = $state(false);
   let adding = $state(false);
   let pickingGroup = $state(false);
+  let pickingFeed = $state(false);
   // De kaart waarvoor de balk onderaan stijl en kleur toont.
   let selected = $state<StartCardId | null>(null);
   const selectedCard = $derived(editing ? (fitted.find((card) => card.id === selected) ?? null) : null);
@@ -386,6 +443,7 @@
     editing = false;
     adding = false;
     pickingGroup = false;
+    pickingFeed = false;
     selected = null;
     // De kaarten in leesvolgorde bewaren, zodat Tab ze in die volgorde afloopt.
     const ordered = inReadingOrder(fitted);
@@ -869,6 +927,27 @@
     if (files.length > 0) onrolladd(files);
   }
 
+  // ---- Spaardoel, Je week, Trein, GitHub en eigen feeds ----
+  const savings = $derived(parseSavings(extras?.savings ?? null));
+  const savingsHours = $derived(hoursToGo(savings, wage));
+  const sentences = $derived(weekSentences(weeks[0], today, extras?.work ?? null));
+  const stations = $derived(parseStations(extras?.train ?? null));
+  const trainList = $derived(trains?.body ? parseTrains(trains.body, now) : []);
+  const afterLessons = $derived(trainMoment(weeks[0], today, now).afterLessons);
+  const repo = $derived(github?.body ? parseRepo(github.body) : null);
+
+  function findFeed(id: StartCardId): CardFeedView | undefined {
+    return cardFeeds?.find((feed) => feed.id === feedId(id));
+  }
+
+  /** Feeds die bewaard zijn maar geen kaart hebben: die kan je terugzetten. */
+  const feedsOff = $derived((cardFeeds ?? []).filter((feed) => !has(`feed:${feed.id}`)));
+
+  /** Zoveel titels passen in een feedkaart van die hoogte. */
+  function feedRoom(card: StartCard): number {
+    return Math.max(1, card.h * 2 - 1);
+  }
+
   // ---- Weghalen en terugzetten ----
   // De indeling van voor het weghalen. Zes seconden lang kan je ze terugzetten.
   const UNDO_MS = 6000;
@@ -901,6 +980,7 @@
     onsave(addCard(fitted, id, cols));
     adding = false;
     pickingGroup = false;
+    pickingFeed = false;
     selected = id;
   }
 
@@ -966,6 +1046,11 @@
     notes: "Kladblok",
     todo: "Taken",
     roll: "Fotorol",
+    savings: "Spaardoel",
+    overview: "Je week",
+    train: "Trein",
+    github: "GitHub",
+    feed: "Feed",
     link: "Link",
     group: "Map",
   };
@@ -974,6 +1059,7 @@
     const kind = cardKind(id);
     if (kind === "link") return findLink(id)?.name ?? "Link";
     if (kind === "group") return groupName(id);
+    if (kind === "feed") return findFeed(id)?.name ?? "Feed";
     return KIND_LABELS[kind];
   }
 
@@ -1000,6 +1086,8 @@
         { kind: "todo", label: "Taken", hint: "Een lijstje per dag", color: "green", icon: "checklist" },
         { kind: "busy", label: "Drukte", hint: "Hoe vol je week zit", color: "teal", icon: "bars" },
         { kind: "countdown", label: "Aftellen", hint: "Dagen tot een examen", color: "purple", icon: "hourglass" },
+        { kind: "overview", label: "Je week", hint: "Je week in drie zinnen", color: "indigo", icon: "summary" },
+        { kind: "train", label: "Trein", hint: "Treinen na je laatste les", color: "blue", icon: "train" },
         { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", icon: "clock" },
       ],
     },
@@ -1008,7 +1096,10 @@
       choices: [
         { kind: "hours", label: "Werkuren", hint: "Uren en wat je verdient", color: "green", icon: "briefcase" },
         { kind: "notes", label: "Kladblok", hint: "Iets snel opschrijven", color: "brown", icon: "pencil" },
+        { kind: "savings", label: "Spaardoel", hint: "Hoeveel uur nog werken", color: "green", icon: "coin" },
         { kind: "news", label: "Nieuws", hint: "Over wat jou interesseert", color: "orange", icon: "news" },
+        { kind: "feed", label: "Feed", hint: "Een blog of club die je volgt", color: "orange", icon: "rss" },
+        { kind: "github", label: "GitHub", hint: "Een project dat je volgt", color: "purple", icon: "branch" },
       ],
     },
     {
@@ -1035,9 +1126,19 @@
       onlink(null);
     } else if (kind === "group") {
       pickingGroup = true;
+    } else if (kind === "feed") {
+      // Zonder bewaarde feeds meteen het venster voor een nieuwe, anders eerst de lijst.
+      if (feedsOff.length === 0) newFeed();
+      else pickingFeed = true;
     } else {
       add(kind);
     }
+  }
+
+  function newFeed() {
+    adding = false;
+    pickingFeed = false;
+    onsetup("feed");
   }
 
   function chosen(kind: CardKind): boolean {
@@ -1096,12 +1197,26 @@
     {#if editing}
       <p class="edit-hint">Sleep een kaart, trek aan haar hoek</p>
       <div class="add-wrap">
-        <button class="btn" aria-expanded={adding} onclick={() => ((adding = !adding), (pickingGroup = false))}>
+        <button class="btn" aria-expanded={adding} onclick={() => ((adding = !adding), (pickingGroup = false), (pickingFeed = false))}>
           <Icon name="plus" size={13} /> Kaart toevoegen
         </button>
         {#if adding}
-          <div class="menu" class:wide={!pickingGroup} transition:drop>
-            {#if pickingGroup}
+          <div class="menu" class:wide={!pickingGroup && !pickingFeed} transition:drop>
+            {#if pickingFeed}
+              <button class="menu-back" onclick={() => (pickingFeed = false)}>
+                <Icon name="chevronLeft" size={13} /> Kies een feed
+              </button>
+              {#each feedsOff as feed (feed.id)}
+                <button class="choice" onclick={() => add(`feed:${feed.id}`)}>
+                  <span class="choice-tile" data-color="orange"><Icon name="rss" size={14} /></span>
+                  <span class="choice-text"><strong>{feed.name}</strong><span>{feed.host}</span></span>
+                </button>
+              {/each}
+              <button class="choice" onclick={newFeed}>
+                <span class="choice-tile" data-color="orange"><Icon name="plus" size={14} /></span>
+                <span class="choice-text"><strong>Nieuwe feed</strong><span>Plak de link van een site</span></span>
+              </button>
+            {:else if pickingGroup}
               <button class="menu-back" onclick={() => (pickingGroup = false)}>
                 <Icon name="chevronLeft" size={13} /> Kies een map
               </button>
@@ -1141,7 +1256,7 @@
           <Icon name="search" size={14} />
           <input
             type="search"
-            placeholder="Zoeken"
+            placeholder="Zoeken of toevoegen"
             bind:this={searchInput}
             bind:value={query}
             onkeydown={searchKey}
@@ -1170,7 +1285,11 @@
                 onpointermove={() => (active = index)}
                 onclick={() => run(hit)}
               >
-                {#if hit.type === "link"}
+                {#if hit.type === "quick"}
+                  <span class="result-plus"><Icon name="plus" size={12} /></span>
+                  <span class="result-name">{quickText(hit.quick)}</span>
+                  <span class="result-group" class:result-problem={hit.quick.problem}>{hit.quick.problem ?? "Enter"}</span>
+                {:else if hit.type === "link"}
                   {@render tile(hit.link, 18)}
                   <span class="result-name">{hit.link.name}</span>
                   <span class="result-group">{hit.link.group}</span>
@@ -1552,6 +1671,113 @@
               {#if extras}<button class="btn small" onclick={() => rollInput?.click()}>Foto's kiezen</button>{/if}
             </div>
           {/if}
+        {:else if kind === "savings"}
+          <h2><span class="mini" data-color="green"><Icon name="coin" size={11} /></span> {savings.name || "Spaardoel"}</h2>
+          {#if savings.goal > 0}
+            <div class="hours-week">
+              <span class="hours-big">{euroText(savings.saved)}</span>
+              <span class="quiet">van {euroText(savings.goal)}</span>
+            </div>
+            <span class="hours-track" role="img" aria-label="{Math.round(savedShare(savings) * 100)} procent gespaard">
+              <span class="hours-done" style="width: {(savedShare(savings) * 100).toFixed(1)}%"></span>
+            </span>
+            <p class="quiet">
+              {#if savingsHours === null}
+                Vul je uurloon in voor de uren die je nog moet werken.
+              {:else if savingsHours === 0}
+                Doel bereikt.
+              {:else}
+                Nog {halfHours(savingsHours)} werken
+              {/if}
+            </p>
+          {:else if extras}
+            <p class="quiet">Hoeveel uur moet je nog werken voor iets dat je wil kopen?</p>
+            <button class="btn small connect" onclick={() => onsetup("savings")}>Doel kiezen</button>
+          {/if}
+        {:else if kind === "overview"}
+          <h2><span class="mini" data-color="indigo"><Icon name="summary" size={11} /></span> Je week</h2>
+          <div class="week-text">
+            {#each sentences.slice(0, card.h >= 3 ? 3 : 2) as text (text)}
+              <p>{text}</p>
+            {:else}
+              <p class="quiet">Even laden.</p>
+            {/each}
+          </div>
+        {:else if kind === "train"}
+          <h2>
+            <span class="mini" data-color="blue"><Icon name="train" size={11} /></span>
+            <span class="train-title">{stations ? `${stations.from} naar ${stations.to}` : "Trein"}</span>
+          </h2>
+          {#if !stations}
+            {#if extras}
+              <p class="quiet">De volgende treinen na je laatste les, met vertraging.</p>
+              <button class="btn small connect" onclick={() => onsetup("train")}>Stations kiezen</button>
+            {/if}
+          {:else if trains?.problem && trainList.length === 0}
+            <p class="quiet">{trains.problem}</p>
+          {:else if trainList.length > 0}
+            <div class="train-list">
+              {#each trainList.slice(0, card.h >= 3 ? 3 : 2) as train (train.departure + train.vehicle)}
+                <p class="ride" class:canceled={train.canceled}>
+                  <span class="train-time">{train.departure}</span>
+                  {#if train.canceled}
+                    <span class="train-late">afgeschaft</span>
+                  {:else if train.delay > 0}
+                    <span class="train-late">+{train.delay}</span>
+                  {/if}
+                  <span class="train-info quiet">
+                    {train.platform ? `spoor ${train.platform}` : train.vehicle}{train.transfers > 0 ? `, ${train.transfers}x overstappen` : ""}
+                  </span>
+                  <span class="train-arrive quiet">{train.arrival}</span>
+                </p>
+              {/each}
+            </div>
+            <p class="quiet foot">{afterLessons ? "Na je laatste les" : "Vanaf nu"} · iRail</p>
+          {:else if trains?.body}
+            <p class="quiet">Geen treinen meer gevonden.</p>
+          {:else}
+            <p class="quiet">Treinen laden...</p>
+          {/if}
+        {:else if kind === "github"}
+          {#if repo}
+            <h2><span class="mini" data-color="purple"><Icon name="branch" size={11} /></span> <span class="train-title">{repo.name}</span></h2>
+            {#if repo.commit}
+              <button class="gh-commit" title={repo.commit.message} disabled={!repo.url} onclick={() => onread(repo.url)}>
+                <span class="entry-title">{repo.commit.message}</span>
+                <span class="entry-meta">{ago(repo.commit.date, now)}{repo.commit.author ? ` · ${repo.commit.author}` : ""}</span>
+              </button>
+            {/if}
+            <p class="count-row"><span>Open issues</span><span class="quiet">{repo.issues}</span></p>
+            {#if card.h >= 3 || !repo.commit}
+              <p class="count-row"><span>Pull requests</span><span class="quiet">{repo.pulls ?? "?"}</span></p>
+            {/if}
+          {:else}
+            <h2><span class="mini" data-color="purple"><Icon name="branch" size={11} /></span> GitHub</h2>
+            {#if github?.problem}
+              <p class="quiet">{github.problem}</p>
+            {:else if extras?.github}
+              <p class="quiet">Laden...</p>
+            {:else if extras}
+              <p class="quiet">Volg een publiek project: commits, issues en pull requests.</p>
+              <button class="btn small connect" onclick={() => onsetup("github")}>Project kiezen</button>
+            {/if}
+          {/if}
+        {:else if kind === "feed"}
+          {@const feed = findFeed(id)}
+          <h2><span class="mini" data-color="orange"><Icon name="rss" size={11} /></span> <span class="train-title">{feed?.name ?? "Feed"}</span></h2>
+          {#if feed}
+            <div class="list">
+              {#each feed.items.slice(0, feedRoom(card)) as item, index (index)}
+                <button class="feed-row" title={item.title} disabled={!item.link} onclick={() => onread(item.link)}>
+                  <span class="entry-title">{item.title}</span>
+                  {#if item.published}<span class="entry-meta">{ago(item.published, now)}</span>{/if}
+                </button>
+              {:else}
+                <p class="quiet">Nog niets in deze feed.</p>
+              {/each}
+            </div>
+            {#if feed.failed}<p class="quiet foot">Bijwerken lukte niet, dit is van eerder.</p>{/if}
+          {/if}
         {:else if kind === "link"}
           {@const link = findLink(id)}
           {#if link}
@@ -1656,6 +1882,13 @@
             {/if}
             {#if kind === "news"}<button class="btn small" onclick={onnews}>Nieuws aanpassen</button>{/if}
             {#if kind === "countdown"}<button class="btn small" onclick={oncountdown}>Dagen aanpassen</button>{/if}
+            {#if kind === "train"}<button class="btn small" onclick={() => onsetup("train")}>Stations aanpassen</button>{/if}
+            {#if kind === "github"}<button class="btn small" onclick={() => onsetup("github")}>Project aanpassen</button>{/if}
+            {#if kind === "savings"}<button class="btn small" onclick={() => onsetup("savings")}>Spaardoel aanpassen</button>{/if}
+            {#if kind === "feed"}
+              {@const id = feedId(selectedCard.id)}
+              <button class="btn small danger" title="Haalt de feed weg, niet alleen de kaart" onclick={() => onfeeddelete(id)}>Feed verwijderen</button>
+            {/if}
             {#if kind === "hours"}
               <label class="dock-field">
                 Jaarlimiet
@@ -1854,6 +2087,22 @@
     border-radius: 12px;
     background: var(--bg-card);
     box-shadow: var(--shadow-popover);
+  }
+
+  /* Snel toevoegen: een plusje in de accentkleur, zodat je ziet dat Enter iets aanmaakt. */
+  .result-plus {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: var(--accent);
+    color: #fff;
+  }
+
+  .result-problem {
+    color: var(--accent-text);
   }
 
   .results {
@@ -2660,6 +2909,98 @@
 
   .count-row .quiet {
     flex-shrink: 0;
+  }
+
+  /* Je week: drie korte zinnen. */
+  .week-text {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .week-text p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+
+  /* Trein, GitHub en feed: een titel die te lang is (twee stations) wordt afgekapt. */
+  .train-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .train-list {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    justify-content: center;
+    gap: 4px;
+    min-height: 0;
+  }
+
+  .ride {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    margin: 0;
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ride.canceled .train-time {
+    text-decoration: line-through;
+    color: var(--label-2);
+  }
+
+  .train-time {
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  /* Vertraging en afgeschaft: in rood, zoals op het bord in het station. */
+  .train-late {
+    font-weight: 600;
+    color: var(--status-failed);
+  }
+
+  .train-info {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .train-arrive {
+    flex-shrink: 0;
+  }
+
+  .foot {
+    font-size: 11px;
+  }
+
+  .gh-commit,
+  .feed-row {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 4px 6px;
+    margin: 0 -6px;
+    border: none;
+    border-radius: 7px;
+    background: none;
+    color: inherit;
+    text-align: left;
+  }
+
+  .gh-commit:not(:disabled):hover,
+  .feed-row:not(:disabled):hover {
+    background: color-mix(in srgb, var(--bg-control) 60%, transparent);
   }
 
   /* Werkuren */

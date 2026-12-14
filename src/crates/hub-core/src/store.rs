@@ -10,7 +10,7 @@ use chrono::{Days, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::activities::{self, ActivityKind, PlannedActivity, Template, TemplateInput};
-use crate::appearance::{Appearance, BackgroundMode, PhotoStyle};
+use crate::appearance::{Accent, Appearance, BackgroundMode, PhotoStyle, TextSize};
 use crate::colors;
 use crate::favicon::Icon;
 use crate::cards;
@@ -21,7 +21,7 @@ use crate::feeds::{self, Feed};
 use crate::settings::{FeedKind, FeedSettings};
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-const SCHEMA_VERSION: i32 = 12;
+pub const SCHEMA_VERSION: i32 = 13;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -205,8 +205,31 @@ const SCHEMA_V12: &str = "
 UPDATE links SET icon_checked = NULL;
 ";
 
+/// Versie 13: kaarten op Home die een eigen feed volgen (`cardfeed.rs`). De link staat alleen
+/// hier: het venster krijgt de naam van de site, nooit de link zelf.
+const SCHEMA_V13: &str = "
+CREATE TABLE card_feeds (
+    id      INTEGER PRIMARY KEY,
+    name    TEXT NOT NULL,
+    url     TEXT NOT NULL UNIQUE,
+    checked TEXT,
+    failed  INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE card_feed_items (
+    feed_id   INTEGER NOT NULL REFERENCES card_feeds(id) ON DELETE CASCADE,
+    position  INTEGER NOT NULL,
+    title     TEXT NOT NULL,
+    link      TEXT NOT NULL,
+    published TEXT,
+    PRIMARY KEY (feed_id, position)
+);
+";
+
 /// Zo lang blijft iets in de prullenbak staan.
 pub const TRASH_DAYS: u64 = 30;
+
+/// Meer feeds op Home maakt elke ronde ophalen te lang, en past toch niet op het scherm.
+const MAX_CARD_FEEDS: usize = 12;
 
 /// Meer eigen nieuwsbronnen maakt elke ronde ophalen te lang.
 const MAX_NEWS_SOURCES: usize = 20;
@@ -265,6 +288,20 @@ pub struct StoredEvent {
     pub moved: bool,
 }
 
+/// Een stuk van een eigen feed: titel, link en datum (UTC-tekst, of None).
+pub type FeedItemRow = (String, String, Option<String>);
+
+/// Een feed van een kaart op Home, zoals hij bewaard is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardFeedRow {
+    pub id: i64,
+    pub name: String,
+    pub url: String,
+    /// Wanneer we het laatst probeerden op te halen (UTC), of None.
+    pub checked: Option<String>,
+    pub failed: bool,
+}
+
 /// Iets dat in de prullenbak ligt: een eigen activiteit of een gesynct event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrashRow {
@@ -291,6 +328,14 @@ impl Store {
         }
         let conn = Connection::open(path).map_err(db_error)?;
         Self::init(conn)
+    }
+
+    /// Een volledige kopie van de database in een nieuw bestand, terwijl de app gewoon verder kan.
+    /// `VACUUM INTO` schrijft een propere kopie zonder half geschreven transacties.
+    pub fn copy_to(&self, target: &Path) -> Result<(), String> {
+        let text = target.to_str().ok_or("de map van de kopie heeft een vreemde naam")?;
+        self.conn.execute("VACUUM INTO ?1", params![text]).map_err(db_error)?;
+        Ok(())
     }
 
     /// Database in het geheugen, voor tests.
@@ -352,6 +397,9 @@ impl Store {
         }
         if version < 12 {
             self.conn.execute_batch(SCHEMA_V12).map_err(db_error)?;
+        }
+        if version < 13 {
+            self.conn.execute_batch(SCHEMA_V13).map_err(db_error)?;
         }
         // Alleen schrijven als er iets veranderde. Het venster opent de database bij elke vraag:
         // zonder deze test was elke vraag ook een kleine schrijfactie, die moest wachten als
@@ -906,10 +954,12 @@ impl Store {
         template_id: Option<i64>,
         kind: ActivityKind,
         planned: &[PlannedActivity],
-    ) -> Result<usize, String> {
+    ) -> Result<Vec<i64>, String> {
         let now = now_text();
         let tx = self.conn.transaction().map_err(db_error)?;
         let mut series: Option<i64> = None;
+        // De nummers gaan terug naar het venster: zo kan "Ongedaan maken" precies deze weghalen.
+        let mut ids = Vec::with_capacity(planned.len());
         for (index, activity) in planned.iter().enumerate() {
             tx.execute(
                 "INSERT INTO activities
@@ -929,6 +979,7 @@ impl Store {
                 ],
             )
             .map_err(db_error)?;
+            ids.push(tx.last_insert_rowid());
             // De reeks krijgt het nummer van de eerste activiteit.
             if index == 0 && planned.len() > 1 {
                 let first = tx.last_insert_rowid();
@@ -938,7 +989,7 @@ impl Store {
             }
         }
         tx.commit().map_err(db_error)?;
-        Ok(planned.len())
+        Ok(ids)
     }
 
     /// Past een activiteit aan. De andere activiteiten van de reeks blijven zoals ze waren.
@@ -1280,14 +1331,18 @@ impl Store {
     pub fn appearance(&self) -> Result<Appearance, String> {
         let background = self.preference("background")?.as_deref().and_then(BackgroundMode::parse).unwrap_or_default();
         let photo_style = self.preference("photo_style")?.as_deref().and_then(PhotoStyle::parse).unwrap_or_default();
-        Ok(Appearance { background, photo_style })
+        let accent = self.preference("accent")?.as_deref().and_then(Accent::parse).unwrap_or_default();
+        let text_size = self.preference("text_size")?.as_deref().and_then(TextSize::parse).unwrap_or_default();
+        Ok(Appearance { background, photo_style, accent, text_size })
     }
 
     pub fn set_appearance(&self, choice: &Appearance) -> Result<(), String> {
-        // Beide waarden samen, zodat er nooit een half bewaarde keuze staat.
+        // Alle waarden samen, zodat er nooit een half bewaarde keuze staat.
         let transaction = self.conn.unchecked_transaction().map_err(db_error)?;
         set_preference(&transaction, "background", choice.background.as_str())?;
         set_preference(&transaction, "photo_style", choice.photo_style.as_str())?;
+        set_preference(&transaction, "accent", choice.accent.as_str())?;
+        set_preference(&transaction, "text_size", choice.text_size.as_str())?;
         transaction.commit().map_err(db_error)
     }
 
@@ -1583,6 +1638,84 @@ impl Store {
         set_preference(&self.conn, "news_failed", &failed.join("\n"))
     }
 
+    // ---- Eigen feeds op Home ----
+
+    pub fn card_feeds(&self) -> Result<Vec<CardFeedRow>, String> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, name, url, checked, failed FROM card_feeds ORDER BY id")
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map([], |row| {
+                Ok(CardFeedRow {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    url: row.get(2)?,
+                    checked: row.get(3)?,
+                    failed: row.get(4)?,
+                })
+            })
+            .map_err(db_error)?
+            .collect::<Result<Vec<CardFeedRow>, _>>()
+            .map_err(db_error)?;
+        Ok(rows)
+    }
+
+    /// Bewaart een nieuwe feed en geeft zijn nummer terug. Naam en link zijn al nagekeken.
+    pub fn add_card_feed(&self, name: &str, url: &str) -> Result<i64, String> {
+        let known = self.card_feeds()?;
+        if let Some(same) = known.iter().find(|feed| feed.url == url) {
+            return Ok(same.id);
+        }
+        if known.len() >= MAX_CARD_FEEDS {
+            return Err(format!("meer dan {MAX_CARD_FEEDS} feeds kan niet"));
+        }
+        self.conn
+            .execute("INSERT INTO card_feeds (name, url) VALUES (?1, ?2)", params![name, url])
+            .map_err(db_error)?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn delete_card_feed(&self, id: i64) -> Result<(), String> {
+        self.conn.execute("DELETE FROM card_feeds WHERE id = ?1", params![id]).map(|_| ()).map_err(db_error)
+    }
+
+    /// Vervangt de stukken van een feed door de nieuwste. `items` = (titel, link, datum).
+    pub fn save_card_feed_items(&mut self, id: i64, items: &[FeedItemRow], checked: &str) -> Result<(), String> {
+        let tx = self.conn.transaction().map_err(db_error)?;
+        tx.execute("DELETE FROM card_feed_items WHERE feed_id = ?1", params![id]).map_err(db_error)?;
+        for (position, (title, link, published)) in items.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO card_feed_items (feed_id, position, title, link, published) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, i64::try_from(position).unwrap_or(i64::MAX), title, link, published],
+            )
+            .map_err(db_error)?;
+        }
+        tx.execute("UPDATE card_feeds SET checked = ?2, failed = 0 WHERE id = ?1", params![id, checked]).map_err(db_error)?;
+        tx.commit().map_err(db_error)
+    }
+
+    /// Ophalen lukte niet: de oude stukken blijven staan, de kaart zegt dat ze niet nieuw zijn.
+    pub fn mark_card_feed_failed(&self, id: i64, checked: &str) -> Result<(), String> {
+        self.conn
+            .execute("UPDATE card_feeds SET checked = ?2, failed = 1 WHERE id = ?1", params![id, checked])
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    pub fn card_feed_items(&self, id: i64) -> Result<Vec<FeedItemRow>, String> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT title, link, published FROM card_feed_items WHERE feed_id = ?1 ORDER BY position")
+            .map_err(db_error)?;
+        let items = statement
+            .query_map(params![id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .map_err(db_error)?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(db_error)?;
+        Ok(items)
+    }
+
     fn preference(&self, key: &str) -> Result<Option<String>, String> {
         self.conn
             .query_row("SELECT value FROM preferences WHERE key = ?1", params![key], |row| row.get(0))
@@ -1681,6 +1814,13 @@ fn split_list(value: Option<String>, separator: char) -> Vec<String> {
         .filter(|part| !part.is_empty())
         .map(str::to_string)
         .collect()
+}
+
+/// Het schemanummer van een databasebestand, zonder het te openen om te schrijven.
+/// Zo kan een kopie nagekeken worden zonder dat ze al bijgewerkt wordt.
+pub fn schema_version_of(path: &Path) -> Result<i32, String> {
+    let conn = Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(db_error)?;
+    conn.pragma_query_value(None, "user_version", |row| row.get(0)).map_err(db_error)
 }
 
 fn set_preference(conn: &Connection, key: &str, value: &str) -> Result<(), String> {
@@ -2011,7 +2151,7 @@ mod tests {
             planned("Training", "2026-12-10T18:00:00Z", "2026-12-10T19:30:00Z"),
             planned("Training", "2026-12-17T18:00:00Z", "2026-12-17T19:30:00Z"),
         ];
-        assert_eq!(store.insert_activities(None, ActivityKind::Training, &weeks).unwrap(), 3);
+        assert_eq!(store.insert_activities(None, ActivityKind::Training, &weeks).unwrap().len(), 3);
         let all = december(&store);
         assert!(all.iter().all(|activity| activity.repeats));
 
@@ -2177,7 +2317,12 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         assert_eq!(store.appearance().unwrap(), Appearance::default());
 
-        let choice = Appearance { background: BackgroundMode::Photo, photo_style: PhotoStyle::Clear };
+        let choice = Appearance {
+            background: BackgroundMode::Photo,
+            photo_style: PhotoStyle::Clear,
+            accent: Accent::Teal,
+            text_size: TextSize::Large,
+        };
         store.set_appearance(&choice).unwrap();
         assert_eq!(store.appearance().unwrap(), choice);
     }
@@ -2187,6 +2332,8 @@ mod tests {
         let store = Store::open_in_memory().unwrap();
         set_preference(&store.conn, "background", "glas").unwrap();
         set_preference(&store.conn, "photo_style", "helder").unwrap();
+        set_preference(&store.conn, "accent", "goud").unwrap();
+        set_preference(&store.conn, "text_size", "reuze").unwrap();
         assert_eq!(store.appearance().unwrap(), Appearance::default());
     }
 

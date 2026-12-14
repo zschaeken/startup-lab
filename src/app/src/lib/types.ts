@@ -116,7 +116,12 @@ export interface Appearance {
   background: "plain" | "photo";
   /** Zacht (sterke blur) of duidelijk (je herkent de foto). */
   photo_style: "soft" | "clear";
+  /** Kleur van knoppen en selectie, zie ACCENTS in lib/accent.ts. */
+  accent: AccentName;
+  text_size: "normal" | "large";
 }
+
+export type AccentName = "orange" | "blue" | "green" | "teal" | "indigo" | "purple" | "pink" | "graphite";
 
 /** Gewerkte en geplande minuten van de studentenjob, zie hub-core/src/cards.rs. */
 export type WorkHours = {
@@ -136,6 +141,10 @@ export type StartExtras = {
   hours: string | null;
   /** De takenlijsten per dag (JSON), zie cards.ts. */
   todo: string | null;
+  /** Spaardoel (JSON), de twee stations (JSON) en het GitHub-project ("eigenaar/naam"). */
+  savings: string | null;
+  train: string | null;
+  github: string | null;
   work: WorkHours;
   /** Nummers van de foto's in de fotorol. */
   roll: number[];
@@ -191,3 +200,26 @@ export type FeedRow = {
   url_hint: string;
   status: StatusView;
 };
+
+/** Een eigen feed op Home, zie hub-core/src/cardfeed.rs. Zonder de link van de feed zelf. */
+export type CardFeedView = {
+  id: number;
+  name: string;
+  host: string;
+  items: { title: string; link: string; published: string | null }[];
+  failed: boolean;
+};
+
+/** Wat er van buiten opgehaald is voor de kaarten Trein en GitHub. */
+export type Fetched = {
+  /** Waarvoor gevraagd werd: stations en moment, of het project. */
+  key: string;
+  /** Wanneer (ms), zodat de pagina niet te vaak vraagt. */
+  at: number;
+  /** Het antwoord, of null als het mislukte of nog loopt. */
+  body: string | null;
+  problem: string | null;
+};
+
+/** De namen waaronder een kaart een eigen tekst bewaart (cards::CARD_NAMES in Rust). */
+export type CardDataName = "countdown" | "notes" | "hours" | "todo" | "savings" | "train" | "github";

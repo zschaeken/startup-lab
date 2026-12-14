@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-14: Ideas round 1 and 2 built (quick add, back-up, accent, text size, five new cards, export)
+- What, round 1: Google Agenda and iCloud in the guide (text steps, feed kind "other"). Quick add in the search bar ("werk za 9-17", "training morgen 19u", with undo that sends it to the trash). Back-up and restore in Instellingen > Algemeen (`hub-core/src/backup.rs`, `Documents\Onefold-backup`). Accent colour (8, all at least 4.5:1 on white except orange, which stays) and text size Groot (native WebView zoom 1.125) in Instellingen > Weergave. Keyboard check: every control has a name and Tab never lands on something hidden (new `check:demo` step). Card Spaardoel (savings goal, uses the wage of Werkuren).
+- What, round 2: cards Je week (three sentences from own data, no AI, `lib/overview.ts`), Trein (iRail, `hub-core/src/train.rs`, `lib/train.ts`), GitHub (public projects, no token, `hub-core/src/github.rs`, `lib/github.ts`), Feed (several allowed, schema version 13, `hub-core/src/cardfeed.rs`, finds the feed behind a site link). One window for their settings (`CardSetupDialog.svelte`). Export as `.ics` in Instellingen > Agenda's (`hub-core/src/export.rs`, escaping, folding at 75 bytes, Europe/Brussels). Five new icons. Decision 0016.
+- Why: Zjef picked these ideas and asked for round 1 and 2.
+- Checked: `npm run check` 0 errors, `npm test` 56 pass, `npm run check:demo` all 33 steps pass (7 new). Demo screenshots sent. Text size Groot checked with real browser zoom (Instellingen stays in the sidebar at 1280 x 800); the demo itself fakes it with CSS zoom, which is not exact.
+- Not checked: the Rust side on Zjef's laptop (no build, the Mac build on GitHub compiles and tests it), a real back-up and restore on real data, real iRail, GitHub and feed fetches inside the app, the zoom in the real WebView, the look on a photo.
+- Files: hub-core (`backup.rs`, `cardfeed.rs`, `export.rs`, `github.rs`, `train.rs`, `fetch.rs`, `store.rs`, `appearance.rs`, `cards.rs`, `news.rs`, `lib.rs`), `src-tauri/src/lib.rs`, `capabilities/default.json`, app lib (`quickadd.ts`, `accent.ts`, `overview.ts`, `train.ts`, `github.ts`, `CardSetupDialog.svelte`, `StartPage.svelte`, `SettingsPage.svelte`, `GuideDialog.svelte`, `guide.ts`, `cards.ts`, `start.ts`, `icons.ts`, `types.ts`, `theme.css`, `dev/mock.ts`), `+page.svelte`, test scripts, decision 0016, `CLAUDE.md`.
+- Next: Mac build result, then a build and install on Zjef's OK. A GitHub token for private projects only if Zjef wants it. Round 3 (exam period, study blocks, dark mode) is for Fable.
+
+---
+
 ## 2026-12-14: Prompt for the 17 ideas Zjef picked
 - What: `docs/product/ideas-prompt.md` with the ideas Zjef picked from the brainstorm (Google and iCloud guide, quick add, back-up, accent colour, bigger text, savings goal, train home, GitHub card, own feed card, week overview, .ics export, exam period, study blocks, dark mode, mini window, notifications, moving background) in five rounds, plus the prompt for a new session.
 - Why: Zjef asked for the prompt after the brainstorm. Part 1 keeps what was checked on 2026-12-14: `webcal://` is already handled, the Cloudflare free limits are per account (Workers 100.000 requests and 10 ms CPU per request, D1 5 million reads and 100.000 writes per day, 5 GB, 500 MB per database), and a phone calendar on the Worker would cost about 0,12% of the daily requests per user (estimate, not measured).

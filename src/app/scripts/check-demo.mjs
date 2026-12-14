@@ -356,6 +356,94 @@ try {
     expect(await b.ev(`window.__home === document.querySelector(".start") && document.querySelectorAll(".settings").length === 0`), "Home werd opnieuw gebouwd na Instellingen");
   });
 
+  // ---- Ronde 1 en 2 van de ideeen (docs/product/ideas-prompt.md) ----
+  await step("Snel toevoegen in de zoekbalk, met ongedaan maken", async () => {
+    await fill(".search input", "training morgen 19u");
+    await sleep(500);
+    expect(await has(".results .result", "Voetbal"), "geen regel Toevoegen met het sjabloon Voetbal");
+    await key("Enter", 13);
+    await sleep(900);
+    expect(await has(".undo-row, [role=status]", "Toegevoegd"), "geen melding Toegevoegd");
+  });
+
+  await step("Instellingen: accentkleur, tekstgrootte, back-up en export", async () => {
+    await clickOn(".sidebar button, nav button, aside button", "Instellingen", 900);
+    await clickOn(".settings nav button, .settings button", "Weergave", 600);
+    await clickOn(".swatch", "Groen", 500);
+    expect((await b.ev(`document.documentElement.dataset.accent`)) === "green", "accentkleur werd niet groen");
+    await clickOn(".seg button", "Groot", 500);
+    expect((await b.ev(`document.documentElement.style.zoom`)) === "1.125", "tekst werd niet groot");
+    await clickOn(".seg button", "Normaal", 500);
+    await clickOn(".swatch", "Oranje", 500);
+    await clickOn(".settings nav button, .settings button", "Algemeen", 800);
+    await clickOn("button", "Nu maken", 800);
+    expect(await has(".note", "Back-up gemaakt"), "geen melding na de back-up");
+    await clickOn(".settings nav button, .settings button", "Agenda", 600);
+    await clickOn("button", "Exporteren", 800);
+    expect(await has(".note", "items bewaard"), "geen melding na het exporteren");
+  });
+
+  await step("Gids: Google Agenda en iCloud staan erbij", async () => {
+    await clickOn("button", "Agenda toevoegen", 800);
+    expect(await has(".dialog button", "Google Agenda") && (await has(".dialog button", "iCloud")), "Google of iCloud ontbreekt");
+    await clickOn(".dialog button", "Google Agenda", 600);
+    expect(await has(".dialog", "tandwiel"), "geen stappen voor Google");
+    await key("Escape", 27);
+    await sleep(500);
+    await clickOn("button", "Terug", 900);
+  });
+
+  await step("Nieuwe kaarten: spaardoel, je week, trein, GitHub en feed", async () => {
+    await b.go(URL + "&cards=savings,overview,train,github,feed:1");
+    await sleep(1800);
+    expect(await has(".card.savings", "Nog 19,5 u werken"), "spaardoel rekent niet: " + (await b.ev(`document.querySelector(".card.savings")?.textContent`)));
+    expect((await count(".card.overview .week-text p")) >= 1, "Je week heeft geen zinnen");
+    expect((await count(".card.train .ride")) >= 2, "geen treinen");
+    expect(await has(".card.train .train-late", "+8"), "geen vertraging te zien");
+    expect(await has(".card.github", "voorbeeld/onefold"), "geen GitHub-project");
+    expect(await has(".card.feed", "Uitslagen van het weekend"), "feed toont geen titels");
+  });
+
+  await step("Trein: een onbekend station blijft in het venster staan", async () => {
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(1000);
+    await b.ev(`document.querySelector(".card.train").click()`);
+    await sleep(400);
+    await clickOn(".dock button", "Stations aanpassen", 700);
+    await fill(".dialog label:nth-of-type(1) input", "Nergens");
+    await clickOn(".dialog button", "Bewaren", 900);
+    expect(await has(".dialog .problem", "niet gevonden"), "geen foutzin voor een onbekend station");
+    await key("Escape", 27);
+    await sleep(500);
+    expect((await count(".dialog")) === 0, "Escape sloot het venster niet");
+  });
+
+  await step("Feed: een nieuwe toevoegen en weer verwijderen", async () => {
+    await clickOn("button", "Kaart toevoegen", 700);
+    await clickOn(".menu button", "Feed", 900);
+    await fill(".dialog label:nth-of-type(1) input", "https://blog.example.com");
+    await clickOn(".dialog button", "Bewaren", 1200);
+    expect((await count(".card.feed")) === 2, "geen tweede feedkaart");
+    await b.ev(`[...document.querySelectorAll(".card.feed")].find((x) => x.textContent.includes("blog.example.com")).click()`);
+    await sleep(400);
+    await clickOn(".dock button", "Feed verwijderen", 900);
+    expect((await count(".card.feed")) === 1, "feed niet verwijderd");
+    await clickOn("button", "Klaar", 600);
+  });
+
+  await step("Toetsenbord: elke knop en elk veld heeft een naam, Tab blijft op zichtbare plekken", async () => {
+    const unnamed = await b.ev(`[...document.querySelectorAll("button, input, select, textarea, [role=button]")].filter((x) => x.offsetParent !== null && !x.closest("[inert]") && ![x.textContent, x.title, x.getAttribute("aria-label"), x.getAttribute("placeholder"), x.closest("label")?.textContent].some((t) => (t ?? "").trim())).map((x) => x.outerHTML.slice(0, 80))`);
+    expect(unnamed.length === 0, "zonder naam: " + unnamed.join(" | "));
+    await b.ev(`document.activeElement?.blur()`);
+    const lost = [];
+    for (let i = 0; i < 40; i++) {
+      await key("Tab", 9);
+      const where = await b.ev(`(() => { const el = document.activeElement; if (!el || el === document.body) return "body"; const r = el.getBoundingClientRect(); const hidden = getComputedStyle(el).visibility === "hidden" || r.width === 0 || r.height === 0; return hidden ? el.outerHTML.slice(0, 80) : ""; })()`);
+      if (where) lost.push(where);
+    }
+    expect(lost.filter((x) => x !== "body").length === 0, "Tab kwam op iets onzichtbaars: " + lost.join(" | "));
+  });
+
   await step("Foto als achtergrond: vaste vervaagde foto, geen live blur", async () => {
     await b.go(URL + "&photo=clear");
     await sleep(1500);

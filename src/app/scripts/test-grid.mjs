@@ -355,3 +355,226 @@ test("openBefore vindt de laatste dag met iets open, en carryOver verhuist het n
   assert.deepEqual(openBefore(moved, "2026-12-11"), { date: "2026-12-08", count: 1 });
   assert.equal(openBefore({ "2026-12-11": [{ text: "x", done: false }] }, "2026-12-11"), null);
 });
+
+// ---- Snel toevoegen (lib/quickadd.ts) ----
+import { parseQuickAdd, quickText, readTime } from "../src/lib/quickadd.ts";
+
+// Maandag 14 december 2026.
+const TODAY = "2026-12-14";
+const TEMPLATES = [
+  { id: 1, name: "Werk", kind: "work", start_time: "09:00", end_time: "17:00" },
+  { id: 2, name: "Training", kind: "training", start_time: null, end_time: null },
+  { id: 3, name: "Match", kind: "match", start_time: null, end_time: null },
+  { id: 4, name: "Werk Delhaize", kind: "work", start_time: null, end_time: null },
+];
+const quick = (text) => parseQuickAdd(text, TODAY, TEMPLATES);
+
+test("uren lezen: 9, 9u, 9h, 9:30, 9.30 en 09u30", () => {
+  assert.deepEqual(["9", "9u", "9h", "9:30", "9.30", "09u30"].map(readTime), [540, 540, 540, 570, 570, 570]);
+  assert.equal(readTime("24"), null);
+  assert.equal(readTime("9:75"), null);
+  assert.equal(readTime("werk"), null);
+});
+
+test("werk za 9-17 wordt het sjabloon Werk op zaterdag", () => {
+  const result = quick("werk za 9-17");
+  assert.equal(result.templateId, 1);
+  assert.equal(result.date, "2026-12-19");
+  assert.deepEqual([result.start, result.end], ["09:00", "17:00"]);
+  assert.equal(result.problem, null);
+});
+
+test("vandaag, morgen en overmorgen", () => {
+  assert.equal(quick("tandarts vandaag 14u").date, "2026-12-14");
+  assert.equal(quick("tandarts morgen 14u").date, "2026-12-15");
+  assert.equal(quick("tandarts overmorgen 14u").date, "2026-12-16");
+});
+
+test("een dagnaam van vandaag is vandaag, voluit of kort", () => {
+  assert.equal(quick("les ma 10u").date, "2026-12-14");
+  assert.equal(quick("les zondag 10u").date, "2026-12-20");
+  assert.equal(quick("les Donderdag 10u").date, "2026-12-17");
+});
+
+test("datums als 14/12, 2-1, 14 dec en 3 januari", () => {
+  assert.equal(quick("feest 24/12").date, "2026-12-24");
+  // Al voorbij dit jaar: volgend jaar.
+  assert.equal(quick("feest 2-1").date, "2027-01-02");
+  assert.equal(quick("examen 14 dec 9u").date, "2026-12-14");
+  assert.equal(quick("examen 3 januari 9u").date, "2027-01-03");
+  assert.equal(quick("feest 24/12/2027").date, "2027-12-24");
+  // 31 februari bestaat niet: dan is het geen datum en ook geen activiteit.
+  assert.equal(quick("feest 31/2"), null);
+});
+
+test("alleen een beginuur duurt een uur", () => {
+  const result = quick("training morgen 19u");
+  assert.deepEqual([result.start, result.end], ["19:00", "20:00"]);
+  assert.equal(result.templateId, 2);
+});
+
+test("van 9 tot 17 en 19u-21u", () => {
+  assert.deepEqual(["start", "end"].map((key) => quick("werk vr van 9 tot 17")[key]), ["09:00", "17:00"]);
+  assert.deepEqual(["start", "end"].map((key) => quick("training morgen 19u-21u")[key]), ["19:00", "21:00"]);
+  assert.deepEqual(["start", "end"].map((key) => quick("film za om 20:30")[key]), ["20:30", "21:30"]);
+});
+
+test("zonder uur: de uren van het sjabloon, of een hele dag", () => {
+  assert.deepEqual(["start", "end"].map((key) => quick("werk za")[key]), ["09:00", "17:00"]);
+  assert.deepEqual(["start", "end"].map((key) => quick("verjaardag oma za")[key]), ["", ""]);
+});
+
+test("het langste sjabloon wint en de rest is de titel", () => {
+  assert.equal(quick("werk delhaize za 8-12").templateId, 4);
+  const own = quick("boek terugbrengen morgen");
+  assert.equal(own.templateId, null);
+  assert.equal(own.title, "boek terugbrengen");
+});
+
+test("een match vraagt de tegenstander", () => {
+  assert.equal(quick("match zo 14:30 tegen Lierse").opponent, "Lierse");
+  assert.match(quick("match zo 14:30").problem, /tegen wie/);
+});
+
+test("gewone zoekwoorden zijn geen activiteit", () => {
+  assert.equal(quick("canvas"), null);
+  assert.equal(quick("examen data science"), null);
+  assert.equal(quick("za 9-17"), null);
+  assert.equal(quick(""), null);
+});
+
+test("de voorbeeldregel noemt naam, dag en uren", () => {
+  assert.equal(quickText(quick("werk za 9-17")), "Werk, zaterdag 19 december, 09:00 tot 17:00");
+  assert.equal(quickText(quick("verjaardag oma za")), "verjaardag oma, zaterdag 19 december, hele dag");
+  assert.equal(quickText(quick("match zo 14:30 tegen Lierse")), "Match tegen Lierse, zondag 20 december, 14:30 tot 15:30");
+});
+
+// ---- Spaardoel, weekoverzicht, trein en GitHub ----
+import { halfHours, hoursToGo, parseSavings, savedShare, savingsJson } from "../src/lib/cards.ts";
+import { weekSentences } from "../src/lib/overview.ts";
+import { parseStations, parseTrains, stationsJson, trainMoment } from "../src/lib/train.ts";
+import { parseRepo } from "../src/lib/github.ts";
+import { cardKind, cleanLayout, feedId } from "../src/lib/start.ts";
+
+test("spaardoel: wat bewaard is komt terug, rare waarden worden 0", () => {
+  const saved = parseSavings(savingsJson({ name: " Fiets ", goal: 400, saved: 120.555 }));
+  assert.deepEqual(saved, { name: "Fiets", goal: 400, saved: 120.56 });
+  assert.deepEqual(parseSavings("{kapot"), { name: "", goal: 0, saved: 0 });
+  assert.deepEqual(parseSavings(JSON.stringify({ goal: -5, saved: "veel" })), { name: "", goal: 0, saved: 0 });
+});
+
+test("spaardoel: uren nog te werken, naar boven op een half uur", () => {
+  const goal = { name: "Fiets", goal: 400, saved: 120 };
+  assert.equal(hoursToGo(goal, 14.5), 19.5);
+  assert.equal(hoursToGo({ ...goal, saved: 500 }, 14.5), 0);
+  assert.equal(hoursToGo(goal, null), null);
+  assert.equal(savedShare(goal), 0.3);
+  assert.equal(savedShare({ ...goal, saved: 999 }), 1);
+  assert.equal(halfHours(19.5), "19,5 u");
+});
+
+const lessonItem = (title, start, end, extra = {}) => ({
+  title, is_deadline: false, cancelled: false, start_time: start === null ? null : `${String(Math.floor(start / 60)).padStart(2, "0")}:${String(start % 60).padStart(2, "0")}`,
+  end_time: null, start_minute: start, end_minute: end, activity_id: null, activity: null, ...extra,
+});
+const deadlineItem = (title, extra = {}) => ({ title, is_deadline: true, cancelled: false, start_minute: null, end_minute: null, activity_id: null, ...extra });
+// Week van maandag 14 december 2026.
+const overviewWeek = {
+  start: "2026-12-14",
+  week_number: 51,
+  days: [14, 15, 16, 17, 18, 19, 20].map((day) => ({ date: `2026-12-${day}`, is_today: day === 14, top: [], timed: [] })),
+};
+overviewWeek.days[0].timed.push(lessonItem("Data Science", 510, 630));
+overviewWeek.days[3].timed.push(lessonItem("Les", 510, 990), lessonItem("Werk", 1080, 1320, { activity_id: 4 }));
+overviewWeek.days[1].top.push(deadlineItem("IT Project"));
+overviewWeek.days[2].top.push(deadlineItem("Verslag"), deadlineItem("Al gedaan", { cancelled: true }));
+overviewWeek.days[4].timed.push(lessonItem("Examen Data Science", 540, 720));
+
+test("weekoverzicht: examen, deadlines en drukste dag, hoogstens drie zinnen", () => {
+  const work = { week_done: 0, week_planned: 240, month_done: 0, month_planned: 0, year_done: 0, year_planned: 0 };
+  const sentences = weekSentences(overviewWeek, "2026-12-14", work);
+  assert.deepEqual(sentences, [
+    "Examen Data Science is vrijdag om 09:00.",
+    "Nog 2 deadlines deze week, de eerste morgen: IT Project.",
+    "Donderdag is je drukste dag, met 12 u gepland.",
+  ]);
+});
+
+test("weekoverzicht: zonder examen telt het werk mee, en een week zonder deadlines zegt dat", () => {
+  const work = { week_done: 60, week_planned: 180, month_done: 0, month_planned: 0, year_done: 0, year_planned: 0 };
+  const sentences = weekSentences(overviewWeek, "2026-12-19", work);
+  assert.deepEqual(sentences, ["Geen deadlines meer deze week.", "Je werkt 4 u deze week."]);
+  assert.deepEqual(weekSentences(undefined, "2026-12-14", null), []);
+});
+
+test("trein: stations bewaren en lezen", () => {
+  assert.deepEqual(parseStations(stationsJson(" Leuven ", "Hasselt")), { from: "Leuven", to: "Hasselt" });
+  assert.equal(parseStations(JSON.stringify({ from: "Leuven", to: "" })), null);
+  assert.equal(parseStations("{kapot"), null);
+});
+
+test("trein: het antwoord van iRail, zonder treinen die al weg zijn", () => {
+  const at = (hour, minute) => String(new Date(2026, 11, 14, hour, minute).getTime() / 1000);
+  const answer = JSON.stringify({
+    connection: [
+      { departure: { time: at(17, 0), delay: "0", platform: "4", canceled: "0", vehicleinfo: { shortname: "IC 2600" } }, arrival: { time: at(17, 30), delay: "0" } },
+      { departure: { time: at(17, 12), delay: "480", platform: "6", canceled: "0", vehicleinfo: { shortname: "IC 2608" } }, arrival: { time: at(17, 46), delay: "300" }, vias: { number: "1" } },
+      { departure: { time: at(17, 42), delay: "0", platform: "9", canceled: "1", vehicleinfo: { shortname: "L 2881" } }, arrival: { time: at(18, 34), delay: "0" } },
+    ],
+  });
+  const trains = parseTrains(answer, new Date(2026, 11, 14, 17, 15));
+  assert.equal(trains.length, 2);
+  assert.deepEqual(trains[0], { departure: "17:12", delay: 8, arrival: "17:51", vehicle: "IC 2608", platform: "6", transfers: 1, canceled: false });
+  assert.equal(trains[1].canceled, true);
+  assert.deepEqual(parseTrains("geen json", new Date()), []);
+});
+
+test("trein: na de laatste les, of nu afgerond op vijf minuten", () => {
+  const during = trainMoment(overviewWeek, "2026-12-14", new Date(2026, 11, 14, 9, 0));
+  assert.deepEqual(during, { date: "141226", time: "1030", afterLessons: true });
+  const later = trainMoment(overviewWeek, "2026-12-14", new Date(2026, 11, 14, 18, 7));
+  assert.deepEqual(later, { date: "141226", time: "1805", afterLessons: false });
+  // De shift (eigen activiteit) telt niet als les.
+  assert.equal(trainMoment(overviewWeek, "2026-12-17", new Date(2026, 11, 17, 8, 0)).time, "1630");
+});
+
+test("github: project, laatste commit en pull requests apart van de issues", () => {
+  const body = JSON.stringify({
+    repo: { full_name: "a/b", html_url: "https://github.com/a/b", open_issues_count: 12, stargazers_count: 7 },
+    commits: [{ commit: { message: "fix: iets\n\nmeer uitleg", author: { name: "Zjef", date: "2026-12-13T09:05:40Z" } } }],
+    pulls: { total_count: 3 },
+  });
+  const info = parseRepo(body);
+  assert.equal(info.name, "a/b");
+  assert.equal(info.issues, 9);
+  assert.equal(info.pulls, 3);
+  assert.deepEqual(info.commit, { message: "fix: iets", date: "2026-12-13T09:05:40Z", author: "Zjef" });
+  const without = parseRepo(JSON.stringify({ repo: { full_name: "a/b", open_issues_count: 4 }, commits: null, pulls: null }));
+  assert.equal(without.issues, 4);
+  assert.equal(without.pulls, null);
+  assert.equal(without.commit, null);
+  assert.equal(parseRepo("{}"), null);
+});
+
+test("feedkaarten blijven alleen staan als hun feed bestaat", () => {
+  assert.equal(cardKind("feed:3"), "feed");
+  assert.equal(feedId("feed:3"), 3);
+  const cards = [{ id: "feed:3", x: 0, y: 0, w: 3, h: 2 }, { id: "feed:4", x: 3, y: 0, w: 3, h: 2 }, { id: "savings", x: 0, y: 2, w: 3, h: 2 }];
+  assert.deepEqual(cleanLayout(cards, [], [3]).map((card) => card.id), ["feed:3", "savings"]);
+  assert.equal(cleanLayout(cards, [], null).length, 3);
+});
+
+test("snel toevoegen: het woord voor de soort kiest het enige sjabloon van die soort", () => {
+  const list = [
+    { id: 1, kind: "training", name: "Voetbal", start_time: "19:00", end_time: "20:30" },
+    { id: 2, kind: "work", name: "Winkel", start_time: "09:00", end_time: "17:00" },
+    { id: 3, kind: "work", name: "Bar", start_time: null, end_time: null },
+  ];
+  const training = parseQuickAdd("training morgen", "2026-12-14", list);
+  assert.equal(training.templateName, "Voetbal");
+  assert.equal(training.start, "19:00");
+  // Twee sjablonen van de soort Werk: dan is "werk" gewoon de titel.
+  const work = parseQuickAdd("werk morgen 9-17", "2026-12-14", list);
+  assert.equal(work.templateId, null);
+  assert.equal(work.title, "werk");
+});

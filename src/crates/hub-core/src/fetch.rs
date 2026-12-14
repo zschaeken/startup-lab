@@ -42,6 +42,39 @@ pub(crate) fn fetch_text(agent: &ureq::Agent, url: &str, max_bytes: u64) -> Resu
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// Haalt het antwoord van een API op (JSON als tekst), met eigen headers.
+///
+/// Bij een fout komt alleen de HTTP-status terug (None zonder antwoord, bv. geen internet):
+/// de module zelf kiest een zin die de gebruiker begrijpt.
+pub(crate) fn fetch_api(agent: &ureq::Agent, url: &str, headers: &[(&str, &str)], max_bytes: u64) -> Result<String, Option<u16>> {
+    let mut request = agent.get(url);
+    for (name, value) in headers {
+        request = request.header(*name, *value);
+    }
+    let mut response = request.call().map_err(|err| match err {
+        ureq::Error::StatusCode(code) => Some(code),
+        _ => None,
+    })?;
+    let bytes = response.body_mut().with_config().limit(max_bytes).read_to_vec().map_err(|_| None)?;
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// Tekst veilig in een link zetten: alles behalve letters, cijfers en "-._~" wordt %XX.
+pub(crate) fn encode_query(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) {
+            out.push(char::from(byte));
+        } else {
+            const HEX: &[u8; 16] = b"0123456789ABCDEF";
+            out.push('%');
+            out.push(char::from(HEX[usize::from(byte >> 4)]));
+            out.push(char::from(HEX[usize::from(byte & 0x0F)]));
+        }
+    }
+    out
+}
+
 /// HTTP-client met de TLS en certificaten van het systeem zelf: niets extra te
 /// compileren en dezelfde vertrouwde certificaten als de browser.
 pub(crate) fn new_agent(timeout: Duration) -> ureq::Agent {
@@ -100,6 +133,14 @@ fn describe_io(kind: std::io::ErrorKind) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn query_text_is_encoded() {
+        assert_eq!(encode_query("Brussel-Zuid"), "Brussel-Zuid");
+        assert_eq!(encode_query("Sint-Niklaas & co"), "Sint-Niklaas%20%26%20co");
+        assert_eq!(encode_query("Liège"), "Li%C3%A8ge");
+        assert_eq!(encode_query("a/b?c=d"), "a%2Fb%3Fc%3Dd");
+    }
 
     #[test]
     fn network_errors_are_plain_dutch() {

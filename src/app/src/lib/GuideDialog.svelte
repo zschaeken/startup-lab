@@ -6,7 +6,7 @@
   import { FAST, fade, pop } from "./motion.ts";
   import { APP_NAME } from "./brand.ts";
   import { sentence } from "./format.ts";
-  import { GUIDES, KINDS, LINK_HINTS, kindInfo } from "./guide.ts";
+  import { GUIDES, GUIDE_CHOICES, LINK_HINTS, guideChoice, type GuideId } from "./guide.ts";
   import type { FeedKind, FeedRow } from "./types.ts";
 
   let {
@@ -32,7 +32,7 @@
   // Svelte waarschuwt dat de prop later kan veranderen. Hier is dat net de bedoeling:
   // de prop is alleen de startkeuze, daarna kiest de gebruiker zelf in dit venster.
   // svelte-ignore state_referenced_locally
-  let chosen = $state<FeedKind | null>(kind);
+  let chosen = $state<GuideId | null>(kind);
   let stepIndex = $state(0);
   let url = $state("");
   let name = $state("");
@@ -45,11 +45,14 @@
   const title = $derived.by(() => {
     if (!chosen) return "Agenda toevoegen";
     if (feed) return `Link van ${feed.name}`;
-    return `${kindInfo(chosen).label} koppelen`;
+    return `${guideChoice(chosen).label} koppelen`;
   });
+  // Google en iCloud zijn voor de app een gewone "andere" agenda.
+  const feedKind = $derived<FeedKind | null>(chosen ? guideChoice(chosen).kind : null);
 
-  function choose(next: FeedKind) {
+  function choose(next: GuideId) {
     chosen = next;
+    name = guideChoice(next).name;
     stepIndex = 0;
     problem = null;
   }
@@ -75,7 +78,7 @@
       if (feed) {
         await invoke("update_feed", { id: feed.id, name: feed.name, url });
       } else {
-        await invoke("add_feed", { name, kind: chosen, url });
+        await invoke("add_feed", { name, kind: feedKind, url });
       }
       problem = null;
       ondone();
@@ -123,8 +126,8 @@
   {#if !chosen}
     <p class="text">Welke agenda wil je koppelen? Daarna toont {APP_NAME} stap voor stap waar je de link vindt.</p>
     <div class="options">
-      {#each KINDS as info (info.kind)}
-        <button type="button" class="option" onclick={() => choose(info.kind)}>
+      {#each GUIDE_CHOICES as info (info.id)}
+        <button type="button" class="option" onclick={() => choose(info.id)}>
           <span class="tile" data-color={info.color}><Icon name={info.icon} size={17} /></span>
           <span class="option-text">
             <strong>{info.label}</strong>
@@ -165,7 +168,7 @@
     {/if}
 
     {#if isLast}
-      {#if chosen === "other" && !feed}
+      {#if feedKind === "other" && !feed}
         <label class="form-row">
           <span class="form-label">Naam</span>
           <input class="input" bind:value={name} maxlength="40" placeholder="Bv. Voetbalclub" />

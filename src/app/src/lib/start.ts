@@ -17,11 +17,32 @@ export type CardKind =
   | "notes"
   | "todo"
   | "roll"
+  | "savings"
+  | "overview"
+  | "train"
+  | "github"
+  | "feed"
   | "link"
   | "group";
 
 /** Kaarten die maar een keer op Start kunnen staan. */
-export const SINGLE_CARDS: CardKind[] = ["canvas", "outlook", "clock", "photo", "news", "busy", "countdown", "hours", "notes", "todo", "roll"];
+export const SINGLE_CARDS: CardKind[] = [
+  "canvas",
+  "outlook",
+  "clock",
+  "photo",
+  "news",
+  "busy",
+  "countdown",
+  "hours",
+  "notes",
+  "todo",
+  "roll",
+  "savings",
+  "overview",
+  "train",
+  "github",
+];
 
 type Size = { w: number; h: number; minW: number; minH: number; maxW: number; maxH: number };
 
@@ -39,6 +60,11 @@ const SIZES: Record<CardKind, Size> = {
   notes: { w: 3, h: 2, minW: 2, minH: 1, maxW: 8, maxH: 5 },
   todo: { w: 3, h: 3, minW: 2, minH: 2, maxW: 8, maxH: 5 },
   roll: { w: 4, h: 2, minW: 2, minH: 1, maxW: 12, maxH: 5 },
+  savings: { w: 3, h: 2, minW: 2, minH: 2, maxW: 6, maxH: 3 },
+  overview: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 3 },
+  train: { w: 3, h: 2, minW: 3, minH: 2, maxW: 6, maxH: 3 },
+  github: { w: 3, h: 2, minW: 2, minH: 2, maxW: 6, maxH: 3 },
+  feed: { w: 3, h: 2, minW: 2, minH: 2, maxW: 8, maxH: 5 },
   link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
   group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },
 };
@@ -57,6 +83,11 @@ const STYLES: Record<CardKind, { style: CardStyle; color: ColorName | null }> = 
   notes: { style: "tint", color: "brown" },
   todo: { style: "glass", color: "green" },
   roll: { style: "glass", color: null },
+  savings: { style: "tint", color: "green" },
+  overview: { style: "glass", color: "indigo" },
+  train: { style: "glass", color: "blue" },
+  github: { style: "glass", color: "purple" },
+  feed: { style: "glass", color: "orange" },
   link: { style: "tint", color: null },
   group: { style: "glass", color: "orange" },
 };
@@ -69,7 +100,13 @@ const MAX_COL = 48;
 export function cardKind(id: StartCardId): CardKind {
   if (id.startsWith("link:")) return "link";
   if (id.startsWith("group:")) return "group";
+  if (id.startsWith("feed:")) return "feed";
   return id as CardKind;
+}
+
+/** Het nummer van de feed achter een kaart "feed:3". */
+export function feedId(id: StartCardId): number {
+  return Number(id.slice("feed:".length));
 }
 
 export function cardSize(id: StartCardId): Size {
@@ -172,8 +209,9 @@ export function layoutJson(cards: StartCard[]): string {
   return JSON.stringify({ version: 2, cards });
 }
 
-/** Haalt kaarten weg van links of mappen die niet meer bestaan, en dubbels. */
-export function cleanLayout(cards: StartCard[], links: Link[]): StartCard[] {
+/** Haalt kaarten weg van links, mappen of feeds die niet meer bestaan, en dubbels.
+ *  `feeds` null: de feeds zijn nog niet geladen, dan blijven hun kaarten staan. */
+export function cleanLayout(cards: StartCard[], links: Link[], feeds: number[] | null = null): StartCard[] {
   const groups = new Set(groupNames(links));
   const seen = new Set<StartCardId>();
   return cards.filter(({ id }) => {
@@ -182,6 +220,7 @@ export function cleanLayout(cards: StartCard[], links: Link[]): StartCard[] {
     const kind = cardKind(id);
     if (kind === "link") return links.some((link) => link.id === linkId(id));
     if (kind === "group") return groups.has(groupName(id));
+    if (kind === "feed") return feeds === null || feeds.includes(feedId(id));
     return SINGLE_CARDS.includes(kind);
   });
 }

@@ -8,6 +8,8 @@
   import { KIND_LABELS, sentence } from "./format.ts";
   import { kindInfo } from "./guide.ts";
   import { shrinkPhoto } from "./photo.ts";
+  import { ACCENTS } from "./accent.ts";
+  import { revealItemInDir } from "@tauri-apps/plugin-opener";
   import type { Appearance, FeedRow, SettingsCategory, Template } from "./types.ts";
 
   // Instellingen v2 (Figma "5. Instellingen"): een eigen navigatie in plaats van de zijbalk,
@@ -24,6 +26,7 @@
     oneditfeed,
     onedittemplate,
     onchange,
+    onstyle,
   }: {
     category: SettingsCategory;
     feeds: FeedRow[];
@@ -38,6 +41,8 @@
     onedittemplate: (template: Template | null) => void;
     /** Na bewaren: de pagina laadt de keuze en de foto opnieuw. */
     onchange: () => Promise<void>;
+    /** Accentkleur of tekstgrootte gekozen: de pagina toont het meteen. */
+    onstyle: (appearance: Appearance) => void;
   } = $props();
 
   const CATEGORIES: { id: SettingsCategory; label: string; icon: IconName }[] = [
@@ -62,10 +67,15 @@
   const FIXED_ROWS: SearchRow[] = [
     { category: "algemeen", title: `${APP_NAME} openen als je je aanmeldt`, hint: "Opstarten met Windows of macOS" },
     { category: "algemeen", title: "Op de achtergrond bijwerken", hint: "Elk uur je agenda's ophalen, ook als de app dicht is" },
+    { category: "algemeen", title: "Back-up maken", hint: "Een kopie van alles in Documenten" },
+    { category: "algemeen", title: "Back-up terugzetten", hint: "Een vorige kopie terugzetten" },
     { category: "weergave", title: "Achtergrond", hint: "Effen of een eigen foto" },
     { category: "weergave", title: "Foto", hint: "Andere foto kiezen of weghalen" },
     { category: "weergave", title: "Stijl van de foto", hint: "Zacht of duidelijk" },
+    { category: "weergave", title: "Accentkleur", hint: "Kleur van knoppen en selectie" },
+    { category: "weergave", title: "Tekstgrootte", hint: "Normaal of groot" },
     { category: "agendas", title: "Agenda toevoegen", hint: "Canvas, Outlook of een andere agenda" },
+    { category: "agendas", title: "Exporteren", hint: "Je agenda als .ics-bestand, voor je gsm" },
     { category: "sjablonen", title: "Nieuw sjabloon", hint: "Voor wat vaak terugkomt, zoals je job of training" },
     { category: "over", title: "Versie", hint: `Welke versie van ${APP_NAME} je hebt` },
     { category: "over", title: "Privacy", hint: "Alles blijft op deze computer" },
@@ -152,6 +162,89 @@
     }
   }
 
+  // ---- Back-up ----
+  type BackupInfo = { name: string; size_kb: number; usable: boolean };
+  let backups = $state<{ folder: string; items: BackupInfo[] } | null>(null);
+  let backupBusy = $state(false);
+  let backupNote = $state<string | null>(null);
+  let backupProblem = $state<string | null>(null);
+  let restoreChoice = $state("");
+  // Terugzetten vraagt een tweede klik: het vervangt alles wat er nu is.
+  let restoreAsked = $state(false);
+
+  $effect(() => {
+    if (category === "algemeen" && backups === null) loadBackups();
+  });
+
+  async function loadBackups() {
+    try {
+      backups = await invoke<{ folder: string; items: BackupInfo[] }>("load_backups");
+      if (!backups.items.some((item) => item.name === restoreChoice)) {
+        restoreChoice = backups.items.find((item) => item.usable)?.name ?? "";
+      }
+    } catch (err) {
+      backupProblem = sentence(err);
+    }
+  }
+
+  async function makeBackup() {
+    backupBusy = true;
+    try {
+      const name = await invoke<string>("make_backup");
+      backupNote = `Back-up gemaakt: ${name}.`;
+      backupProblem = null;
+      await loadBackups();
+    } catch (err) {
+      backupProblem = sentence(err);
+    } finally {
+      backupBusy = false;
+    }
+  }
+
+  async function restoreBackup() {
+    if (!restoreAsked) {
+      restoreAsked = true;
+      return;
+    }
+    backupBusy = true;
+    try {
+      await invoke("restore_backup", { name: restoreChoice });
+      // Alles komt uit de database: het venster leest alles opnieuw in, zoals bij het opstarten.
+      location.reload();
+    } catch (err) {
+      backupProblem = sentence(err);
+      backupBusy = false;
+      restoreAsked = false;
+    }
+  }
+
+  // ---- Exporteren (Agenda's) ----
+  // Een momentopname als .ics in Documenten. Het bestand werkt zichzelf niet bij: dat zeggen we ook.
+  let exportFeeds = $state(false);
+  let exported = $state<{ path: string; count: number } | null>(null);
+  let exportProblem = $state<string | null>(null);
+  let exportBusy = $state(false);
+
+  async function exportCalendar() {
+    exportBusy = true;
+    try {
+      exported = await invoke<{ path: string; count: number }>("export_calendar", { withFeeds: exportFeeds });
+      exportProblem = null;
+    } catch (err) {
+      exportProblem = sentence(err);
+    } finally {
+      exportBusy = false;
+    }
+  }
+
+  function showExport() {
+    if (exported) revealItemInDir(exported.path).catch((err) => (exportProblem = sentence(err)));
+  }
+
+  function showBackups() {
+    if (backups) revealItemInDir(backups.folder).catch((err) => (backupProblem = sentence(err)));
+  }
+
   // ---- Weergave ----
   let fileInput = $state<HTMLInputElement | null>(null);
   let busy = $state(false);
@@ -196,6 +289,19 @@
 
   function chooseStyle(photo_style: Appearance["photo_style"]) {
     run(() => invoke("save_appearance", { appearance: { ...appearance, photo_style } }));
+  }
+
+  // Kleur en tekstgrootte veranderen meteen, zonder de foto opnieuw te laden (dat duurt even).
+  // Lukt het bewaren niet, dan zegt de melding dat en staat de oude keuze er bij de volgende start.
+  async function chooseLook(change: Partial<Appearance>) {
+    const next = { ...appearance, ...change };
+    onstyle(next);
+    try {
+      await invoke("save_appearance", { appearance: next });
+      problem = null;
+    } catch (err) {
+      problem = sentence(err);
+    }
   }
 
   function hours(template: Template): string {
@@ -304,6 +410,51 @@
           </label>
         </div>
         {#if switchProblem}<p class="problem">{switchProblem}</p>{/if}
+
+        <h3>Back-up</h3>
+        <div class="group">
+          <div class="row">
+            <span class="text">
+              <span class="row-title">Back-up maken</span>
+              <span class="hint">
+                Een kopie van je activiteiten, links, sjablonen, kaarten en foto's in Documenten\Onefold-backup.
+                Ook je agendalinks staan erin: deel de map met niemand.
+              </span>
+            </span>
+            <div class="buttons">
+              {#if backups && backups.items.length > 0}
+                <button class="btn small" onclick={showBackups}>Toon map</button>
+              {/if}
+              <button class="btn small" disabled={backupBusy} onclick={makeBackup}>Nu maken</button>
+            </div>
+          </div>
+          <div class="row">
+            <span class="text">
+              <span class="row-title">Back-up terugzetten</span>
+              <span class="hint">
+                {#if backups && backups.items.length === 0}
+                  Er is nog geen back-up.
+                {:else}
+                  Vervangt alles door de gekozen kopie. Wat er nu is, gaat eerst zelf naar een back-up.
+                {/if}
+              </span>
+            </span>
+            {#if backups && backups.items.length > 0}
+              <div class="buttons">
+                <select class="input" bind:value={restoreChoice} onchange={() => (restoreAsked = false)} aria-label="Kies een back-up">
+                  {#each backups.items as item (item.name)}
+                    <option value={item.name} disabled={!item.usable}>{item.name}{item.usable ? "" : " (nieuwere versie)"}</option>
+                  {/each}
+                </select>
+                <button class="btn small" class:danger={restoreAsked} disabled={backupBusy || !restoreChoice} onclick={restoreBackup}>
+                  {restoreAsked ? "Zeker? Terugzetten" : "Terugzetten"}
+                </button>
+              </div>
+            {/if}
+          </div>
+        </div>
+        {#if backupNote}<p class="note">{backupNote}</p>{/if}
+        {#if backupProblem}<p class="problem">{backupProblem}</p>{/if}
       {:else if category === "weergave"}
         <input bind:this={fileInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onchange={photoPicked} />
 
@@ -366,6 +517,47 @@
             </div>
           {/if}
         </div>
+
+        <h3>Weergave</h3>
+        <div class="group">
+          <div class="row">
+            <span class="text">
+              <span class="row-title">Accentkleur</span>
+              <span class="hint">Voor knoppen, de selectie en wat vandaag is. Het logo blijft oranje.</span>
+            </span>
+            <div class="swatches" role="radiogroup" aria-label="Accentkleur">
+              {#each ACCENTS as choice (choice.id)}
+                <button
+                  class="swatch"
+                  role="radio"
+                  aria-checked={appearance.accent === choice.id}
+                  aria-label={choice.label}
+                  title={choice.label}
+                  style="--swatch: {choice.hex}"
+                  onclick={() => chooseLook({ accent: choice.id })}
+                ></button>
+              {/each}
+            </div>
+          </div>
+          <div class="row">
+            <span class="text">
+              <span class="row-title">Tekstgrootte</span>
+              <span class="hint">Groot maakt alles een stap groter: tekst, knoppen en kaarten.</span>
+            </span>
+            <div class="seg" role="group" aria-label="Tekstgrootte">
+              <button
+                class:selected={appearance.text_size === "normal"}
+                aria-pressed={appearance.text_size === "normal"}
+                onclick={() => chooseLook({ text_size: "normal" })}>Normaal</button
+              >
+              <button
+                class:selected={appearance.text_size === "large"}
+                aria-pressed={appearance.text_size === "large"}
+                onclick={() => chooseLook({ text_size: "large" })}>Groot</button
+              >
+            </div>
+          </div>
+        </div>
         {#if busy}<p class="note">Bezig...</p>{/if}
         {#if problem}<p class="problem">{problem}</p>{/if}
       {:else if category === "agendas"}
@@ -385,6 +577,34 @@
           {/each}
           <button class="row add" onclick={onaddfeed}><Icon name="plus" size={13} /> Agenda toevoegen</button>
         </div>
+
+        <h3>Exporteren</h3>
+        <div class="group">
+          <div class="row">
+            <span class="text">
+              <span class="row-title">Exporteren als .ics</span>
+              <span class="hint">
+                Een bestand dat je in de agenda van je gsm kan openen. Het is een momentopname: het werkt zichzelf niet bij.
+                Maak een nieuwe als je agenda verandert.
+              </span>
+            </span>
+            <div class="buttons">
+              {#if exported}<button class="btn small" onclick={showExport}>Toon in map</button>{/if}
+              <button class="btn small" disabled={exportBusy} onclick={exportCalendar}>Exporteren</button>
+            </div>
+          </div>
+          <label class="row">
+            <span class="text">
+              <span class="row-title">Ook lessen en deadlines</span>
+              <span class="hint">Uit: alleen wat je zelf toevoegde, zoals je shiften en trainingen.</span>
+            </span>
+            <input class="switch" type="checkbox" role="switch" bind:checked={exportFeeds} onchange={() => (exported = null)} />
+          </label>
+        </div>
+        {#if exported}
+          <p class="note">{exported.count} {exported.count === 1 ? "item" : "items"} bewaard in {exported.path}.</p>
+        {/if}
+        {#if exportProblem}<p class="problem">{exportProblem}</p>{/if}
       {:else if category === "sjablonen"}
         <p class="intro">
           Een sjabloon onthoudt wat vaak terugkomt. Je maakt er een met "Bewaar als sjabloon" als je een activiteit
@@ -632,6 +852,36 @@
   .hint {
     font-size: 12px;
     color: var(--label-2);
+  }
+
+  /* Bolletjes voor de accentkleur. De gekozen kleur krijgt een ring in haar eigen kleur. */
+  .swatches {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+    max-width: 210px;
+  }
+
+  .swatch {
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: var(--swatch);
+  }
+
+  .swatch[aria-checked="true"] {
+    box-shadow:
+      0 0 0 2px var(--bg-panel),
+      0 0 0 4px var(--swatch);
+  }
+
+  .buttons select {
+    height: 26px;
+    max-width: 170px;
+    font-size: 12px;
   }
 
   .buttons {

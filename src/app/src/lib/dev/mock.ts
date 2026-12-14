@@ -6,7 +6,7 @@
 //   full (standaard), late, many, empty, welcome, failed, syncfail, savefail
 //   show: een nette week zonder randgevallen, voor schermbeelden (de downloadpagina in site/)
 // Met `&photo=soft` of `&photo=clear` erbij krijgt de demo een getekende foto als achtergrond.
-import type { ActivityKind, ColorName, DayView, FeedRow, Link, NewsItem, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
+import type { ActivityKind, CardFeedView, ColorName, DayView, FeedRow, Link, NewsItem, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
 
 const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
 
@@ -311,8 +311,8 @@ function saveTemplate(id: number | null, input: Record<string, unknown>): Templa
   return saved;
 }
 
-/** Zoals `plan_activities` in hub-core: een activiteit, of een per week bij herhalen. */
-function addActivities(input: Record<string, unknown>): number {
+/** Zoals `plan_activities` in hub-core: een activiteit, of een per week bij herhalen. Geeft de sleutels. */
+function addActivities(input: Record<string, unknown>): string[] {
   const text = (name: string) => String(input[name] ?? "").trim();
   const template = templates().find((entry) => entry.id === input.template_id) ?? null;
   const kind = template?.kind ?? "free";
@@ -329,6 +329,7 @@ function addActivities(input: Record<string, unknown>): number {
   if (text("note")) lines.push(text("note"));
   const ownPlace = kind === "match" && input.away ? null : (template?.location ?? null);
   const dates = repeatDates(text("date"), text("repeat_until"));
+  const keys: string[] = [];
   for (const date of dates) {
     const id = nextActivity++;
     const entry = item({
@@ -350,8 +351,9 @@ function addActivities(input: Record<string, unknown>): number {
     });
     added.push({ item: entry, date });
     known.set(entry.item_key, { item: entry, date });
+    keys.push(entry.item_key);
   }
-  return dates.length;
+  return keys;
 }
 
 /** Zoals `update_activity`: alle velden van een eigen activiteit in een keer. */
@@ -525,7 +527,16 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-let layout: string | null = null;
+// Een eigen indeling voor de schermafbeeldingen: ?demo=full&cards=train,github,savings
+// (versie 1 van de indeling: alleen de volgorde, de app zoekt zelf een plek).
+let layout: string | null = new URLSearchParams(location.search).get("cards")
+  ? JSON.stringify({ version: 1, cards: new URLSearchParams(location.search).get("cards")!.split(",") })
+  : null;
+let demoBackups: string[] = isEmpty() ? [] : ["2026-12-01 18.04"];
+
+// Accentkleur en tekstgrootte. Ook te kiezen in de link: ?demo=full&accent=teal&text=large
+const params = new URLSearchParams(location.search);
+let demoStyle = { accent: params.get("accent") ?? "orange", text_size: params.get("text") === "large" ? "large" : "normal" };
 
 type Args = Record<string, unknown>;
 
@@ -555,6 +566,9 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
         notes: cardData.notes,
         hours: cardData.hours,
         todo: cardData.todo,
+        savings: cardData.savings,
+        train: cardData.train,
+        github: cardData.github,
         work: { week_done: 270, week_planned: 480, month_done: 1110, month_planned: 960, year_done: 12480, year_planned: 960 },
         roll: [...rollPhotos],
       };
@@ -590,8 +604,53 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return Boolean(args.force);
     case "load_feeds":
       return buildFeeds();
+    case "load_trains":
+      return demoTrains(args);
+    case "load_github":
+      return demoGithub(String(args.repo));
+    case "load_card_feeds":
+      return demoCardFeeds.map((feed) => ({ ...feed }));
+    case "add_card_feed": {
+      const url = String(args.url);
+      if (!/^(https?:\/\/)?[\w.-]+\.\w+/.test(url) || url.includes("geenfeed")) throw "die link geeft geen feed. Zoek op de site naar RSS";
+      const host = url.replace(/^https?:\/\//, "").split("/")[0].replace(/^www\./, "");
+      const feed = demoFeed(Math.max(0, ...demoCardFeeds.map((entry) => entry.id)) + 1, String(args.name).trim() || host, host);
+      demoCardFeeds.push(feed);
+      return { ...feed };
+    }
+    case "delete_card_feed":
+      demoCardFeeds = demoCardFeeds.filter((feed) => feed.id !== Number(args.id));
+      return null;
+    case "refresh_card_feeds":
+      return false;
+    case "export_calendar":
+      return { path: "C:\\Users\\demo\\Documents\\Onefold-agenda.ics", count: args.withFeeds ? 214 : 37 };
+    case "load_backups":
+      return { folder: "C:\\Users\\demo\\Documents\\Onefold-backup", items: demoBackups.map((name) => ({ name, size_kb: 412, usable: true })) };
+    case "make_backup": {
+      const now = new Date();
+      const name = `${dayFromNow(0)} ${pad(now.getHours())}.${pad(now.getMinutes())}`;
+      demoBackups.unshift(demoBackups.includes(name) ? `${name} (2)` : name);
+      return demoBackups[0];
+    }
+    case "restore_backup":
+      // De demo heeft niets om terug te zetten: zeg het eerlijk in plaats van te doen alsof.
+      throw "in de demo kan je geen back-up terugzetten";
     case "load_appearance":
-      return { background: demoGlass() ? "photo" : "plain", photo_style: demoGlass() === "clear" ? "clear" : "soft" };
+      return {
+        background: demoGlass() ? "photo" : "plain",
+        photo_style: demoGlass() === "clear" ? "clear" : "soft",
+        ...demoStyle,
+      };
+    case "save_appearance": {
+      const chosen = args.appearance as Record<string, string>;
+      demoStyle = { accent: chosen.accent ?? demoStyle.accent, text_size: chosen.text_size ?? demoStyle.text_size };
+      return null;
+    }
+    case "plugin:webview|set_webview_zoom":
+      // De echte app zoomt de WebView. In de browser doet CSS-zoom ongeveer hetzelfde.
+      document.documentElement.style.zoom = String(args.value);
+      return null;
     case "load_background_photo":
       return demoGlass() ? demoPhoto(1) : new ArrayBuffer(0);
     case "load_onboarding":
@@ -662,8 +721,11 @@ function dayFromNow(days: number): string {
 }
 
 const cardData: Record<string, string | null> = isEmpty()
-  ? { countdown: null, notes: null, hours: null, todo: null }
+  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, train: null, github: null }
   : {
+      savings: JSON.stringify({ name: "Nieuwe fiets", goal: 400, saved: 120 }),
+      train: JSON.stringify({ from: "Leuven", to: "Hasselt" }),
+      github: "voorbeeld/onefold",
       countdown: JSON.stringify([
         { title: "Examen Data Science", date: dayFromNow(5) },
         { title: "Kerstvakantie", date: dayFromNow(10) },
@@ -687,6 +749,61 @@ const cardData: Record<string, string | null> = isEmpty()
     };
 
 let rollPhotos: number[] = isEmpty() ? [] : [1, 2, 3];
+
+// ---- Trein, GitHub en eigen feeds: verzonnen antwoorden in dezelfde vorm als de echte ----
+
+/** Drie treinen vanaf het gevraagde uur, de tweede met vertraging. Zoals iRail: alles is tekst. */
+function demoTrains(args: Args): string {
+  const from = String(args.from).trim();
+  if (/^nergens$/i.test(from) || /^nergens$/i.test(String(args.to).trim())) throw "station niet gevonden. Kijk de naam na, bv. Leuven of Brussel-Centraal";
+  const date = String(args.date);
+  const time = String(args.time);
+  const start = new Date(2000 + Number(date.slice(4)), Number(date.slice(2, 4)) - 1, Number(date.slice(0, 2)), Number(time.slice(0, 2)), Number(time.slice(2)));
+  const connection = [7, 22, 37].map((after, index) => {
+    const leaves = start.getTime() / 1000 + after * 60;
+    return {
+      departure: {
+        time: String(leaves),
+        delay: index === 1 ? "480" : "0",
+        platform: String(4 + index * 2),
+        canceled: "0",
+        vehicleinfo: { shortname: index === 2 ? "L 2881" : `IC ${2600 + index * 8}` },
+      },
+      arrival: { time: String(leaves + (index === 2 ? 52 : 34) * 60), delay: index === 1 ? "300" : "0" },
+      vias: { number: index === 2 ? "1" : "0" },
+    };
+  });
+  return JSON.stringify({ connection });
+}
+
+function demoGithub(input: string): string {
+  const name = input.trim().replace(/^https?:\/\/github\.com\//, "").split("/").slice(0, 2).join("/");
+  if (!/^[\w.-]+\/[\w.-]+$/.test(name)) throw "typ het project als eigenaar/naam, bv. tauri-apps/tauri";
+  if (name.includes("bestaatniet")) throw "dat project bestaat niet of is privé";
+  const commitDate = new Date(Date.now() - 3 * 3_600_000).toISOString();
+  return JSON.stringify({
+    repo: { full_name: name, html_url: `https://github.com/${name}`, open_issues_count: 14, stargazers_count: 52 },
+    commits: [{ commit: { message: "feat: kaarten voor trein en GitHub", author: { name: "Demo", date: commitDate } } }],
+    pulls: { total_count: 3 },
+  });
+}
+
+function demoFeed(id: number, name: string, host: string): CardFeedView {
+  const titles = ["Uitslagen van het weekend", "Training verplaatst naar donderdag", "Nieuwe shirts te koop", "Verslag van de algemene vergadering", "Kerstfeest op 20 december"];
+  return {
+    id,
+    name,
+    host,
+    items: titles.map((title, index) => ({
+      title,
+      link: `https://${host}/bericht-${index + 1}`,
+      published: new Date(Date.now() - (index * 26 + 2) * 3_600_000).toISOString(),
+    })),
+    failed: false,
+  };
+}
+
+let demoCardFeeds: CardFeedView[] = isEmpty() ? [] : [demoFeed(1, "Sportclub", "club.example.com")];
 const ROLL_TONES = [
   ["#f6b26b", "#c2410c"],
   ["#7dd3c0", "#0f766e"],

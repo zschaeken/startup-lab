@@ -67,11 +67,88 @@ impl PhotoStyle {
     }
 }
 
-/// Wat de gebruiker koos in Instellingen.
+/// Kleur van knoppen, de selectie en kleine accenten. Een vaste lijst: elke kleur is
+/// nagekeken op contrast (witte tekst erop en kleine tekst in die kleur, zie theme.css).
+/// Het logo blijft altijd oranje.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Accent {
+    #[default]
+    Orange,
+    Blue,
+    Green,
+    Teal,
+    Indigo,
+    Purple,
+    Pink,
+    Graphite,
+}
+
+const ACCENTS: [Accent; 8] = [
+    Accent::Orange,
+    Accent::Blue,
+    Accent::Green,
+    Accent::Teal,
+    Accent::Indigo,
+    Accent::Purple,
+    Accent::Pink,
+    Accent::Graphite,
+];
+
+impl Accent {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Accent::Orange => "orange",
+            Accent::Blue => "blue",
+            Accent::Green => "green",
+            Accent::Teal => "teal",
+            Accent::Indigo => "indigo",
+            Accent::Purple => "purple",
+            Accent::Pink => "pink",
+            Accent::Graphite => "graphite",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        ACCENTS.into_iter().find(|accent| accent.as_str() == text)
+    }
+}
+
+/// Tekstgrootte. Groot zoomt het hele venster een stap in, zoals Ctrl en + in een browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TextSize {
+    #[default]
+    Normal,
+    Large,
+}
+
+impl TextSize {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            TextSize::Normal => "normal",
+            TextSize::Large => "large",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "normal" => Some(TextSize::Normal),
+            "large" => Some(TextSize::Large),
+            _ => None,
+        }
+    }
+}
+
+/// Wat de gebruiker koos in Instellingen.
+/// `serde(default)`: een venster dat een veld nog niet kent, zet het niet per ongeluk terug.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Appearance {
     pub background: BackgroundMode,
     pub photo_style: PhotoStyle,
+    pub accent: Accent,
+    pub text_size: TextSize,
 }
 
 /// De soorten foto die de WebView zeker kan tonen.

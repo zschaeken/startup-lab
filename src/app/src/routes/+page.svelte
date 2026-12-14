@@ -2,7 +2,7 @@
   import "#lib/theme.css";
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import ActivityDialog from "#lib/ActivityDialog.svelte";
   import EventPopover from "#lib/EventPopover.svelte";
   import FeedDialog from "#lib/FeedDialog.svelte";
@@ -11,7 +11,9 @@
   import LinkDialog from "#lib/LinkDialog.svelte";
   import NewsDialog from "#lib/NewsDialog.svelte";
   import CountdownDialog from "#lib/CountdownDialog.svelte";
-  import { parseCountdowns, type Countdown } from "#lib/cards.ts";
+  import CardSetupDialog, { type SetupKind, type SetupValues } from "#lib/CardSetupDialog.svelte";
+  import { hoursData, parseCountdowns, parseHourLimit, savingsJson, type Countdown } from "#lib/cards.ts";
+  import { parseStations, stationsJson, trainMoment } from "#lib/train.ts";
   import MonthGrid from "#lib/MonthGrid.svelte";
   import SettingsPage from "#lib/SettingsPage.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
@@ -35,19 +37,25 @@
   } from "#lib/format.ts";
   import { drop, viewTransition } from "#lib/motion.ts";
   import { blurPhoto, shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
-  import { addCard, defaultLayout, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
+  import { addCard, defaultLayout, feedId, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
   import type { StartCard } from "#lib/grid.ts";
   import { everyMinute } from "#lib/ticker.ts";
+  import { LARGE_ZOOM } from "#lib/accent.ts";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { quickInput, quickText, type QuickAdd } from "#lib/quickadd.ts";
   import type {
     ActivityDraft,
     ActivityEditTarget,
     Appearance,
     CalendarView,
+    CardDataName,
+    CardFeedView,
     ColorName,
     DatedItem,
     DragState,
     FeedKind,
     FeedRow,
+    Fetched,
     Link,
     MonthView,
     NewsFeed,
@@ -88,6 +96,12 @@
   // Gegevens van de kleine kaarten op Start (aftellen, kladblok, werkuren, fotorol).
   let extras = $state.raw<StartExtras | null>(null);
   let countdownEdit = $state(false);
+  // Kaarten met iets van buiten: treinen, een GitHub-project en eigen feeds.
+  let trains = $state.raw<Fetched | null>(null);
+  let github = $state.raw<Fetched | null>(null);
+  let cardFeeds = $state.raw<CardFeedView[] | null>(null);
+  // Het venster om zo'n kaart in te stellen (stations, project, spaardoel, nieuwe feed).
+  let setupKind = $state<SetupKind | null>(null);
   // Geladen foto's van de fotorol. Ze blijven staan als je Start verlaat, zodat ze maar een keer laden.
   let rollUrls = $state.raw<Record<number, string>>({});
   const rollLoading = new Set<number>();
@@ -124,7 +138,7 @@
   // De Agenda wordt pas gebouwd als de app even niets te doen heeft (of bij de eerste klik),
   // zodat het opstarten niet trager wordt. Daarna blijft ze staan.
   let agendaBuilt = $state(false);
-  let appearance = $state<Appearance>({ background: "plain", photo_style: "soft" });
+  let appearance = $state<Appearance>({ background: "plain", photo_style: "soft", accent: "orange", text_size: "normal" });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
   // Dezelfde foto, een keer vooraf wazig gemaakt: dat is wat achter het venster staat.
@@ -160,6 +174,17 @@
   $effect(() => {
     document.documentElement.dataset.background = glass ? "photo" : "plain";
     document.documentElement.dataset.photoStyle = appearance.photo_style;
+    document.documentElement.dataset.accent = appearance.accent;
+  });
+
+  // Tekstgrootte Groot: de WebView zelf zoomt in, zoals Ctrl en + in een browser. Zo groeit alles
+  // even hard mee (tekst, knoppen, het raster) en kloppen de muisposities bij het slepen nog.
+  let appliedZoom = 1;
+  $effect(() => {
+    const zoom = appearance.text_size === "large" ? LARGE_ZOOM : 1;
+    if (zoom === appliedZoom) return;
+    appliedZoom = zoom;
+    getCurrentWebview().setZoom(zoom).catch((err) => report("set_webview_zoom", err));
   });
 
   // Meer favorieten duwen Instellingen en de status uit de zijbalk (keuze van Zjef: hoogstens 5).
@@ -169,7 +194,9 @@
 
   // Er staat een venster of popover open. Dan zijn sneltoetsen en Escape voor dat venster.
   const modalOpen = $derived(
-    Boolean(selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || countdownEdit || templateEdit || trashOpen),
+    Boolean(
+      selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || countdownEdit || setupKind || templateEdit || trashOpen,
+    ),
   );
 
   const deadlines = $derived<DatedItem[]>(
@@ -380,7 +407,7 @@
   }
 
   // De kaart toont de nieuwe tekst meteen. Lukt het bewaren niet, dan meldt `call` dat.
-  function saveCardData(name: "countdown" | "notes" | "hours" | "todo", data: string) {
+  function saveCardData(name: CardDataName, data: string) {
     if (extras) extras = { ...extras, [name]: data };
     call("save_card_data", { name, data });
   }
@@ -434,14 +461,162 @@
 
   function saveStartLayout(cards: StartCard[]) {
     const hadNews = hasNewsCard();
+    needsSetup(cards);
     startCards = cards;
     call("save_start_layout", { json: layoutJson(cards) });
     // De nieuwskaart staat er net: haal meteen op in plaats van te wachten op het bijwerken.
     if (!hadNews && hasNewsCard()) refreshNews(true);
+    if (place === "start") loadOutside();
   }
 
   function hasNewsCard(): boolean {
-    return startCards.some((card) => card.id === "news");
+    return onHome("news");
+  }
+
+  function onHome(id: StartCardId): boolean {
+    return startCards.some((card) => card.id === id);
+  }
+
+  // ---- Trein, GitHub en eigen feeds ----
+  // Alleen voor kaarten die op Home staan, en alleen als Home in beeld is: zo gaat er niets naar
+  // buiten voor een kaart die je niet ziet. Hoogstens om de 5 minuten voor treinen en om het
+  // half uur voor GitHub. Rust onthoudt de antwoorden ook nog even (lib.rs, `remembered`).
+  const TRAIN_EVERY_MS = 5 * 60_000;
+  const GITHUB_EVERY_MS = 30 * 60_000;
+  const asking = new Set<string>();
+
+  function stale(last: Fetched | null, key: string, every: number): boolean {
+    return !last || last.key !== key || Date.now() - last.at >= every;
+  }
+
+  // Een fout hoort bij de kaart zelf ("station niet gevonden"), niet in de balk bovenaan.
+  async function fetchOutside(command: string, args: Record<string, unknown>, key: string): Promise<Fetched> {
+    try {
+      return { key, at: Date.now(), body: await invoke<string>(command, args), problem: null };
+    } catch (err) {
+      return { key, at: Date.now(), body: null, problem: sentence(err) };
+    }
+  }
+
+  function trainQuestion(from: string, to: string) {
+    const moment = trainMoment(startWeeks[0], dateText(now), now);
+    return { args: { from, to, date: moment.date, time: moment.time }, key: [from, to, moment.date, moment.time].join("|") };
+  }
+
+  async function loadTrains(force = false) {
+    const stations = parseStations(extras?.train ?? null);
+    if (!stations || !onHome("train") || asking.has("train")) return;
+    const { args, key } = trainQuestion(stations.from, stations.to);
+    if (!force && !stale(trains, key, TRAIN_EVERY_MS)) return;
+    asking.add("train");
+    trains = await fetchOutside("load_trains", args, key);
+    asking.delete("train");
+  }
+
+  async function loadGithub(force = false) {
+    const repo = extras?.github?.trim();
+    if (!repo || !onHome("github") || asking.has("github")) return;
+    if (!force && !stale(github, repo, GITHUB_EVERY_MS)) return;
+    asking.add("github");
+    github = await fetchOutside("load_github", { repo }, repo);
+    asking.delete("github");
+  }
+
+  async function loadCardFeeds() {
+    cardFeeds = (await call<CardFeedView[]>("load_card_feeds")) ?? cardFeeds;
+  }
+
+  // Rust haalt elke feed hoogstens om de 50 minuten op, dus dit mag elke minuut gevraagd worden.
+  async function refreshCardFeeds(force = false) {
+    const ids = startCards.filter((card) => card.id.startsWith("feed:")).map((card) => feedId(card.id));
+    if (ids.length === 0 || asking.has("feeds")) return;
+    asking.add("feeds");
+    if (await call<boolean>("refresh_card_feeds", { ids, force })) await loadCardFeeds();
+    asking.delete("feeds");
+  }
+
+  function loadOutside() {
+    loadTrains();
+    loadGithub();
+    refreshCardFeeds();
+  }
+
+  // Elke minuut (now) en als je naar Home gaat. Wat al vers genoeg is, wordt niet opnieuw gevraagd.
+  $effect(() => {
+    if (place !== "start" || !startReady || !extras) return;
+    void now;
+    untrack(loadOutside);
+  });
+
+  /** "14,50" of "14.50" wordt 14.5. Leeg wordt null, iets anders NaN. */
+  function money(text: string | undefined): number | null {
+    const typed = (text ?? "").trim().replace(",", ".");
+    if (typed === "") return null;
+    const value = Number(typed);
+    return Number.isFinite(value) && value >= 0 ? value : NaN;
+  }
+
+  // Bewaart wat in het venster van een kaart ingevuld is. Een foutzin houdt het venster open.
+  async function saveSetup(kind: SetupKind, values: SetupValues): Promise<string | null> {
+    if (kind === "train") {
+      const from = values.from?.trim() ?? "";
+      const to = values.to?.trim() ?? "";
+      if (!from || !to) return "Vul beide stations in.";
+      // Eerst vragen: een station dat iRail niet kent, merk je dan meteen. Zonder internet bewaren we toch.
+      const { args, key } = trainQuestion(from, to);
+      const answer = await fetchOutside("load_trains", args, key);
+      if (answer.problem?.includes("niet gevonden")) return answer.problem;
+      saveCardData("train", stationsJson(from, to));
+      trains = answer;
+      return null;
+    }
+    if (kind === "github") {
+      const repo = values.repo?.trim() ?? "";
+      if (!repo) return "Vul een project in, bv. tauri-apps/tauri.";
+      const answer = await fetchOutside("load_github", { repo }, repo);
+      if (answer.problem && /bestaat niet|eigenaar\/naam/.test(answer.problem)) return answer.problem;
+      saveCardData("github", repo);
+      github = answer;
+      return null;
+    }
+    if (kind === "savings") {
+      const goal = money(values.goal);
+      const saved = money(values.saved) ?? 0;
+      const wage = money(values.wage);
+      if (goal === null || !(goal > 0)) return "Vul het bedrag in dat je wil sparen.";
+      if (Number.isNaN(saved) || Number.isNaN(wage)) return "Dat is geen bedrag. Typ alleen een getal, bv. 14,50.";
+      if (wage !== null && wage > 200) return "Een uurloon van meer dan 200 euro? Kijk het bedrag na.";
+      saveCardData("savings", savingsJson({ name: values.name ?? "", goal, saved }));
+      // Het uurloon hoort bij Werkuren: een uurloon op een plek, zodat beide kaarten kloppen.
+      saveCardData("hours", hoursData(parseHourLimit(extras?.hours ?? null), wage && wage > 0 ? wage : null));
+      return null;
+    }
+    const url = values.url?.trim() ?? "";
+    if (!url) return "Plak de link van de feed of van de site.";
+    try {
+      const added = await invoke<CardFeedView>("add_card_feed", { name: values.name ?? "", url });
+      await loadCardFeeds();
+      saveStartLayout(addCard(startCards, `feed:${added.id}`));
+      return null;
+    } catch (err) {
+      return sentence(err);
+    }
+  }
+
+  // Een feed weghalen: ook zijn kaart gaat weg. Zonder kaart weghalen blijft hij bewaard,
+  // en dan vind je hem terug bij "Kaart toevoegen".
+  async function deleteCardFeed(id: number) {
+    if (!(await done("delete_card_feed", { id }))) return;
+    saveStartLayout(startCards.filter((card) => card.id !== `feed:${id}`));
+    await loadCardFeeds();
+  }
+
+  // Een kaart die iets moet weten (stations, project, spaardoel) vraagt het meteen als ze erbij komt.
+  function needsSetup(cards: StartCard[]) {
+    const added = cards.find((card) => !onHome(card.id));
+    if (added?.id === "train" && !parseStations(extras?.train ?? null)) setupKind = "train";
+    else if (added?.id === "github" && !extras?.github) setupKind = "github";
+    else if (added?.id === "savings" && !extras?.savings) setupKind = "savings";
   }
 
   async function loadNews() {
@@ -520,6 +695,18 @@
     clearTimeout(undoTimer);
     agendaUndo = { text, back };
     undoTimer = window.setTimeout(() => (agendaUndo = null), UNDO_MS);
+  }
+
+  // Snel toevoegen uit de zoekbalk op Home. Ongedaan maken zet de nieuwe activiteit in de prullenbak.
+  async function quickAdd(quick: QuickAdd) {
+    const keys = await call<string[]>("add_activities", { input: quickInput(quick) });
+    if (!keys) return;
+    await agendaChanged();
+    offerUndo(`Toegevoegd: ${quickText(quick)}`, async () => {
+      let ok = true;
+      for (const item of keys) ok = (await done("trash_item", { item, following: false })) && ok;
+      return ok;
+    });
   }
 
   async function runUndo() {
@@ -902,6 +1089,7 @@
     loadDeadlines();
     loadStartWeeks();
     loadExtras();
+    loadCardFeeds();
     loadTemplates();
     refresh();
     // Op de minuut zelf, zodat de klok en de rode "nu"-lijn niet tot een minuut achterlopen.
@@ -935,6 +1123,7 @@
         oneditfeed={(feed) => (editingFeed = feed)}
         onedittemplate={(template) => (templateEdit = { template })}
         onchange={loadAppearance}
+        onstyle={(next) => (appearance = next)}
       />
       {/if}
 
@@ -987,7 +1176,9 @@
             {modalOpen}
             connected={feedsLoaded ? feeds.map((feed) => feed.kind) : null}
             {searchRequest}
+            {templates}
             onaction={runAction}
+            onquickadd={quickAdd}
             onconnect={(kind) => (guide = { kind, feed: null })}
             onsave={saveStartLayout}
             onopen={openLink}
@@ -997,6 +1188,11 @@
             onnews={() => (newsEdit = true)}
             onread={openExternal}
             {extras}
+            {cardFeeds}
+            {trains}
+            {github}
+            onsetup={(kind) => (setupKind = kind)}
+            onfeeddelete={deleteCardFeed}
             {rollUrls}
             oncarddata={saveCardData}
             oncountdown={() => (countdownEdit = true)}
@@ -1068,17 +1264,19 @@
             <MonthGrid {month} onday={openDay} onadd={addOn} onmove={moveDay} />
           {/if}
 
-          {#if agendaUndo}
-            <div class="undo-row">
-              <div class="undo" role="status" in:drop={{ y: 8 }}>
-                <span>{agendaUndo.text}</span>
-                <button onclick={runUndo}><Icon name="undo" size={13} /> Ongedaan maken</button>
-              </div>
-            </div>
-          {/if}
         </div>
         {/if}
         </div>
+
+        <!-- Buiten de plekken: snel toevoegen op Home gebruikt dezelfde balk als de Agenda. -->
+        {#if agendaUndo}
+          <div class="undo-row">
+            <div class="undo" role="status" in:drop={{ y: 8 }}>
+              <span>{agendaUndo.text}</span>
+              <button onclick={runUndo}><Icon name="undo" size={13} /> Ongedaan maken</button>
+            </div>
+          </div>
+        {/if}
       </main>
       </div>
     {/if}
@@ -1158,6 +1356,11 @@
 
 {#if countdownEdit}
   <CountdownDialog value={parseCountdowns(extras?.countdown ?? null)} {now} onclose={() => (countdownEdit = false)} onsave={saveCountdowns} />
+{/if}
+
+{#if setupKind}
+  {@const kind = setupKind}
+  <CardSetupDialog {kind} {extras} onclose={() => (setupKind = null)} onsave={(values) => saveSetup(kind, values)} />
 {/if}
 
 {#if newsEdit}

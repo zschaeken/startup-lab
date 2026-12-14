@@ -12,10 +12,17 @@ use serde::Serialize;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use hub_core::activities::{self, ActivityEdit, ActivityInput, Template, TemplateInput};
 use hub_core::appearance::{self, Appearance, BackgroundMode};
+use hub_core::backup;
+use hub_core::cardfeed::{self, CardFeedView};
+use hub_core::export;
+use hub_core::github;
+use hub_core::train;
 use hub_core::cards::{self, WorkHours};
 use hub_core::favicon::{self, Icon};
 use hub_core::feeds::FeedSummary;
@@ -171,6 +178,10 @@ struct StartExtras {
     notes: Option<String>,
     hours: Option<String>,
     todo: Option<String>,
+    /// Spaardoel, stations voor de trein en het GitHub-project (JSON of tekst van de kaart).
+    savings: Option<String>,
+    train: Option<String>,
+    github: Option<String>,
     work: WorkHours,
     /// Nummers van de foto's in de fotorol.
     roll: Vec<u32>,
@@ -187,6 +198,9 @@ fn load_start_extras() -> Result<StartExtras, String> {
         notes: store.card_data("notes")?,
         hours: store.card_data("hours")?,
         todo: store.card_data("todo")?,
+        savings: store.card_data("savings")?,
+        train: store.card_data("train")?,
+        github: store.card_data("github")?,
         work: cards::work_hours(&shifts, now, &Local),
         roll: appearance::roll_photos(&data_dir()?)?,
     })
@@ -290,14 +304,16 @@ fn delete_template(id: i64) -> Result<(), String> {
     open_store()?.delete_template(id)
 }
 
-/// Voegt een activiteit toe, of een per week bij herhalen. Geeft het aantal terug.
+/// Voegt een activiteit toe, of een per week bij herhalen. Geeft hun sleutels terug
+/// ("activity:12"), zodat "Ongedaan maken" ze naar de prullenbak kan sturen.
 #[tauri::command(async)]
-fn add_activities(input: ActivityInput) -> Result<usize, String> {
+fn add_activities(input: ActivityInput) -> Result<Vec<String>, String> {
     let mut store = open_store()?;
     let template = input.template_id.map(|id| store.template(id)).transpose()?;
     // Local: de gebruiker typt uren in de tijdzone van deze computer.
     let (kind, planned) = activities::plan_activities(&input, template.as_ref(), &Local)?;
-    store.insert_activities(input.template_id, kind, &planned)
+    let ids = store.insert_activities(input.template_id, kind, &planned)?;
+    Ok(ids.into_iter().map(hub_core::store::activity_item_key).collect())
 }
 
 #[tauri::command(async)]
@@ -608,6 +624,144 @@ fn run_sync() -> Result<(), String> {
 }
 
 /// Dezelfde map als de database: de foto hoort bij deze computer en hoeft niet te "roamen".
+// ---- Kaarten die iets van buiten halen: trein, GitHub en eigen feeds ----
+
+/// Een antwoord dat we even onthouden: zo vraagt een kaart die elke minuut ververst niet elke
+/// minuut aan iRail of GitHub. Sleutel = wat gevraagd werd.
+struct Remembered {
+    key: String,
+    at: Instant,
+    body: String,
+}
+
+static REMEMBERED: Mutex<Vec<Remembered>> = Mutex::new(Vec::new());
+/// Treinen: vertragingen veranderen snel, maar vaker dan om de 2 minuten is niet nodig.
+const TRAIN_MEMORY: Duration = Duration::from_secs(2 * 60);
+/// GitHub: 60 vragen per uur zonder sleutel, en een project verandert niet elke minuut.
+const GITHUB_MEMORY: Duration = Duration::from_secs(30 * 60);
+
+/// Geeft het onthouden antwoord, of haalt het op met `fetch` en onthoudt het.
+fn remembered(key: String, keep: Duration, fetch: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
+    if let Ok(list) = REMEMBERED.lock()
+        && let Some(entry) = list.iter().find(|entry| entry.key == key && entry.at.elapsed() < keep)
+    {
+        return Ok(entry.body.clone());
+    }
+    let body = fetch()?;
+    if let Ok(mut list) = REMEMBERED.lock() {
+        list.retain(|entry| entry.key != key);
+        // Klein houden: een paar kaarten, nooit een lange lijst in het geheugen.
+        if list.len() >= 16 {
+            list.remove(0);
+        }
+        list.push(Remembered { key, at: Instant::now(), body: body.clone() });
+    }
+    Ok(body)
+}
+
+/// De volgende treinen van `from` naar `to` vanaf `date` ("141226") en `time` ("1730").
+/// Geeft het antwoord van iRail; het venster leest het zelf (lib/train.ts).
+#[tauri::command]
+async fn load_trains(from: String, to: String, date: String, time: String) -> Result<String, String> {
+    let key = format!("train|{from}|{to}|{date}|{time}");
+    tauri::async_runtime::spawn_blocking(move || {
+        remembered(key, TRAIN_MEMORY, || train::fetch_connections(&from, &to, &date, &time))
+    })
+    .await
+    .map_err(|err| format!("treinen ophalen onverwacht gestopt: {err}"))?
+}
+
+/// Het publieke GitHub-project `repo` ("eigenaar/naam"), zie hub-core/src/github.rs.
+#[tauri::command]
+async fn load_github(repo: String) -> Result<String, String> {
+    let key = format!("github|{}", repo.trim().to_ascii_lowercase());
+    tauri::async_runtime::spawn_blocking(move || remembered(key, GITHUB_MEMORY, || github::fetch_repo(&repo)))
+        .await
+        .map_err(|err| format!("GitHub ophalen onverwacht gestopt: {err}"))?
+}
+
+#[tauri::command(async)]
+fn load_card_feeds() -> Result<Vec<CardFeedView>, String> {
+    cardfeed::feeds(&open_store()?)
+}
+
+/// Een nieuwe feed: de eerste keer ophalen gebeurt meteen, zodat een foute link meteen opvalt.
+#[tauri::command]
+async fn add_card_feed(name: String, url: String) -> Result<CardFeedView, String> {
+    tauri::async_runtime::spawn_blocking(move || cardfeed::add(&mut open_store()?, &name, &url, Utc::now()))
+        .await
+        .map_err(|err| format!("feed toevoegen onverwacht gestopt: {err}"))?
+}
+
+#[tauri::command(async)]
+fn delete_card_feed(id: i64) -> Result<(), String> {
+    open_store()?.delete_card_feed(id)
+}
+
+/// Haalt de feeds `ids` (de kaarten op Home) opnieuw op, elk hoogstens om de 50 minuten.
+#[tauri::command]
+async fn refresh_card_feeds(ids: Vec<i64>, force: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if FETCHING_FEEDS.swap(true, Ordering::SeqCst) {
+            return Ok(false);
+        }
+        let result = open_store().and_then(|mut store| cardfeed::refresh(&mut store, &ids, force, Utc::now()));
+        FETCHING_FEEDS.store(false, Ordering::SeqCst);
+        result
+    })
+    .await
+    .map_err(|err| format!("feeds ophalen onverwacht gestopt: {err}"))?
+}
+
+static FETCHING_FEEDS: AtomicBool = AtomicBool::new(false);
+
+// ---- Exporteren als .ics (Instellingen > Agenda's) ----
+
+#[derive(Serialize)]
+struct Exported {
+    path: String,
+    count: usize,
+}
+
+#[tauri::command(async)]
+fn export_calendar(with_feeds: bool) -> Result<Exported, String> {
+    let (path, count) = export::export(&open_store()?, with_feeds, &documents()?, Utc::now())?;
+    Ok(Exported { path: path.to_string_lossy().into_owned(), count })
+}
+
+// ---- Back-up en terugzetten (Instellingen > Algemeen) ----
+
+/// Waar de back-ups staan, en welke er zijn.
+#[derive(Serialize)]
+struct Backups {
+    /// De map zelf, zodat het venster hem in de Verkenner kan tonen.
+    folder: String,
+    items: Vec<backup::BackupInfo>,
+}
+
+fn documents() -> Result<PathBuf, String> {
+    backup::documents_dir().ok_or_else(|| "de map Documenten is niet gevonden".to_string())
+}
+
+#[tauri::command(async)]
+fn load_backups() -> Result<Backups, String> {
+    let documents = documents()?;
+    let folder = documents.join(backup::BACKUP_FOLDER).to_string_lossy().into_owned();
+    Ok(Backups { folder, items: backup::list_backups(&documents)? })
+}
+
+/// Maakt nu een back-up en geeft de naam van de nieuwe map terug.
+#[tauri::command(async)]
+fn make_backup() -> Result<String, String> {
+    backup::make_backup(&open_store()?, &data_dir()?, &documents()?, Local::now().naive_local(), "")
+}
+
+/// Zet een back-up terug. Het venster laadt daarna alles opnieuw.
+#[tauri::command(async)]
+fn restore_backup(name: String) -> Result<String, String> {
+    backup::restore_backup(&name, &data_dir()?, &documents()?, Local::now().naive_local())
+}
+
 fn data_dir() -> Result<PathBuf, String> {
     Ok(paths::app_dirs().ok_or("geen map voor app-gegevens gevonden")?.data)
 }
@@ -706,7 +860,17 @@ pub fn run() {
             update_feed,
             delete_feed,
             load_onboarding,
-            finish_onboarding
+            finish_onboarding,
+            load_backups,
+            make_backup,
+            restore_backup,
+            load_trains,
+            load_github,
+            load_card_feeds,
+            add_card_feed,
+            delete_card_feed,
+            refresh_card_feeds,
+            export_calendar
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

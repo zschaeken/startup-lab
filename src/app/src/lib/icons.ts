@@ -36,6 +36,20 @@ export const ICONS = {
     "M9 16h2",
   ],
   bars: ["M4 20h16", "M7 16v-5", "M12 16V6", "M17 16V9"],
+  // Trein: een bak met een raam en twee wielen, en de rails eronder.
+  train: ["M8 3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z", "M5 10h14", "M9 13.5h.01M15 13.5h.01", "m8 21 2-4m6 4-2-4"],
+  // GitHub-project: een vertakking (twee lijnen die uit een punt komen), niet het logo.
+  branch: [
+    "M7 7v10",
+    "M7 3a2 2 0 1 0 0 4a2 2 0 1 0 0-4M7 17a2 2 0 1 0 0 4a2 2 0 1 0 0-4M17 5a2 2 0 1 0 0 4a2 2 0 1 0 0-4",
+    "M17 9v1a3 3 0 0 1-3 3h-4a3 3 0 0 0-3 3",
+  ],
+  // Spaardoel: een munt met een vlag erboven.
+  coin: ["M12 9a6 6 0 1 0 0 12a6 6 0 1 0 0-12", "M12 12.5v5", "M12 9V3h5l-1.5 2 1.5 2h-5"],
+  // Eigen feed: het bekende teken van RSS, twee bogen en een punt.
+  rss: ["M5 4a15 15 0 0 1 15 15", "M5 10a9 9 0 0 1 9 9", "M5.5 18.5h.01"],
+  // Weekoverzicht: drie regels tekst met een vonkje, voor "je week in drie zinnen".
+  summary: ["M4 7h9M4 12h12M4 17h8", "M18 3v4M16 5h4"],
   hourglass: ["M7 3h10M7 21h10", "M8 3v3.5l4 5.5 4-5.5V3", "M8 21v-3.5l4-5.5 4 5.5V21"],
   briefcase: [
     "M5 8h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z",

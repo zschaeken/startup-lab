@@ -282,3 +282,48 @@ export function rollIndex(now: Date, step: number, count: number): number {
   const slot = Math.floor(now.getTime() / (ROLL_MINUTES * 60_000));
   return (((slot + step) % count) + count) % count;
 }
+
+// ---- Spaardoel ----
+// Bewaard als JSON in kaart "savings": waarvoor, hoeveel, en wat er al opzij staat.
+// Het uurloon komt van de kaart Werkuren (een uurloon, op een plek).
+
+export type Savings = { name: string; goal: number; saved: number };
+
+const MAX_SAVINGS = 1_000_000;
+const MAX_SAVINGS_NAME = 40;
+
+function amount(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.min(Math.round(value * 100) / 100, MAX_SAVINGS) : 0;
+}
+
+export function parseSavings(json: string | null): Savings {
+  try {
+    const data = json ? JSON.parse(json) : {};
+    const name = typeof data?.name === "string" ? data.name.trim().slice(0, MAX_SAVINGS_NAME) : "";
+    return { name, goal: amount(data?.goal), saved: amount(data?.saved) };
+  } catch {
+    return { name: "", goal: 0, saved: 0 };
+  }
+}
+
+export function savingsJson(savings: Savings): string {
+  return JSON.stringify({ name: savings.name.trim().slice(0, MAX_SAVINGS_NAME), goal: amount(savings.goal), saved: amount(savings.saved) });
+}
+
+/** Welk deel van het doel al gespaard is, van 0 tot 1. */
+export function savedShare(savings: Savings): number {
+  return savings.goal > 0 ? Math.min(1, savings.saved / savings.goal) : 0;
+}
+
+/** Hoeveel uur je nog moet werken voor de rest van je doel, afgerond naar boven op een half uur.
+ *  Null zonder uurloon of zonder doel. 0 als het doel bereikt is. */
+export function hoursToGo(savings: Savings, wage: number | null): number | null {
+  if (!wage || savings.goal <= 0) return null;
+  const left = Math.max(0, savings.goal - savings.saved);
+  return Math.ceil((left / wage) * 2) / 2;
+}
+
+/** "12 u" of "12,5 u". */
+export function halfHours(hours: number): string {
+  return `${String(hours).replace(".", ",")} u`;
+}

@@ -5,12 +5,16 @@
 
 pub mod activities;
 pub mod appearance;
+pub mod backup;
+pub mod cardfeed;
 pub mod cards;
 pub mod colors;
 pub mod favicon;
 pub mod feed;
+pub mod export;
 pub mod feeds;
 pub mod fetch;
+pub mod github;
 pub mod links;
 pub mod login;
 pub mod model;
@@ -23,5 +27,6 @@ pub mod store;
 pub mod sync;
 pub mod tasks;
 pub mod titles;
+pub mod train;
 pub mod trash;
 pub mod week;
