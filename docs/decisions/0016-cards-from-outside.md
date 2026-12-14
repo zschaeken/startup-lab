@@ -1,7 +1,7 @@
 # 0016: Cards that fetch from outside (train, GitHub, own feeds), back-up and export
 
 - Date: 2026-12-14
-- Status: accepted (built, Rust side waits for the Mac build, not in the installed app yet)
+- Status: accepted. Update 2026-12-14: the GitHub card is removed again (Zjef did not want it). The lines about GitHub below are kept as history.
 
 ## Context
 Round 1 and 2 of `docs/product/ideas-prompt.md` add cards that need data from the internet: the next trains home (iRail), a public GitHub project and own RSS or Atom feeds. Until now only the calendar feeds, the logo of a site and the news card went outside. Zjef also wanted a back-up and an `.ics` export.

@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** De kaarten die met dit venster ingesteld worden. */
-  export type SetupKind = "train" | "github" | "savings" | "feed";
+  export type SetupKind = "train" | "savings" | "feed";
 
   /** Wat de gebruiker invulde, per veld. Altijd tekst: bedragen mogen een komma hebben. */
   export type SetupValues = Record<string, string>;
@@ -16,7 +16,7 @@
   import type { StartExtras } from "./types.ts";
 
   // Een venster voor de kaarten die iets moeten weten voor ze iets tonen: twee stations,
-  // een GitHub-project, een spaardoel of de link van een feed. Een venster in plaats van
+  // een spaardoel of de link van een feed. Een venster in plaats van
   // velden in de kaart zelf: zo werkt het ook als de kaart klein is.
   let {
     kind,
@@ -41,11 +41,6 @@
         { name: "from", label: "Van", placeholder: "Bv. Leuven" },
         { name: "to", label: "Naar", placeholder: "Bv. Hasselt" },
       ],
-    },
-    github: {
-      title: "GitHub-project",
-      intro: "Een publiek project: de laatste commit, open issues en pull requests. Een privé-project kan (nog) niet.",
-      fields: [{ name: "repo", label: "Project", placeholder: "eigenaar/naam of de link" }],
     },
     savings: {
       title: "Spaardoel",
@@ -75,7 +70,6 @@
       const stations = parseStations(extras?.train ?? null);
       return { from: stations?.from ?? "", to: stations?.to ?? "" };
     }
-    if (kind === "github") return { repo: extras?.github ?? "" };
     if (kind === "savings") {
       const savings = parseSavings(extras?.savings ?? null);
       const wage = parseWage(extras?.hours ?? null);

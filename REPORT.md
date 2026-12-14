@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-14: GitHub card removed
+- What: the GitHub card is gone from the app: `hub-core/src/github.rs`, `lib/github.ts`, the command `load_github`, the card in "Kaart toevoegen", the setup window, the demo and the tests. `CARD_NAMES` no longer has "github". A saved Home layout with that card simply drops it (`cleanLayout` skips unknown kinds), and the saved project name stays unused in `preferences`.
+- Why: Zjef does not want the card.
+- Also looked up, not built: buses to the station (De Lijn). Their open data needs a personal API key from data.delijn.be (free, with limits). A key cannot go in the public repo, so it would be a field in Instellingen. Zjef decides.
+- Checked: `npm run check` 0 errors, `npm test` 55 pass, `check:demo` all steps pass. Rust through the Mac build.
+- Files: see the commit. `CLAUDE.md`, decision 0016 (status note), `REPORT.md`.
+- Next: the installed build of 10:42 still has the card until the next build.
+
+---
+
 ## 2026-12-14: Build with ideas round 1 and 2 installed
 - What: release build of commit faa8ae4 (branch `feat/ideas-1-2`) made with `npm run tauri build` (6 min 10 s, setup 2,32 MB, program 6,2 MB) and installed with `scripts\install-local.cmd` through Explorer.
 - Checked: the log has no "LET OP" line and robocopy copied the data to `Documents\Onefold-backup` without errors. Setup exit code 0, the installed program has the size of the build, the app runs from `%LOCALAPPDATA%\Onefold\hub-app.exe`, the task "Onefold bijwerken" still points there.

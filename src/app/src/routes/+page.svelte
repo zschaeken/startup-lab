@@ -96,9 +96,8 @@
   // Gegevens van de kleine kaarten op Start (aftellen, kladblok, werkuren, fotorol).
   let extras = $state.raw<StartExtras | null>(null);
   let countdownEdit = $state(false);
-  // Kaarten met iets van buiten: treinen, een GitHub-project en eigen feeds.
+  // Kaarten met iets van buiten: treinen en eigen feeds.
   let trains = $state.raw<Fetched | null>(null);
-  let github = $state.raw<Fetched | null>(null);
   let cardFeeds = $state.raw<CardFeedView[] | null>(null);
   // Het venster om zo'n kaart in te stellen (stations, project, spaardoel, nieuwe feed).
   let setupKind = $state<SetupKind | null>(null);
@@ -477,12 +476,11 @@
     return startCards.some((card) => card.id === id);
   }
 
-  // ---- Trein, GitHub en eigen feeds ----
+  // ---- Trein en eigen feeds ----
   // Alleen voor kaarten die op Home staan, en alleen als Home in beeld is: zo gaat er niets naar
   // buiten voor een kaart die je niet ziet. Hoogstens om de 5 minuten voor treinen en om het
   // half uur voor GitHub. Rust onthoudt de antwoorden ook nog even (lib.rs, `remembered`).
   const TRAIN_EVERY_MS = 5 * 60_000;
-  const GITHUB_EVERY_MS = 30 * 60_000;
   const asking = new Set<string>();
 
   function stale(last: Fetched | null, key: string, every: number): boolean {
@@ -513,15 +511,6 @@
     asking.delete("train");
   }
 
-  async function loadGithub(force = false) {
-    const repo = extras?.github?.trim();
-    if (!repo || !onHome("github") || asking.has("github")) return;
-    if (!force && !stale(github, repo, GITHUB_EVERY_MS)) return;
-    asking.add("github");
-    github = await fetchOutside("load_github", { repo }, repo);
-    asking.delete("github");
-  }
-
   async function loadCardFeeds() {
     cardFeeds = (await call<CardFeedView[]>("load_card_feeds")) ?? cardFeeds;
   }
@@ -537,7 +526,6 @@
 
   function loadOutside() {
     loadTrains();
-    loadGithub();
     refreshCardFeeds();
   }
 
@@ -568,15 +556,6 @@
       if (answer.problem?.includes("niet gevonden")) return answer.problem;
       saveCardData("train", stationsJson(from, to));
       trains = answer;
-      return null;
-    }
-    if (kind === "github") {
-      const repo = values.repo?.trim() ?? "";
-      if (!repo) return "Vul een project in, bv. tauri-apps/tauri.";
-      const answer = await fetchOutside("load_github", { repo }, repo);
-      if (answer.problem && /bestaat niet|eigenaar\/naam/.test(answer.problem)) return answer.problem;
-      saveCardData("github", repo);
-      github = answer;
       return null;
     }
     if (kind === "savings") {
@@ -615,7 +594,6 @@
   function needsSetup(cards: StartCard[]) {
     const added = cards.find((card) => !onHome(card.id));
     if (added?.id === "train" && !parseStations(extras?.train ?? null)) setupKind = "train";
-    else if (added?.id === "github" && !extras?.github) setupKind = "github";
     else if (added?.id === "savings" && !extras?.savings) setupKind = "savings";
   }
 
@@ -1190,7 +1168,6 @@
             {extras}
             {cardFeeds}
             {trains}
-            {github}
             onsetup={(kind) => (setupKind = kind)}
             onfeeddelete={deleteCardFeed}
             {rollUrls}

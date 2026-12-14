@@ -393,14 +393,13 @@ try {
     await clickOn("button", "Terug", 900);
   });
 
-  await step("Nieuwe kaarten: spaardoel, je week, trein, GitHub en feed", async () => {
-    await b.go(URL + "&cards=savings,overview,train,github,feed:1");
+  await step("Nieuwe kaarten: spaardoel, je week, trein en feed", async () => {
+    await b.go(URL + "&cards=savings,overview,train,feed:1");
     await sleep(1800);
     expect(await has(".card.savings", "Nog 19,5 u werken"), "spaardoel rekent niet: " + (await b.ev(`document.querySelector(".card.savings")?.textContent`)));
     expect((await count(".card.overview .week-text p")) >= 1, "Je week heeft geen zinnen");
     expect((await count(".card.train .ride")) >= 2, "geen treinen");
     expect(await has(".card.train .train-late", "+8"), "geen vertraging te zien");
-    expect(await has(".card.github", "voorbeeld/onefold"), "geen GitHub-project");
     expect(await has(".card.feed", "Uitslagen van het weekend"), "feed toont geen titels");
   });
 

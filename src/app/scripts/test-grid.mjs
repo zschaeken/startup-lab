@@ -449,11 +449,10 @@ test("de voorbeeldregel noemt naam, dag en uren", () => {
   assert.equal(quickText(quick("match zo 14:30 tegen Lierse")), "Match tegen Lierse, zondag 20 december, 14:30 tot 15:30");
 });
 
-// ---- Spaardoel, weekoverzicht, trein en GitHub ----
+// ---- Spaardoel, weekoverzicht en trein ----
 import { halfHours, hoursToGo, parseSavings, savedShare, savingsJson } from "../src/lib/cards.ts";
 import { weekSentences } from "../src/lib/overview.ts";
 import { parseStations, parseTrains, stationsJson, trainMoment } from "../src/lib/train.ts";
-import { parseRepo } from "../src/lib/github.ts";
 import { cardKind, cleanLayout, feedId } from "../src/lib/start.ts";
 
 test("spaardoel: wat bewaard is komt terug, rare waarden worden 0", () => {
@@ -536,24 +535,6 @@ test("trein: na de laatste les, of nu afgerond op vijf minuten", () => {
   assert.deepEqual(later, { date: "141226", time: "1805", afterLessons: false });
   // De shift (eigen activiteit) telt niet als les.
   assert.equal(trainMoment(overviewWeek, "2026-12-17", new Date(2026, 11, 17, 8, 0)).time, "1630");
-});
-
-test("github: project, laatste commit en pull requests apart van de issues", () => {
-  const body = JSON.stringify({
-    repo: { full_name: "a/b", html_url: "https://github.com/a/b", open_issues_count: 12, stargazers_count: 7 },
-    commits: [{ commit: { message: "fix: iets\n\nmeer uitleg", author: { name: "Zjef", date: "2026-12-13T09:05:40Z" } } }],
-    pulls: { total_count: 3 },
-  });
-  const info = parseRepo(body);
-  assert.equal(info.name, "a/b");
-  assert.equal(info.issues, 9);
-  assert.equal(info.pulls, 3);
-  assert.deepEqual(info.commit, { message: "fix: iets", date: "2026-12-13T09:05:40Z", author: "Zjef" });
-  const without = parseRepo(JSON.stringify({ repo: { full_name: "a/b", open_issues_count: 4 }, commits: null, pulls: null }));
-  assert.equal(without.issues, 4);
-  assert.equal(without.pulls, null);
-  assert.equal(without.commit, null);
-  assert.equal(parseRepo("{}"), null);
 });
 
 test("feedkaarten blijven alleen staan als hun feed bestaat", () => {

@@ -527,7 +527,7 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Een eigen indeling voor de schermafbeeldingen: ?demo=full&cards=train,github,savings
+// Een eigen indeling voor de schermafbeeldingen: ?demo=full&cards=train,savings,overview
 // (versie 1 van de indeling: alleen de volgorde, de app zoekt zelf een plek).
 let layout: string | null = new URLSearchParams(location.search).get("cards")
   ? JSON.stringify({ version: 1, cards: new URLSearchParams(location.search).get("cards")!.split(",") })
@@ -568,7 +568,6 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
         todo: cardData.todo,
         savings: cardData.savings,
         train: cardData.train,
-        github: cardData.github,
         work: { week_done: 270, week_planned: 480, month_done: 1110, month_planned: 960, year_done: 12480, year_planned: 960 },
         roll: [...rollPhotos],
       };
@@ -606,8 +605,6 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return buildFeeds();
     case "load_trains":
       return demoTrains(args);
-    case "load_github":
-      return demoGithub(String(args.repo));
     case "load_card_feeds":
       return demoCardFeeds.map((feed) => ({ ...feed }));
     case "add_card_feed": {
@@ -721,11 +718,10 @@ function dayFromNow(days: number): string {
 }
 
 const cardData: Record<string, string | null> = isEmpty()
-  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, train: null, github: null }
+  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, train: null }
   : {
       savings: JSON.stringify({ name: "Nieuwe fiets", goal: 400, saved: 120 }),
       train: JSON.stringify({ from: "Leuven", to: "Hasselt" }),
-      github: "voorbeeld/onefold",
       countdown: JSON.stringify([
         { title: "Examen Data Science", date: dayFromNow(5) },
         { title: "Kerstvakantie", date: dayFromNow(10) },
@@ -750,7 +746,7 @@ const cardData: Record<string, string | null> = isEmpty()
 
 let rollPhotos: number[] = isEmpty() ? [] : [1, 2, 3];
 
-// ---- Trein, GitHub en eigen feeds: verzonnen antwoorden in dezelfde vorm als de echte ----
+// ---- Trein en eigen feeds: verzonnen antwoorden in dezelfde vorm als de echte ----
 
 /** Drie treinen vanaf het gevraagde uur, de tweede met vertraging. Zoals iRail: alles is tekst. */
 function demoTrains(args: Args): string {
@@ -774,18 +770,6 @@ function demoTrains(args: Args): string {
     };
   });
   return JSON.stringify({ connection });
-}
-
-function demoGithub(input: string): string {
-  const name = input.trim().replace(/^https?:\/\/github\.com\//, "").split("/").slice(0, 2).join("/");
-  if (!/^[\w.-]+\/[\w.-]+$/.test(name)) throw "typ het project als eigenaar/naam, bv. tauri-apps/tauri";
-  if (name.includes("bestaatniet")) throw "dat project bestaat niet of is privé";
-  const commitDate = new Date(Date.now() - 3 * 3_600_000).toISOString();
-  return JSON.stringify({
-    repo: { full_name: name, html_url: `https://github.com/${name}`, open_issues_count: 14, stargazers_count: 52 },
-    commits: [{ commit: { message: "feat: kaarten voor trein en GitHub", author: { name: "Demo", date: commitDate } } }],
-    pulls: { total_count: 3 },
-  });
 }
 
 function demoFeed(id: number, name: string, host: string): CardFeedView {

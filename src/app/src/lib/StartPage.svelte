@@ -78,7 +78,6 @@
   } from "./cards.ts";
   import { weekSentences } from "./overview.ts";
   import { parseStations, parseTrains, trainMoment } from "./train.ts";
-  import { parseRepo } from "./github.ts";
   import type { SetupKind } from "./CardSetupDialog.svelte";
   import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
   import { tick, untrack } from "svelte";
@@ -112,7 +111,6 @@
     extras,
     cardFeeds,
     trains,
-    github,
     rollUrls,
     ready,
     onscreen,
@@ -153,9 +151,8 @@
     extras: StartExtras | null;
     /** De eigen feeds, ook die zonder kaart. Null zolang ze laden. */
     cardFeeds: CardFeedView[] | null;
-    /** Het laatste antwoord van iRail en van GitHub, of null als er nog niets gevraagd is. */
+    /** Het laatste antwoord van iRail, of null als er nog niets gevraagd is. */
     trains: Fetched | null;
-    github: Fetched | null;
     /** Geladen foto's van de fotorol, per nummer. */
     rollUrls: Record<number, string>;
     /** De indeling is geladen. Daarvoor tonen we geen "Start is leeg". */
@@ -189,7 +186,7 @@
     oncarddata: (name: CardDataName, data: string) => void;
     /** Venster om de dagen van de kaart Aftellen te kiezen. */
     oncountdown: () => void;
-    /** Venster om de kaart Trein, GitHub of Spaardoel in te stellen, of een nieuwe feed. */
+    /** Venster om de kaart Trein of Spaardoel in te stellen, of een nieuwe feed. */
     onsetup: (kind: SetupKind) => void;
     /** Haalt een eigen feed helemaal weg, met zijn kaart. */
     onfeeddelete: (id: number) => void;
@@ -927,14 +924,13 @@
     if (files.length > 0) onrolladd(files);
   }
 
-  // ---- Spaardoel, Je week, Trein, GitHub en eigen feeds ----
+  // ---- Spaardoel, Je week, Trein en eigen feeds ----
   const savings = $derived(parseSavings(extras?.savings ?? null));
   const savingsHours = $derived(hoursToGo(savings, wage));
   const sentences = $derived(weekSentences(weeks[0], today, extras?.work ?? null));
   const stations = $derived(parseStations(extras?.train ?? null));
   const trainList = $derived(trains?.body ? parseTrains(trains.body, now) : []);
   const afterLessons = $derived(trainMoment(weeks[0], today, now).afterLessons);
-  const repo = $derived(github?.body ? parseRepo(github.body) : null);
 
   function findFeed(id: StartCardId): CardFeedView | undefined {
     return cardFeeds?.find((feed) => feed.id === feedId(id));
@@ -1049,7 +1045,6 @@
     savings: "Spaardoel",
     overview: "Je week",
     train: "Trein",
-    github: "GitHub",
     feed: "Feed",
     link: "Link",
     group: "Map",
@@ -1099,7 +1094,6 @@
         { kind: "savings", label: "Spaardoel", hint: "Hoeveel uur nog werken", color: "green", icon: "coin" },
         { kind: "news", label: "Nieuws", hint: "Over wat jou interesseert", color: "orange", icon: "news" },
         { kind: "feed", label: "Feed", hint: "Een blog of club die je volgt", color: "orange", icon: "rss" },
-        { kind: "github", label: "GitHub", hint: "Een project dat je volgt", color: "purple", icon: "branch" },
       ],
     },
     {
@@ -1738,30 +1732,6 @@
           {:else}
             <p class="quiet">Treinen laden...</p>
           {/if}
-        {:else if kind === "github"}
-          {#if repo}
-            <h2><span class="mini" data-color="purple"><Icon name="branch" size={11} /></span> <span class="train-title">{repo.name}</span></h2>
-            {#if repo.commit}
-              <button class="gh-commit" title={repo.commit.message} disabled={!repo.url} onclick={() => onread(repo.url)}>
-                <span class="entry-title">{repo.commit.message}</span>
-                <span class="entry-meta">{ago(repo.commit.date, now)}{repo.commit.author ? ` · ${repo.commit.author}` : ""}</span>
-              </button>
-            {/if}
-            <p class="count-row"><span>Open issues</span><span class="quiet">{repo.issues}</span></p>
-            {#if card.h >= 3 || !repo.commit}
-              <p class="count-row"><span>Pull requests</span><span class="quiet">{repo.pulls ?? "?"}</span></p>
-            {/if}
-          {:else}
-            <h2><span class="mini" data-color="purple"><Icon name="branch" size={11} /></span> GitHub</h2>
-            {#if github?.problem}
-              <p class="quiet">{github.problem}</p>
-            {:else if extras?.github}
-              <p class="quiet">Laden...</p>
-            {:else if extras}
-              <p class="quiet">Volg een publiek project: commits, issues en pull requests.</p>
-              <button class="btn small connect" onclick={() => onsetup("github")}>Project kiezen</button>
-            {/if}
-          {/if}
         {:else if kind === "feed"}
           {@const feed = findFeed(id)}
           <h2><span class="mini" data-color="orange"><Icon name="rss" size={11} /></span> <span class="train-title">{feed?.name ?? "Feed"}</span></h2>
@@ -1883,7 +1853,6 @@
             {#if kind === "news"}<button class="btn small" onclick={onnews}>Nieuws aanpassen</button>{/if}
             {#if kind === "countdown"}<button class="btn small" onclick={oncountdown}>Dagen aanpassen</button>{/if}
             {#if kind === "train"}<button class="btn small" onclick={() => onsetup("train")}>Stations aanpassen</button>{/if}
-            {#if kind === "github"}<button class="btn small" onclick={() => onsetup("github")}>Project aanpassen</button>{/if}
             {#if kind === "savings"}<button class="btn small" onclick={() => onsetup("savings")}>Spaardoel aanpassen</button>{/if}
             {#if kind === "feed"}
               {@const id = feedId(selectedCard.id)}
@@ -2926,7 +2895,7 @@
     line-height: 1.35;
   }
 
-  /* Trein, GitHub en feed: een titel die te lang is (twee stations) wordt afgekapt. */
+  /* Trein en feed: een titel die te lang is (twee stations) wordt afgekapt. */
   .train-title {
     min-width: 0;
     overflow: hidden;
@@ -2984,7 +2953,6 @@
     font-size: 11px;
   }
 
-  .gh-commit,
   .feed-row {
     display: flex;
     flex-direction: column;
@@ -2998,7 +2966,6 @@
     text-align: left;
   }
 
-  .gh-commit:not(:disabled):hover,
   .feed-row:not(:disabled):hover {
     background: color-mix(in srgb, var(--bg-control) 60%, transparent);
   }

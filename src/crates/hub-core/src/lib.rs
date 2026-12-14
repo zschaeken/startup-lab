@@ -14,7 +14,6 @@ pub mod feed;
 pub mod export;
 pub mod feeds;
 pub mod fetch;
-pub mod github;
 pub mod links;
 pub mod login;
 pub mod model;

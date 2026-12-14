@@ -21,7 +21,6 @@ use hub_core::appearance::{self, Appearance, BackgroundMode};
 use hub_core::backup;
 use hub_core::cardfeed::{self, CardFeedView};
 use hub_core::export;
-use hub_core::github;
 use hub_core::train;
 use hub_core::cards::{self, WorkHours};
 use hub_core::favicon::{self, Icon};
@@ -178,10 +177,9 @@ struct StartExtras {
     notes: Option<String>,
     hours: Option<String>,
     todo: Option<String>,
-    /// Spaardoel, stations voor de trein en het GitHub-project (JSON of tekst van de kaart).
+    /// Spaardoel en de stations voor de trein (JSON van de kaart).
     savings: Option<String>,
     train: Option<String>,
-    github: Option<String>,
     work: WorkHours,
     /// Nummers van de foto's in de fotorol.
     roll: Vec<u32>,
@@ -200,7 +198,6 @@ fn load_start_extras() -> Result<StartExtras, String> {
         todo: store.card_data("todo")?,
         savings: store.card_data("savings")?,
         train: store.card_data("train")?,
-        github: store.card_data("github")?,
         work: cards::work_hours(&shifts, now, &Local),
         roll: appearance::roll_photos(&data_dir()?)?,
     })
@@ -623,10 +620,10 @@ fn run_sync() -> Result<(), String> {
     sync::run(&settings, &db_path).map(|_| ())
 }
 
-// ---- Kaarten die iets van buiten halen: trein, GitHub en eigen feeds ----
+// ---- Kaarten die iets van buiten halen: trein en eigen feeds ----
 
 /// Een antwoord dat we even onthouden: zo vraagt een kaart die elke minuut ververst niet elke
-/// minuut aan iRail of GitHub. Sleutel = wat gevraagd werd.
+/// minuut aan iRail. Sleutel = wat gevraagd werd.
 struct Remembered {
     key: String,
     at: Instant,
@@ -636,8 +633,6 @@ struct Remembered {
 static REMEMBERED: Mutex<Vec<Remembered>> = Mutex::new(Vec::new());
 /// Treinen: vertragingen veranderen snel, maar vaker dan om de 2 minuten is niet nodig.
 const TRAIN_MEMORY: Duration = Duration::from_secs(2 * 60);
-/// GitHub: 60 vragen per uur zonder sleutel, en een project verandert niet elke minuut.
-const GITHUB_MEMORY: Duration = Duration::from_secs(30 * 60);
 
 /// Geeft het onthouden antwoord, of haalt het op met `fetch` en onthoudt het.
 fn remembered(key: String, keep: Duration, fetch: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
@@ -668,15 +663,6 @@ async fn load_trains(from: String, to: String, date: String, time: String) -> Re
     })
     .await
     .map_err(|err| format!("treinen ophalen onverwacht gestopt: {err}"))?
-}
-
-/// Het publieke GitHub-project `repo` ("eigenaar/naam"), zie hub-core/src/github.rs.
-#[tauri::command]
-async fn load_github(repo: String) -> Result<String, String> {
-    let key = format!("github|{}", repo.trim().to_ascii_lowercase());
-    tauri::async_runtime::spawn_blocking(move || remembered(key, GITHUB_MEMORY, || github::fetch_repo(&repo)))
-        .await
-        .map_err(|err| format!("GitHub ophalen onverwacht gestopt: {err}"))?
 }
 
 #[tauri::command(async)]
@@ -865,7 +851,6 @@ pub fn run() {
             make_backup,
             restore_backup,
             load_trains,
-            load_github,
             load_card_feeds,
             add_card_feed,
             delete_card_feed,
