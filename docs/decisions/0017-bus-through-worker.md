@@ -1,7 +1,7 @@
 # 0017: Bus card through our own Cloudflare Worker (De Lijn key stays on the server)
 
 - Date: 2026-12-14
-- Status: accepted (Zjef chose option C). Built, waiting for Zjef's De Lijn key.
+- Status: accepted (Zjef chose option C). Live since 2026-12-14 with Zjef's key (Worker version 9d73fc05, then the fix below).
 
 ## Context
 The Trein card uses iRail, which only knows trains (NMBS). Zjef asked for the buses to the station too. De Lijn has open data ("Open Data Free" on data.delijn.be), but only with a personal subscription key. Limits per key (pasted by Zjef from the portal): 864.000 calls per day, 6.000 per minute per product, 240 per minute for the Kern APIs.
@@ -28,5 +28,5 @@ Three options were weighed:
 
 ## Consequences
 - Onefold now has a small server part. If the Worker is down or the key is missing, the card says "de busdienst van Onefold werkt nog niet" and the rest of the app keeps working.
-- Not yet checked against the real API: only with a fake key (De Lijn refused it, so the paths exist). The field names are checked once Zjef's key is in.
+- Checked against the real API on 2026-12-14 (raw answers read through `wrangler dev --remote`, the key never left Cloudflare): the field names of pydelijn are right. The search service gives no municipality, and a bus without a live position has no `real-timeTijdstip` (status GEENREALTIME), then the card shows the scheduled time.
 - If Onefold gets many users, the 240 calls per minute of the Kern API can become the limit. De Lijn can raise it on request.

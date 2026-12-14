@@ -21,7 +21,8 @@ const STOPS_SECONDS = 24 * 60 * 60;
 const LINE_SECONDS = 7 * 24 * 60 * 60;
 /** Genoeg vertrekken om er na het filter op richting nog drie over te houden. */
 const MAX_DEPARTURES = 12;
-const MAX_STOPS = 8;
+/** Een groot station heeft veel perrons (Leuven Station: 15). */
+const MAX_STOPS = 16;
 
 export default {
   async fetch(request, env, ctx) {
@@ -96,6 +97,7 @@ async function searchStops(url, env, ctx) {
       .map((stop) => ({
         nummer: String(stop?.haltenummer ?? ""),
         naam: String(stop?.omschrijving ?? "").trim(),
+        // De zoekdienst geeft (nagekeken op 2026-12-14) geen gemeente mee, de kerndienst wel.
         gemeente: String(stop?.omschrijvingGemeente ?? "").trim(),
       }))
       .filter((stop) => /^\d{5,6}$/.test(stop.nummer) && stop.naam);
@@ -124,7 +126,8 @@ async function departures(url, env, ctx) {
         lijn: line,
         bestemming: String(pass?.bestemming ?? "").trim(),
         gepland: String(pass?.dienstregelingTijdstip ?? ""),
-        // De handleiding zegt doorkomstTijdstip, de echte API stuurt real-timeTijdstip (pydelijn).
+        // De handleiding zegt doorkomstTijdstip, de echte API stuurt real-timeTijdstip (nagekeken).
+        // Zonder live positie (GEENREALTIME) is er geen van beide: dan blijft alleen het geplande uur.
         verwacht: String(pass?.["real-timeTijdstip"] ?? pass?.doorkomstTijdstip ?? "") || null,
         geschrapt: pass?.status === "CANCELLED" || statuses.includes("GESCHRAPT"),
       });

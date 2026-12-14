@@ -191,7 +191,7 @@
         {#each choices as choice (choice.stop)}
           <button type="button" class="choice" role="option" aria-selected="false" onclick={() => pick(choice)}>
             <span>{choice.name}</span>
-            <span class="quiet">{choice.town} · {choice.stop}</span>
+            <span class="quiet">{choice.town ? `${choice.town} · ` : ""}{choice.stop}</span>
           </button>
         {/each}
       </div>
@@ -226,7 +226,7 @@
   .choices {
     display: flex;
     flex-direction: column;
-    max-height: 180px;
+    max-height: 220px;
     overflow-y: auto;
     border: 1px solid var(--separator);
     border-radius: 8px;

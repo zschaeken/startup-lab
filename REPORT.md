@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-14: Bus route live with the De Lijn key
+- What: Zjef set the secret `DELIJN_KEY` himself (`wrangler secret put` in his terminal). The Worker is deployed (`npx wrangler@4 deploy`, the site files were the same as live, so only the bus route was new). Raw De Lijn answers read through `wrangler dev --remote` with a temporary script (deleted again): the shape of pydelijn is right. Fixes: the search gives no municipality (the stop list hides the empty part), 16 search hits instead of 8 (a big station has many platforms).
+- Checked live: `/api/bus/haltes?q=leuven station` gives the platforms of Leuven Station, `/api/bus/vertrek?halte=306086` gives lines 42, 40, 44, 520 with live and scheduled times. The download page still answers 200.
+- Not checked: the card in the installed app (that needs a new build).
+- Files: `worker/index.js`, `CardSetupDialog.svelte`, decision 0017, `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-14: Bus card through our own Worker (De Lijn)
 - What: new Home card "Bus" with the next buses of De Lijn at a stop the user picks (search by name or stop number), live delay, cancelled buses, an optional filter on destination ("Station"). The app asks our Worker on onefold.zschaeken.com (`worker/index.js`, `/api/bus/haltes` and `/api/bus/vertrek`), the Worker asks De Lijn with the key as a secret and returns a small own JSON. Files: `worker/index.js`, `wrangler.jsonc` (`main`), `hub-core/src/bus.rs`, `cards.rs` ("bus"), `src-tauri/src/lib.rs` (`search_bus_stops`, `load_buses`, `bus` in `StartExtras`), `lib/bus.ts`, `CardSetupDialog.svelte` (search and pick a stop), `StartPage.svelte`, `+page.svelte`, `start.ts`, `types.ts`, `icons.ts` (icon `bus`), `dev/mock.ts`, tests.
 - Why: Zjef asked for buses to the station and chose option C (key on the server, decision 0017). iRail only knows trains.
