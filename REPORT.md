@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-14: Prompt for the 17 ideas Zjef picked
+- What: `docs/product/ideas-prompt.md` with the ideas Zjef picked from the brainstorm (Google and iCloud guide, quick add, back-up, accent colour, bigger text, savings goal, train home, GitHub card, own feed card, week overview, .ics export, exam period, study blocks, dark mode, mini window, notifications, moving background) in five rounds, plus the prompt for a new session.
+- Why: Zjef asked for the prompt after the brainstorm. Part 1 keeps what was checked on 2026-12-14: `webcal://` is already handled, the Cloudflare free limits are per account (Workers 100.000 requests and 10 ms CPU per request, D1 5 million reads and 100.000 writes per day, 5 GB, 500 MB per database), and a phone calendar on the Worker would cost about 0,12% of the daily requests per user (estimate, not measured).
+- Files: `docs/product/ideas-prompt.md`, `REPORT.md`, `CLAUDE.md`.
+- Next: start round 1 in a new session with that prompt.
+
+---
+
 ## 2026-12-12: Download page moved to Cloudflare, onefold.zschaeken.com
 - What: Zjef bought zschaeken.com at Cloudflare. The page in `site/` now runs as Cloudflare Worker `onefold` (static assets) on https://onefold.zschaeken.com. Added `wrangler.jsonc`, decision 0015, and pointed `og:image` to the new address. The Vercel project `onefold` is paused.
 - Why: Zjef wants his own projects on his own domain at Cloudflare and off Vercel. The old address `onefold-livid.vercel.app` would have broken the share picture.
