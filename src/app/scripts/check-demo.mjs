@@ -567,6 +567,32 @@ try {
     expect(info.filter === "none" && !info.live, "er staat nog een live blur op .app: " + JSON.stringify(info));
   });
 
+  await step("Proef: de foto beweegt mee met de muis, alleen als de schakelaar aan staat", async () => {
+    const wall = `document.querySelector(".wallpaper").style.transform`;
+    const move = async (x, y) => {
+      await b.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+      await sleep(250);
+    };
+    await move(40, 40);
+    expect((await b.ev(wall)) === "", "de foto beweegt terwijl de proef uit staat");
+    await clickOn(".sidebar button, nav button, aside button", "Instellingen", 900);
+    await clickOn(".settings button", "Weergave", 600);
+    await clickOn(".settings label.row", "Foto beweegt mee", 500);
+    await clickOn("button", "Terug", 900);
+    await move(40, 40);
+    await move(60, 50);
+    const moved = await b.ev(wall);
+    expect(moved.startsWith("translate3d(") && !moved.includes("(0px, 0px"), "de foto beweegt niet mee: " + moved);
+    expect(await b.ev(`document.querySelector(".wallpaper").classList.contains("moving")`), "de foto steekt niet buiten het venster");
+    // Uitzetten: de foto staat weer stil op zijn plek, en de keuze is weg uit de opslag.
+    await clickOn(".sidebar button, nav button, aside button", "Instellingen", 900);
+    await clickOn(".settings label.row", "Foto beweegt mee", 500);
+    await clickOn("button", "Terug", 900);
+    await move(200, 200);
+    expect((await b.ev(wall)) === "", "de foto beweegt nog na het uitzetten");
+    expect((await b.ev(`localStorage.getItem("onefold-bg-move")`)) === null, "de keuze bleef in de opslag staan");
+  });
+
   await step("Fotokaart: het min-knopje wordt niet afgesneden", async () => {
     await b.ev(`document.querySelector("button.pencil").click()`);
     await sleep(1200);

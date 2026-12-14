@@ -50,7 +50,8 @@
     weekdayIndex,
     weeksBetween,
   } from "#lib/format.ts";
-  import { drop, viewTransition } from "#lib/motion.ts";
+  import { drop, reduced, viewTransition } from "#lib/motion.ts";
+  import { moveWanted, saveMove, shift } from "#lib/parallax.ts";
   import { blurPhoto, shrinkPhoto, type PhotoBytes } from "#lib/photo.ts";
   import { addCard, defaultLayout, feedId, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
   import type { StartCard } from "#lib/grid.ts";
@@ -196,6 +197,43 @@
 
   // Glas alleen als er echt een foto is, anders zou de app doorzichtig zijn zonder iets erachter.
   const glass = $derived(appearance.background === "photo" && photoUrl !== null);
+
+  // Proef (idee 17): de foto schuift een paar pixels mee met de muis. Uit tot je het aanzet in
+  // Instellingen, en altijd uit bij "minder beweging". Geen lus: alleen als de muis beweegt
+  // komt er een frame bij, en de plek gaat rechtstreeks op het element, niet via state.
+  let bgMove = $state(moveWanted());
+  let wallEl = $state<HTMLDivElement | null>(null);
+  const moving = $derived(glass && bgMove && !reduced());
+
+  function setBgMove(on: boolean) {
+    bgMove = on;
+    saveMove(on);
+  }
+
+  $effect(() => {
+    const wall = wallEl;
+    if (!moving || !wall) return;
+    let frame = 0;
+    let last: PointerEvent | null = null;
+    const onmove = (event: PointerEvent) => {
+      // Niet terwijl je iets vasthoudt: bij slepen telt elke frame voor wat je sleept.
+      if (event.buttons !== 0) return;
+      last = event;
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (!last) return;
+        const { x, y } = shift(last.clientX, last.clientY, window.innerWidth, window.innerHeight);
+        wall.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+      });
+    };
+    window.addEventListener("pointermove", onmove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onmove);
+      cancelAnimationFrame(frame);
+      wall.style.transform = "";
+    };
+  });
 
   $effect(() => {
     document.documentElement.dataset.background = glass ? "photo" : "plain";
@@ -1198,7 +1236,7 @@
 <svelte:window {onkeydown} />
 
 {#if glass}
-  <div class="wallpaper" class:raw={liveBlur} style="background-image: url({wallUrl ?? photoUrl})" aria-hidden="true"></div>
+  <div class="wallpaper" class:raw={liveBlur} class:moving bind:this={wallEl} style="background-image: url({wallUrl ?? photoUrl})" aria-hidden="true"></div>
 {/if}
 
 <div class="app" class:live-blur={liveBlur}>
@@ -1222,6 +1260,8 @@
         onedittemplate={(template) => (templateEdit = { template })}
         onchange={loadAppearance}
         onstyle={(next) => (appearance = next)}
+        {bgMove}
+        onbgmove={setBgMove}
       />
       {/if}
 
@@ -1547,6 +1587,14 @@
     inset: 0;
     background-size: cover;
     background-position: center;
+  }
+
+  /* Proef: de foto steekt 16 px buiten het venster (BLEED in parallax.ts) en schuift hoogstens
+     10 px. Een eigen laag, zodat schuiven niets opnieuw tekent. */
+  .wallpaper.moving {
+    inset: -16px;
+    will-change: transform;
+    transition: transform var(--dur-slow) var(--ease-out);
   }
 
   /* De witte waas zit al in de vooraf wazig gemaakte foto. Alleen de ruwe foto heeft ze nog nodig. */

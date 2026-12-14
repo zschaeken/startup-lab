@@ -27,6 +27,8 @@
     onedittemplate,
     onchange,
     onstyle,
+    bgMove,
+    onbgmove,
   }: {
     category: SettingsCategory;
     feeds: FeedRow[];
@@ -43,6 +45,9 @@
     onchange: () => Promise<void>;
     /** Accentkleur of tekstgrootte gekozen: de pagina toont het meteen. */
     onstyle: (appearance: Appearance) => void;
+    /** Proef: de foto schuift mee met de muis. De pagina onthoudt de keuze. */
+    bgMove: boolean;
+    onbgmove: (on: boolean) => void;
   } = $props();
 
   const CATEGORIES: { id: SettingsCategory; label: string; icon: IconName }[] = [
@@ -72,6 +77,7 @@
     { category: "weergave", title: "Achtergrond", hint: "Effen of een eigen foto" },
     { category: "weergave", title: "Foto", hint: "Andere foto kiezen of weghalen" },
     { category: "weergave", title: "Stijl van de foto", hint: "Zacht of duidelijk" },
+    { category: "weergave", title: "Foto beweegt mee", hint: "Proef: de foto schuift mee met je muis" },
     { category: "weergave", title: "Thema", hint: "Licht of donker" },
     { category: "weergave", title: "Accentkleur", hint: "Kleur van knoppen en selectie" },
     { category: "weergave", title: "Tekstgrootte", hint: "Normaal of groot" },
@@ -516,6 +522,13 @@
                 >
               </div>
             </div>
+            <label class="row">
+              <span class="text">
+                <span class="row-title">Foto beweegt mee (proef)</span>
+                <span class="hint">De foto schuift een paar pixels mee met je muis. Staat uit als je computer minder beweging vraagt.</span>
+              </span>
+              <input class="switch" type="checkbox" role="switch" checked={bgMove} onchange={(event) => onbgmove(event.currentTarget.checked)} />
+            </label>
           {/if}
         </div>
 

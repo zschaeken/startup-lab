@@ -870,3 +870,17 @@ test("klein venster: nu, straks en de open deadlines van vandaag", () => {
   assert.deepEqual(miniView(week, "2027-03-01", 600).next, []);
   assert.deepEqual(miniView(null, "2026-12-14", 600).now, []);
 });
+
+// ---- Proef: de foto beweegt mee ----
+import { BLEED, MAX_SHIFT, shift } from "../src/lib/parallax.ts";
+
+test("foto beweegt mee: niets in het midden, hoogstens tien pixels en nooit voorbij de rand", () => {
+  assert.deepEqual(shift(600, 360, 1200, 720), { x: 0, y: 0 });
+  assert.deepEqual(shift(0, 0, 1200, 720), { x: MAX_SHIFT, y: MAX_SHIFT });
+  assert.deepEqual(shift(1200, 720, 1200, 720), { x: -MAX_SHIFT, y: -MAX_SHIFT });
+  assert.deepEqual(shift(900, 180, 1200, 720), { x: -5, y: 5 });
+  // De muis buiten het venster of een venster zonder maat: geen sprong, geen NaN.
+  assert.deepEqual(shift(5000, -300, 1200, 720), { x: -MAX_SHIFT, y: MAX_SHIFT });
+  assert.deepEqual(shift(10, 10, 0, 0), { x: 0, y: 0 });
+  assert.equal(MAX_SHIFT < BLEED, true);
+});

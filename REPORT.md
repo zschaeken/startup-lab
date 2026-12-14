@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-14: Trial: the photo moves with the mouse (ideas round 4, idea 17)
+- What: Instellingen > Weergave has a switch "Foto beweegt mee (proef)", only with an own photo, off by default. On: the photo behind the app shifts at most 10 px against the mouse, so it looks further away.
+- How: the photo layer sticks 16 px out of the window and gets a `transform` straight on the element (`lib/parallax.ts`, effect in `+page.svelte`). No loop: a frame is only asked when the mouse moves, nothing happens while a button is held (dragging), and it is off with reduced motion. The choice lives in the window's own storage (`onefold-bg-move`), not in the database: it is a trial.
+- This breaks the rule that the photo layers never move, on purpose. It only stays if the numbers in the installed app are good (frames while moving, idle CPU) and Zjef says yes.
+- Checked: `npm test` 71 pass, `npm run check` 0 errors, `check:demo` 39 steps (the photo moves with the switch on, stands still with it off).
+- Not checked: the installed app. The numbers come after the build.
+- Files: `lib/parallax.ts`, `routes/+page.svelte`, `SettingsPage.svelte`, `scripts/test-grid.mjs`, `scripts/check-demo.mjs`.
+
+---
+
 ## 2026-12-14: Small window "Vandaag" that stays on top (ideas round 3, idea 15)
 - What: Ctrl K > "Klein venster Vandaag" opens a second window of 300 by 380 that stays above other programs. It shows what is busy now ("nog 35 min"), what still comes today (at most three) and today's open deadlines. A cross closes it, and you drag it by its head.
 - How: the window is made on request by the command `open_mini` (a second call brings it to the front), so it costs nothing for someone who never opens it. It has no system bar, no taskbar button, and closes together with the main window (`close_mini_with_main`). Its page is the own route `/mini` (`routes/mini/+page.svelte`): it only loads this week and the theme, nothing of Home or the Agenda. Logic in `lib/mini.ts` with a test. Permissions in `capabilities/mini.json`: only dragging and closing.
