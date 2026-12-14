@@ -618,8 +618,8 @@ test("reis: de tijdlijn van boven naar beneden, met overstappen en het einde", (
   assert.equal(rows.at(-1).end, true);
   assert.equal(rows.filter((row) => row.type === "stop" && row.end).length, 1);
   assert.equal(transfersText(one), "1 overstap");
-  assert.equal(heading({ ...one.parts[2], direction: "Genk", minutes: 42 }), "richting Genk · 42 min");
-  assert.equal(heading({ ...one.parts[1], direction: "", minutes: 4 }), "bus · 4 min");
+  assert.equal(heading({ ...one.parts[2], direction: "Genk", minutes: 42 }), "richting Genk · 42\u00a0min");
+  assert.equal(heading({ ...one.parts[1], direction: "", minutes: 4 }), "bus · 4\u00a0min");
 });
 
 test("reis: alleen wandelen, en een wandeling van een minuut valt weg", () => {

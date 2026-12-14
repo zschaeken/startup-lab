@@ -538,6 +538,9 @@ try {
     expect(out.length === 0, "dit steekt uit de kaart: " + out.join(", "));
     expect(await has(".card.travel .trip-meta .trip-in", ""), "op een smalle kaart staat 'over ... min' niet onder de uren");
     expect(await has(".card.travel .trip-board", ""), "de lage kaart zegt niet waar je opstapt");
+    // Een lange halte zoals in het echt: twee regels, niet afgekapt.
+    const cut = await b.ev(`(() => { const name = document.querySelector(".card.travel .trip-board .tl-name"); name.textContent = "Geel Weg naar Thomas More"; return name.scrollHeight > name.clientHeight + 1 || name.scrollWidth > name.clientWidth + 1; })()`);
+    expect(!cut, "een lange halte wordt afgekapt op de kleine kaart");
     // Terug naar de maat van daarvoor, voor de stappen die volgen.
     await b.ev(`document.querySelector("button.pencil").click()`);
     await sleep(900);

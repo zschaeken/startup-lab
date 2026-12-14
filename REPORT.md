@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-14: Long stop names are never cut on the Openbaar vervoer card (build of 18:07 installed)
+- Why: Zjef asked to fix the cut stop name ("Geel Weg naar Thomas M...") on the card of 3 cells wide.
+- What: the boarding row of a low, narrow card gives the stop two lines (hour and track stay on the first). In the timeline a stop name or direction wraps to as many lines as needed at every width (the list scrolls anyway), and a row grows with it (`min-height: auto`). "12 min" never breaks between the number and "min" (a hard space in `heading`, `travel.ts`).
+- Checked: pictures at 3x2, 3x3, 3x4, 4x2 and 4x4 with a long stop and a long direction (nothing cut, nothing outside the card), `npm test` 72 pass, `npm run check` 0 errors, `check:demo` 40 steps (the smallest-size step now also puts in a long stop name). Built and installed (18:07). In a test copy of the installed program the real trip shows "Geel Weg naar Thomas More" in full on two lines.
+- Seen: this build has exactly the same size as the one before, so the size check in `install-local.cmd` cannot tell whether the program was replaced. The installed file has the time of the new build, and the new rule was seen in the running program, so it was. The hash of the installed file differs from `target\release\hub-app.exe` even after a good install, so a hash check does not work either.
+- Files: `lib/StartPage.svelte`, `lib/travel.ts`, `scripts/test-grid.mjs`, `scripts/check-demo.mjs`.
+
+---
+
 ## 2026-12-14: Build of 17:40 installed (small travel card and theme icons)
 - What: `npm run tauri build` (setup 2.34 MiB, program 6.209.024 bytes) and `scripts\install-local.cmd` through the Verkenner. The log shows the program was replaced, no warning. Zjef's app runs the new build.
 - Checked in a test copy of the installed program (own browser folder, port 9335, test database, stopped by its own process id afterwards): a travel card of 3 by 2 with a real trip from the Worker (made-up places, four buses) fits, nothing sticks out, the pill sits under the hours. All five card heads have the line icon in the accent colour, none has a coloured square. The test layout and the empty trip were put back afterwards.

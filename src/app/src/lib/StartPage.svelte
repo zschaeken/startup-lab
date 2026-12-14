@@ -1878,7 +1878,7 @@
                 {/each}
               </p>
               {#if ride.kind !== "wandelen"}
-                <p class="trip-board" title="Opstappen: {boarding(ride)}">
+                <p class="trip-board" class:narrow title="Opstappen: {boarding(ride)}">
                   <span class="tl-time">{hhmm(ride.leaves)}</span>
                   <span class="tl-name">{ride.from}</span>
                   {#if ride.track}<span class="tl-track" title={trackLabel(ride)}>{narrow ? ride.track : trackLabel(ride)}</span>{/if}
@@ -3295,6 +3295,35 @@
     flex: 1;
   }
 
+  /* Smalle kaart: een lange halte ("Geel Weg naar Thomas More") mag naar een tweede regel in
+     plaats van afgekapt te worden. Het uur en het perron blijven op de eerste regel staan. */
+  .trip-board.narrow {
+    align-items: flex-start;
+  }
+
+  .trip-board.narrow .tl-name {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  /* In de tijdlijn mag een naam of richting zoveel regels als nodig: de lijst scrollt toch al.
+     Nooit afkappen: wie de kaart smal zet, moet toch kunnen lezen waar hij uitstapt. */
+  .tl :is(.tl-name, .tl-text) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.25;
+  }
+
+  /* Het bordje blijft bovenaan als de richting twee regels krijgt. */
+  .tl .tl-ride {
+    align-items: flex-start;
+  }
+
   .then {
     color: var(--label-2);
     font-size: 11px;
@@ -3327,13 +3356,13 @@
     grid-template-columns: 34px 12px minmax(0, 1fr) auto;
     column-gap: 7px;
     align-items: center;
-    min-height: 16px;
+    /* Nooit kleiner dan wat erin staat: een naam van twee regels maakt de regel hoger. */
+    min-height: auto;
   }
 
   /* Een plaats krijgt wat meer lucht dan de regel ertussen: de uren zijn wat je zoekt. */
   .tl li.tl-stop {
     flex-basis: 22px;
-    min-height: 17px;
   }
 
   .tl-time {

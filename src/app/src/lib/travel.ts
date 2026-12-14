@@ -224,7 +224,8 @@ export function trackLabel(part: Part): string {
 /** Onder het bordje van een rit: waar ze heen rijdt en hoe lang je erop zit. */
 export function heading(part: Part): string {
   const where = part.direction ? `richting ${part.direction}` : part.kind === "ander" ? "" : part.kind;
-  return [where, `${part.minutes} min`].filter(Boolean).join(" · ");
+  // Een harde spatie: als de tekst naar een tweede regel moet, blijven "12" en "min" samen.
+  return [where, `${part.minutes}\u00a0min`].filter(Boolean).join(" · ");
 }
 
 /** Alleen het nummer van "spoor 4" of "perron B2", voor een smalle kaart. */
