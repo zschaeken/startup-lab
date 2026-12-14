@@ -449,6 +449,173 @@ test("de voorbeeldregel noemt naam, dag en uren", () => {
   assert.equal(quickText(quick("match zo 14:30 tegen Lierse")), "Match tegen Lierse, zondag 20 december, 14:30 tot 15:30");
 });
 
+// ---- Zinnenlijst (scripts/sentences.json), gedeeld met de gsm-app ----
+import { readFileSync } from "node:fs";
+import { hasWhen, tidyWords } from "../src/lib/quickadd.ts";
+
+const SENTENCES = JSON.parse(readFileSync(new URL("./sentences.json", import.meta.url), "utf8"));
+
+test("zinnenlijst: minstens 60 zinnen, en elke zin geeft wat erbij staat", () => {
+  assert.ok(SENTENCES.sentences.length >= 60, `maar ${SENTENCES.sentences.length} zinnen`);
+  const wrong = [];
+  for (const { text, expect } of SENTENCES.sentences) {
+    const result = parseQuickAdd(text, SENTENCES.today, SENTENCES.templates);
+    if (expect === null) {
+      if (result !== null) wrong.push(`"${text}": verwacht niets, kreeg ${JSON.stringify(result)}`);
+      continue;
+    }
+    if (result === null) {
+      wrong.push(`"${text}": verwacht een activiteit, kreeg niets`);
+      continue;
+    }
+    for (const [key, value] of Object.entries(expect)) {
+      if (result[key] !== value) wrong.push(`"${text}": ${key} is ${JSON.stringify(result[key])}, verwacht ${JSON.stringify(value)}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+});
+
+test("gedicteerde tekst: leestekens weg, 4 PM en 16 uur aan het getal", () => {
+  assert.deepEqual(tidyWords("Friday, 4 PM, dentist."), ["Friday", "4pm", "dentist"]);
+  assert.deepEqual(tidyWords("om 16 uur tot 18 u"), ["om", "16u", "tot", "18u"]);
+  assert.deepEqual(tidyWords("at 9 a.m. sharp"), ["at", "9am", "sharp"]);
+  assert.deepEqual(tidyWords("werk 9 - 17"), ["werk", "9-17"]);
+});
+
+test("am en pm: 12am is middernacht, 12pm de middag, 16pm bestaat niet", () => {
+  assert.deepEqual(["12am", "12pm", "4pm", "4:30pm", "9am"].map(readTime), [0, 720, 960, 990, 540]);
+  assert.equal(readTime("16pm"), null);
+  assert.equal(readTime("0am"), null);
+});
+
+test("hasWhen: de gsm vraagt Wanneer? alleen als er geen dag en geen uur staat", () => {
+  assert.equal(hasWhen("movie", TODAY), false);
+  assert.equal(hasWhen("movie friday", TODAY), true);
+  assert.equal(hasWhen("movie 4pm", TODAY), true);
+});
+
+// ---- Gsm: versleuteling, opdrachten en het bevestigingsblad (lib/phone/) ----
+import * as phoneCrypto from "../src/lib/phone/crypto.ts";
+import { addCommand, checkCommand, checkReceipt, checkSnapshot, localStamp } from "../src/lib/phone/command.ts";
+import { isPast, otherReading, sheetDay, sheetHours, sheetName } from "../src/lib/phone/sheet.ts";
+
+const VECTORS = JSON.parse(readFileSync(new URL("./crypto-vectors.json", import.meta.url), "utf8"));
+const { fromHex, toHex, fromB64url, toB64url } = phoneCrypto;
+
+test("HKDF-SHA256 geeft de officiële testwaarden van RFC 5869", async () => {
+  for (const v of VECTORS.rfc5869) {
+    assert.equal(toHex(await phoneCrypto.hkdf(fromHex(v.ikm), fromHex(v.salt), fromHex(v.info), v.length)), v.okm);
+  }
+});
+
+test("koppelen: id, gsm-token, hash en sleutel zijn dezelfde als in Rust", async () => {
+  const pairing = await phoneCrypto.derivePairing(fromB64url(VECTORS.pairing.secret), true);
+  assert.equal(pairing.id, VECTORS.pairing.id);
+  assert.equal(pairing.phoneToken, VECTORS.pairing.phone_token);
+  assert.equal(await phoneCrypto.sha256Hex(pairing.phoneToken), VECTORS.pairing.phone_token_hash);
+  assert.equal(toHex(new Uint8Array(await crypto.subtle.exportKey("raw", pairing.key))), VECTORS.pairing.key);
+});
+
+test("versleutelen met een vaste nonce geeft exact de blob van Rust, en terug", async () => {
+  const { key, id } = await phoneCrypto.derivePairing(fromB64url(VECTORS.pairing.secret));
+  const v = VECTORS.seal;
+  const blob = await phoneCrypto.seal(key, id, v.kind, v.ref, new TextEncoder().encode(v.plain), fromHex(v.nonce));
+  assert.equal(toB64url(blob), v.blob);
+  const plain = await phoneCrypto.open(key, id, v.kind, v.ref, fromB64url(v.blob));
+  assert.equal(new TextDecoder().decode(plain), v.plain);
+});
+
+test("een blob op een andere plaats of met een veranderde byte gaat niet open", async () => {
+  const { key, id } = await phoneCrypto.derivePairing(phoneCrypto.randomBytes(32));
+  const blob = await phoneCrypto.sealJson(key, id, "cmd", "abc12345", { hello: 1 });
+  assert.deepEqual(await phoneCrypto.openJson(key, id, "cmd", "abc12345", blob), { hello: 1 });
+  assert.equal(await phoneCrypto.openJson(key, id, "rcp", "abc12345", blob), null);
+  assert.equal(await phoneCrypto.openJson(key, id, "cmd", "other123", blob), null);
+  assert.equal(await phoneCrypto.openJson(key, "ander-id", "cmd", "abc12345", blob), null);
+  const bytes = fromB64url(blob);
+  bytes[20] ^= 1;
+  assert.equal(await phoneCrypto.openJson(key, id, "cmd", "abc12345", toB64url(bytes)), null);
+  // Twee keer hetzelfde versleutelen geeft een andere blob (nieuwe nonce).
+  assert.notEqual(await phoneCrypto.sealJson(key, id, "cmd", "abc12345", { hello: 1 }), blob);
+});
+
+test("het geheim komt uit een koppellink of uit de 43 tekens, anders niets", () => {
+  const text = VECTORS.pairing.secret;
+  assert.equal(toB64url(phoneCrypto.secretFromLink(`https://onefold.zschaeken.com/gsm/#k=${text}`)), text);
+  assert.equal(toB64url(phoneCrypto.secretFromLink(` ${text} `)), text);
+  assert.equal(phoneCrypto.secretFromLink("https://onefold.zschaeken.com/gsm/"), null);
+  assert.equal(phoneCrypto.secretFromLink(text.slice(1)), null);
+  assert.equal(phoneCrypto.secretFromLink("#k=" + "!".repeat(43)), null);
+});
+
+const NOW = new Date(2026, 11, 14, 15, 2, 11);
+const command = (text) => addCommand(parseQuickAdd(text, "2026-12-14", SENTENCES.templates), text, "0f6c1c1e-7c0a-4b7e", NOW);
+
+test("opdracht: toevoegen heeft de velden van het plan en is in orde", () => {
+  const made = command("wednesday doomsdag movie 16h");
+  assert.deepEqual(made.add, { template_id: null, title: "doomsdag movie", date: "2026-12-16", start_time: "16:00", end_time: "17:00", opponent: "" });
+  assert.equal(made.made, "2026-12-14T15:02:11");
+  assert.equal(localStamp(NOW), "2026-12-14T15:02:11");
+  assert.deepEqual(checkCommand(made, NOW), { ok: true, command: made });
+  assert.equal(checkCommand(command("werk za 9-17"), NOW).ok, true);
+  assert.equal(checkCommand(command("verjaardag oma za"), NOW).ok, true);
+});
+
+test("opdracht: wat niet klopt wordt geweigerd met de reden van het plan", () => {
+  const good = command("wednesday doomsdag movie 16h");
+  const why = (change) => checkCommand({ ...good, ...change }, NOW);
+  const add = (change) => why({ add: { ...good.add, ...change } });
+  assert.deepEqual(why({ v: 2 }), { ok: false, why: "version" });
+  assert.deepEqual(why({ kind: "move" }), { ok: false, why: "version" });
+  assert.deepEqual(why({ kind: "hack" }), { ok: false, why: "version" });
+  assert.deepEqual(why({ id: "x" }), { ok: false, why: "invalid" });
+  assert.deepEqual(why({ made: "2026-11-01T10:00:00" }), { ok: false, why: "old" });
+  assert.deepEqual(add({ date: "2026-02-31" }), { ok: false, why: "invalid" });
+  assert.deepEqual(add({ start_time: "18:00", end_time: "17:00" }), { ok: false, why: "invalid" });
+  assert.deepEqual(add({ start_time: "25:00", end_time: "26:00" }), { ok: false, why: "invalid" });
+  assert.deepEqual(add({ start_time: "16:00", end_time: "" }), { ok: false, why: "invalid" });
+  assert.deepEqual(add({ title: "x".repeat(121) }), { ok: false, why: "invalid" });
+  assert.deepEqual(add({ title: " " }), { ok: false, why: "invalid" });
+  assert.deepEqual(add({ template_id: -1 }), { ok: false, why: "invalid" });
+  assert.deepEqual(checkCommand(null, NOW), { ok: false, why: "invalid" });
+});
+
+test("ontvangstbewijs en agendakopie: alleen wat klopt komt door", () => {
+  assert.deepEqual(checkReceipt({ v: 1, of: "abc", ok: true, keys: ["act:1", 5] }), { v: 1, of: "abc", ok: true, keys: ["act:1"] });
+  assert.deepEqual(checkReceipt({ v: 1, of: "abc", ok: false, why: "gone" }), { v: 1, of: "abc", ok: false, why: "gone" });
+  assert.equal(checkReceipt({ v: 1, of: "abc", ok: false, why: "boos" }), null);
+  const snapshot = checkSnapshot({
+    v: 1, version: 3, made: "2026-12-14T15:00:00", kinds: ["add", "fly"],
+    templates: [SENTENCES.templates[0], { id: 9, name: "Kapot", kind: "work", start_time: "9u", end_time: null }],
+  });
+  assert.deepEqual(snapshot.kinds, ["add"]);
+  assert.deepEqual(snapshot.templates, [SENTENCES.templates[0]]);
+  assert.equal(checkSnapshot({ v: 1, version: "3" }), null);
+});
+
+test("bevestigingsblad: naam, dag met jaar, en uren die al voorbij zijn", () => {
+  const templates = SENTENCES.templates;
+  const at = (text) => parseQuickAdd(text, "2026-12-14", templates);
+  assert.equal(sheetName(at("werk za"), templates), "Werk");
+  assert.equal(sheetName(at("match zo 14u tegen Lierse"), templates), "Match tegen Lierse");
+  assert.equal(sheetDay(at("feest 2-1"), "2026-12-14"), "Zaterdag 2 januari 2027");
+  assert.equal(sheetDay(at("feest za"), "2026-12-14"), "Zaterdag 19 december");
+  assert.equal(sheetHours(at("gym today 2pm"), NOW), "14:00 tot 15:00 (al voorbij)");
+  assert.equal(sheetHours(at("verjaardag oma za"), NOW), "Hele dag");
+  assert.equal(isPast(at("gym today 6pm"), NOW), false);
+});
+
+test("bevestigingsblad: hoogstens één andere lezing (morgen, of 16:00 voor een los 4)", () => {
+  const templates = SENTENCES.templates;
+  const other = (text) => otherReading(parseQuickAdd(text, "2026-12-14", templates), text, NOW);
+  assert.equal(other("movie wo 4").label, "16:00?");
+  assert.deepEqual([other("movie wo 4").quick.start, other("movie wo 4").quick.end], ["16:00", "17:00"]);
+  assert.equal(other("gym today 2pm").label, "Morgen");
+  assert.equal(other("gym today 2pm").quick.date, "2026-12-15");
+  assert.equal(other("movie wo 16u"), null);
+  assert.equal(other("movie wo 4pm"), null);
+});
+
 // ---- Spaardoel en weekoverzicht ----
 import { halfHours, hoursToGo, parseSavings, savedShare, savingsJson } from "../src/lib/cards.ts";
 import { weekSentences } from "../src/lib/overview.ts";

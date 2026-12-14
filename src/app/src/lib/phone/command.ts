@@ -1,0 +1,181 @@
+// Opdrachten van de gsm, ontvangstbewijzen van de pc en de agendakopie (plan, punt 3).
+// Zonder DOM, zodat `npm test` alles kan proberen. Rust (hub-core/src/phone.rs) kijkt elke
+// opdracht opnieuw na met dezelfde regels: de gsm-app kan een fout hebben, de pc blijft de baas.
+
+import type { QuickAdd, QuickTemplate } from "../quickadd.ts";
+import type { ActivityKind } from "../types.ts";
+
+export const COMMAND_VERSION = 1;
+/** Alle soorten uit het plan. Stap 1 voert alleen `add` uit, de rest geeft "version". */
+export const KNOWN_KINDS = ["add", "move", "delete", "cancel", "undo"] as const;
+export type CommandKind = (typeof KNOWN_KINDS)[number];
+
+export const MAX_TITLE = 120;
+/** Grens van de Worker voor één opdracht, op de versleutelde blob. */
+export const MAX_COMMAND_BYTES = 4096;
+/** Een opdracht die langer bleef liggen, voert de pc niet meer uit. */
+export const OLD_DAYS = 30;
+
+export type AddFields = {
+  template_id: number | null;
+  title: string;
+  date: string;
+  start_time: string;
+  end_time: string;
+  opponent: string;
+};
+
+export type AddCommand = {
+  v: 1;
+  id: string;
+  /** Lokale tijd zonder zone, zoals "2026-12-14T15:02:11". */
+  made: string;
+  kind: "add";
+  /** Wat je typte. Alleen om te tonen, de pc leest `add`. */
+  text: string;
+  by: "rules";
+  add: AddFields;
+};
+
+export type Why = "changed" | "gone" | "invalid" | "version" | "old";
+
+export type Receipt = { v: 1; of: string; ok: true; keys: string[] } | { v: 1; of: string; ok: false; why: Why };
+
+/** Wat de gsm toont bij een ontvangstbewijs dat "nee" zegt. */
+export const WHY_TEXT: Record<Why, string> = {
+  changed: "Dat is intussen veranderd op je pc. Kijk even en probeer opnieuw.",
+  gone: "Dat staat niet meer in je agenda.",
+  invalid: "Dat kon je pc niet lezen.",
+  version: "Werk Onefold op je pc bij.",
+  old: "Deze opdracht bleef te lang liggen en is vervallen.",
+};
+
+/** De agendakopie. In stap 1 alleen de sjablonen en wat de pc kan. */
+export type Snapshot = {
+  v: 1;
+  version: number;
+  made: string;
+  kinds: CommandKind[];
+  templates: QuickTemplate[];
+};
+
+const ID = /^[A-Za-z0-9-]{8,64}$/;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const STAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})$/;
+const KINDS: ActivityKind[] = ["work", "training", "match", "free"];
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+/** "2026-12-14T15:02:11" in lokale tijd: de pc leest het zoals de app altijd doet (Brussel). */
+export function localStamp(date: Date): string {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/** Bestaat deze datum echt? */
+export function realDay(text: string): boolean {
+  const match = DATE.exec(text);
+  if (!match) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(year, month - 1, day);
+  return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+}
+
+function stampDate(text: string): Date | null {
+  const match = STAMP.exec(text);
+  if (!match || !realDay(match[1])) return null;
+  const [year, month, day] = match[1].split("-").map(Number);
+  return new Date(year, month - 1, day, Number(match[2]), Number(match[3]), Number(match[4]));
+}
+
+/** Een nieuwe opdracht om toe te voegen, uit wat de parser las. */
+export function addCommand(quick: QuickAdd, text: string, id: string, made: Date): AddCommand {
+  return {
+    v: COMMAND_VERSION,
+    id,
+    made: localStamp(made),
+    kind: "add",
+    text: text.slice(0, 300),
+    by: "rules",
+    add: {
+      template_id: quick.templateId,
+      title: quick.title,
+      date: quick.date,
+      start_time: quick.start,
+      end_time: quick.end,
+      opponent: quick.opponent,
+    },
+  };
+}
+
+export type Checked = { ok: true; command: AddCommand } | { ok: false; why: Why };
+
+const isText = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
+
+/**
+ * Kijkt een ontsleutelde opdracht na. Dezelfde regels als in Rust: gekende versie en soort,
+ * jonger dan 30 dagen, een datum die bestaat, uren als "HH:MM" met het einde na het begin.
+ */
+export function checkCommand(value: unknown, now: Date): Checked {
+  if (typeof value !== "object" || value === null) return { ok: false, why: "invalid" };
+  const command = value as Record<string, unknown>;
+  if (command.v !== COMMAND_VERSION) return { ok: false, why: "version" };
+  if (typeof command.id !== "string" || !ID.test(command.id)) return { ok: false, why: "invalid" };
+  if (!KNOWN_KINDS.includes(command.kind as CommandKind)) return { ok: false, why: "version" };
+  // Stap 1: alleen toevoegen. Een nieuwere gsm-app vraagt meer dan deze pc kan.
+  if (command.kind !== "add") return { ok: false, why: "version" };
+  const made = stampDate(String(command.made ?? ""));
+  if (!made || !isText(command.text, 300) || command.by !== "rules") return { ok: false, why: "invalid" };
+  if (now.getTime() - made.getTime() > OLD_DAYS * 24 * 3600 * 1000) return { ok: false, why: "old" };
+  const add = command.add as Record<string, unknown> | undefined;
+  if (!add || !checkAdd(add)) return { ok: false, why: "invalid" };
+  return { ok: true, command: value as AddCommand };
+}
+
+function checkAdd(add: Record<string, unknown>): boolean {
+  const template = add.template_id;
+  if (template !== null && !(Number.isInteger(template) && (template as number) > 0)) return false;
+  if (!isText(add.title, MAX_TITLE) || !isText(add.opponent, MAX_TITLE)) return false;
+  if (template === null && add.title.trim() === "") return false;
+  if (typeof add.date !== "string" || !realDay(add.date)) return false;
+  const start = add.start_time;
+  const end = add.end_time;
+  if (typeof start !== "string" || typeof end !== "string") return false;
+  // Een hele dag heeft geen uren. Anders allebei, en het einde na het begin.
+  if (start === "" && end === "") return true;
+  return TIME.test(start) && TIME.test(end) && end > start;
+}
+
+/** Een ontsleuteld ontvangstbewijs, of null als het niet klopt. */
+export function checkReceipt(value: unknown): Receipt | null {
+  if (typeof value !== "object" || value === null) return null;
+  const receipt = value as Record<string, unknown>;
+  if (receipt.v !== COMMAND_VERSION || typeof receipt.of !== "string") return null;
+  if (receipt.ok === true) {
+    const keys = Array.isArray(receipt.keys) ? receipt.keys.filter((key) => typeof key === "string") : [];
+    return { v: 1, of: receipt.of, ok: true, keys };
+  }
+  if (receipt.ok === false && typeof receipt.why === "string" && receipt.why in WHY_TEXT) {
+    return { v: 1, of: receipt.of, ok: false, why: receipt.why as Why };
+  }
+  return null;
+}
+
+/** Een ontsleutelde agendakopie, of null als ze niet klopt. Onbekende soorten vallen weg. */
+export function checkSnapshot(value: unknown): Snapshot | null {
+  if (typeof value !== "object" || value === null) return null;
+  const snapshot = value as Record<string, unknown>;
+  if (snapshot.v !== 1 || !Number.isInteger(snapshot.version) || typeof snapshot.made !== "string") return null;
+  const kinds = (Array.isArray(snapshot.kinds) ? snapshot.kinds : []).filter((kind) => KNOWN_KINDS.includes(kind)) as CommandKind[];
+  const templates = (Array.isArray(snapshot.templates) ? snapshot.templates : [])
+    .filter(
+      (item) =>
+        typeof item?.id === "number" &&
+        isText(item?.name, MAX_TITLE) &&
+        KINDS.includes(item?.kind) &&
+        (item.start_time === null || TIME.test(item.start_time)) &&
+        (item.end_time === null || TIME.test(item.end_time)),
+    )
+    .map((item) => ({ id: item.id, name: item.name, kind: item.kind, start_time: item.start_time, end_time: item.end_time }));
+  return { v: 1, version: snapshot.version as number, made: snapshot.made, kinds, templates };
+}

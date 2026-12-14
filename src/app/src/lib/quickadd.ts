@@ -1,9 +1,25 @@
 // Snel toevoegen in de zoekbalk (Ctrl K): "werk za 9-17", "training morgen 19u-21u",
 // "match zo 14:30 tegen Lierse". Zonder DOM, zodat `npm test` elke regel kan proberen.
+// De gsm-app gebruikt dezelfde parser, dus ook Engels ("wednesday movie 4pm") en gedicteerde
+// tekst ("Friday, 4 PM, dentist.") moeten lukken. De woorden staan in quickwords.ts.
 //
 // Wat niet als activiteit te lezen is, blijft gewoon een zoekopdracht: de parser geeft dan null.
 
-import { dateText, longDay, parseDate, weekdayIndex } from "./format.ts";
+import { dateText, longDay, mondayOf, parseDate, weekdayIndex } from "./format.ts";
+import {
+  AGAINST,
+  DAY_PHRASES,
+  DAY_WORDS,
+  END_WORDS,
+  FILLER,
+  HOUR_SUFFIX,
+  KIND_WORDS,
+  MONTHS_BEFORE_NUMBER,
+  MONTH_WORDS,
+  NEXT_WEEK,
+  WEEKDAYS_FULL,
+  WEEKDAYS_SHORT,
+} from "./quickwords.ts";
 import type { ActivityKind } from "./types.ts";
 
 /** Wat de parser van een sjabloon nodig heeft. */
@@ -33,76 +49,46 @@ export type QuickAdd = {
   problem: string | null;
 };
 
-const DAY_WORDS: Record<string, number> = { vandaag: 0, morgen: 1, overmorgen: 2 };
-
-const WEEKDAY_WORDS: Record<string, number> = {
-  maandag: 0,
-  ma: 0,
-  dinsdag: 1,
-  di: 1,
-  woensdag: 2,
-  wo: 2,
-  donderdag: 3,
-  do: 3,
-  vrijdag: 4,
-  vr: 4,
-  zaterdag: 5,
-  za: 5,
-  zondag: 6,
-  zo: 6,
-};
-
-const MONTH_WORDS: Record<string, number> = {
-  jan: 1,
-  januari: 1,
-  feb: 2,
-  februari: 2,
-  mrt: 3,
-  maart: 3,
-  apr: 4,
-  april: 4,
-  mei: 5,
-  jun: 6,
-  juni: 6,
-  jul: 7,
-  juli: 7,
-  aug: 8,
-  augustus: 8,
-  sep: 9,
-  sept: 9,
-  september: 9,
-  okt: 10,
-  oktober: 10,
-  nov: 11,
-  november: 11,
-  dec: 12,
-  december: 12,
-};
-
-// Woordjes die tussen de rest staan maar zelf niets betekenen: "om 14:30", "van 9 tot 17", "op za".
-const FILLER = new Set(["om", "van", "op", "tot", "-"]);
-
 /** Zonder uur duurt iets met alleen een beginuur een uur, zoals bij dubbelklikken in de week. */
 const DEFAULT_MINUTES = 60;
 
-/** "9", "9u", "9h", "9:30", "9.30", "09u30" als minuten sinds middernacht, anders null. */
+/**
+ * "9", "9u", "9h", "9:30", "9.30", "09u30", "4pm", "4:30pm", "9am" als minuten sinds
+ * middernacht, anders null.
+ */
 export function readTime(word: string): number | null {
-  const match = /^(\d{1,2})(?:[:.hu](\d{2})?)?$/.exec(word);
+  const match = /^(\d{1,2})(?:[:.hu](\d{2})?)?(am|pm)?$/.exec(word);
   if (!match) return null;
-  const hours = Number(match[1]);
+  let hours = Number(match[1]);
   const minutes = match[2] ? Number(match[2]) : 0;
+  if (match[3]) {
+    // 12am is middernacht, 12pm is de middag. "16pm" bestaat niet.
+    if (hours < 1 || hours > 12) return null;
+    hours = (hours % 12) + (match[3] === "pm" ? 12 : 0);
+  }
   if (hours > 23 || minutes > 59) return null;
   return hours * 60 + minutes;
 }
 
-/** "9-17", "9u-17u", "19:30-21" als begin en einde. Een einde voor het begin is geen reeks uren. */
+/** "9-17", "9u-17u", "19:30-21", "9am-5pm" als begin en einde. Een einde voor het begin is geen reeks uren. */
 function readRange(word: string): [number, number] | null {
   const parts = word.split("-");
   if (parts.length !== 2) return null;
-  const start = readTime(parts[0]);
   const end = readTime(parts[1]);
+  const start = pmStart(readTime(parts[0]), parts[0], end, parts[1]);
   if (start === null || end === null || end <= start) return null;
   return [start, end];
+}
+
+/**
+ * "from 7 to 9 PM" en "7-9pm": staat pm alleen bij het einde, dan hoort het ook bij het begin,
+ * als dat een uur na de middag blijft voor het einde. "9 to 5pm" blijft 9 uur 's ochtends.
+ */
+function pmStart(start: number | null, startWord: string, end: number | null, endWord: string): number | null {
+  if (start === null || end === null) return start;
+  const bare = !/(am|pm)$/.test(startWord);
+  if (bare && endWord.endsWith("pm") && start < 12 * 60 && start + 12 * 60 < end) return start + 12 * 60;
+  return start;
 }
 
 function timeText(minute: number): string {
@@ -134,65 +120,204 @@ function readNumericDate(word: string, today: Date): Date | null {
   return nextDate(today, Number(match[2]), Number(match[1]), match[3] ? Number(match[3]) : null);
 }
 
+/** "16", "16th", "1st", "3e", "1ste" als dag van de maand, anders null. */
+function dayNumber(word: string | undefined): number | null {
+  const match = /^(\d{1,2})(?:st|nd|rd|th|e|ste|de)?$/.exec(word ?? "");
+  return match ? Number(match[1]) : null;
+}
+
+/** "2027" na een maand: een jaar. */
+function yearWord(word: string | undefined): number | null {
+  return /^20\d{2}$/.test(word ?? "") ? Number(word) : null;
+}
+
 /** De eerstvolgende dag met die naam. Vandaag telt mee: "za" op zaterdag is vandaag. */
 function nextWeekday(today: Date, weekday: number): Date {
   return addDays(today, (weekday - weekdayIndex(today) + 7) % 7);
 }
 
-type Found = { date: Date | null; start: number | null; end: number | null; rest: string[] };
+/**
+ * Maakt gedicteerde of slordige tekst klaar: leestekens aan het einde van een woord weg,
+ * "4 PM" wordt "4pm", "16 uur" wordt "16u", "9 - 17" wordt "9-17". Hoofdletters blijven:
+ * die horen bij de titel.
+ */
+export function tidyWords(text: string): string[] {
+  const joined = text
+    .replace(/\b([ap])\.\s?m\b\.?/gi, "$1m")
+    .replace(/(\d)\s*-\s*(\d)/g, "$1-$2")
+    .replace(/(\d)\s*o'clock\b/gi, "$1");
+  const words = joined
+    .trim()
+    .split(/\s+/)
+    .map((word) => word.replace(/^["'(]+/, "").replace(/[.,!?;:"')]+$/, ""))
+    .filter(Boolean);
+  const tidy: string[] = [];
+  for (const word of words) {
+    const suffix = HOUR_SUFFIX[word.toLowerCase()];
+    const previous = tidy[tidy.length - 1];
+    if (suffix && previous && /\d$/.test(previous)) {
+      tidy[tidy.length - 1] = previous + suffix;
+      continue;
+    }
+    tidy.push(word);
+  }
+  return tidy;
+}
+
+/** Staat de zin `phrase` vanaf `index`? */
+function phraseAt(lower: string[], index: number, phrase: string[]): boolean {
+  return phrase.every((word, offset) => lower[index + offset] === word);
+}
+
+/**
+ * Staat er een woord dat zeker een dag is: een volledige dagnaam, "morgen", "tomorrow" of een
+ * datum? Dan zijn korte vormen als "do" of "sun" gewoon woorden van de titel.
+ */
+function hasStrongDay(lower: string[], today: Date): boolean {
+  return lower.some(
+    (word, index) =>
+      word in WEEKDAYS_FULL ||
+      word in DAY_WORDS ||
+      DAY_PHRASES.some((phrase) => phraseAt(lower, index, phrase.words)) ||
+      (readNumericDate(word, today) !== null && readRange(word) === null) ||
+      (dayNumber(word) !== null && lower[index + 1] in MONTH_WORDS),
+  );
+}
+
+type Found = {
+  date: Date | null;
+  /** Een dagnaam: de datum wordt pas op het einde gekozen, door "volgende week". */
+  weekday: number | null;
+  start: number | null;
+  end: number | null;
+  rest: string[];
+};
 
 /** Loopt de woorden af en haalt de datum en de uren eruit. De rest is de titel. */
 function scan(words: string[], today: Date): Found {
-  const found: Found = { date: null, start: null, end: null, rest: [] };
-  for (let index = 0; index < words.length; index += 1) {
-    const word = words[index];
-    const lower = word.toLowerCase();
-    const next = words[index + 1]?.toLowerCase() ?? "";
+  const lower = words.map((word) => word.toLowerCase());
+  const strong = hasStrongDay(lower, today);
+  // Een korte dag vlak voor een datum ("tue 15 dec") is wel een dag: hij zegt hetzelfde.
+  const dateNext = (index: number) =>
+    readNumericDate(lower[index + 1] ?? "", today) !== null ||
+    (dayNumber(lower[index + 1]) !== null && lower[index + 2] in MONTH_WORDS) ||
+    MONTHS_BEFORE_NUMBER.has(lower[index + 1] ?? "");
+  const isWeekday = (word: string, index: number) =>
+    word in WEEKDAYS_FULL || (word in WEEKDAYS_SHORT && (!strong || dateNext(index)));
+  const found: Found = { date: null, weekday: null, start: null, end: null, rest: [] };
+  const used = words.map(() => false);
+  let nextWeek = false;
+  let startWord = "";
+  // Een dagnaam en een datum samen ("Tuesday, December 15th"): de datum wint, de dagnaam valt weg.
+  // Daarom kijken de datums hieronder alleen naar found.date.
+  const hasDate = () => found.date !== null || found.weekday !== null;
 
-    if (found.date === null && lower in DAY_WORDS) {
-      found.date = addDays(today, DAY_WORDS[lower]);
+  for (let index = 0; index < words.length; index += 1) {
+    const word = lower[index];
+    const next = lower[index + 1];
+    const take = (count: number) => {
+      for (let step = 0; step < count; step += 1) used[index + step] = true;
+      index += count - 1;
+    };
+
+    const phrase = hasDate() ? undefined : DAY_PHRASES.find((entry) => phraseAt(lower, index, entry.words));
+    if (phrase) {
+      found.date = addDays(today, phrase.days);
+      take(phrase.words.length);
       continue;
     }
-    if (found.date === null && lower in WEEKDAY_WORDS) {
-      found.date = nextWeekday(today, WEEKDAY_WORDS[lower]);
+    // "volgende week vrijdag": alleen als er ook een dagnaam staat, anders blijft het tekst.
+    if (!nextWeek && NEXT_WEEK.some((entry) => phraseAt(lower, index, entry)) && lower.some(isWeekday)) {
+      nextWeek = true;
+      take(2);
       continue;
     }
-    // "14 dec" of "14 december": een getal met een maand erachter.
-    if (found.date === null && /^\d{1,2}$/.test(lower) && next in MONTH_WORDS) {
-      const date = nextDate(today, MONTH_WORDS[next], Number(lower), null);
+    if (!hasDate() && word in DAY_WORDS) {
+      found.date = addDays(today, DAY_WORDS[word]);
+      take(1);
+      continue;
+    }
+    if (!hasDate() && isWeekday(word, index)) {
+      found.weekday = WEEKDAYS_FULL[word] ?? WEEKDAYS_SHORT[word];
+      take(1);
+      continue;
+    }
+    // "14 dec", "16th of December", "3 januari 2027": een getal met een maand erachter.
+    const day = dayNumber(word);
+    if (found.date === null && day !== null) {
+      const of = next === "of" ? 1 : 0;
+      const month = MONTH_WORDS[lower[index + 1 + of]];
+      if (month) {
+        const year = yearWord(lower[index + 2 + of]);
+        const date = nextDate(today, month, day, year);
+        if (date) {
+          found.date = date;
+          take(2 + of + (year === null ? 0 : 1));
+          continue;
+        }
+      }
+    }
+    // "December 16th": de maand voluit, dan het getal.
+    if (found.date === null && MONTHS_BEFORE_NUMBER.has(word) && dayNumber(next) !== null) {
+      const year = yearWord(lower[index + 2]);
+      const date = nextDate(today, MONTH_WORDS[word], dayNumber(next) as number, year);
       if (date) {
         found.date = date;
-        index += 1;
+        take(year === null ? 2 : 3);
         continue;
       }
     }
     if (found.start === null) {
-      const range = readRange(lower);
+      const range = readRange(word);
       if (range) {
         [found.start, found.end] = range;
+        startWord = word;
+        take(1);
         continue;
       }
     }
     if (found.date === null) {
-      const date = readNumericDate(lower, today);
+      const date = readNumericDate(word, today);
       if (date) {
         found.date = date;
+        take(1);
         continue;
       }
     }
-    const time = readTime(lower);
+    const time = readTime(word);
     if (time !== null && found.start === null) {
       found.start = time;
+      startWord = word;
+      take(1);
       continue;
     }
-    // "van 9 tot 17": het tweede uur na "tot" is het einde.
-    if (time !== null && found.end === null && words[index - 1]?.toLowerCase() === "tot") {
+    // "van 9 tot 17", "from 9 to 5pm": het tweede uur na "tot" of "to" is het einde.
+    if (time !== null && found.end === null && END_WORDS.has(lower[index - 1] ?? "")) {
       found.end = time;
+      found.start = pmStart(found.start, startWord, time, word);
+      take(1);
       continue;
     }
-    found.rest.push(word);
   }
+
+  if (found.date === null && found.weekday !== null) {
+    found.date = nextWeek ? addDays(mondayOf(today), 7 + found.weekday) : nextWeekday(today, found.weekday);
+  }
+  found.rest = titleWords(words, lower, used);
   return found;
+}
+
+/**
+ * De woorden die over zijn. Een tussenwoord valt weg als het vlak voor een dag of uur staat,
+ * of voor een ander tussenwoord dat wegvalt ("on the day after tomorrow"). Een los "-" altijd.
+ */
+function titleWords(words: string[], lower: string[], used: boolean[]): string[] {
+  const drop = words.map(() => false);
+  for (let index = words.length - 1; index >= 0; index -= 1) {
+    if (used[index] || !FILLER.has(lower[index])) continue;
+    drop[index] = lower[index] === "-" || used[index + 1] === true || drop[index + 1] === true;
+  }
+  return words.filter((_, index) => !used[index] && !drop[index]);
 }
 
 /** Het sjabloon waarvan de naam vooraan staat, het langste eerst ("Werk Delhaize" voor "Werk"). */
@@ -204,44 +329,40 @@ function findTemplate(rest: string[], templates: QuickTemplate[]): { template: Q
     const same = nameWords.every((word, index) => rest[index].toLowerCase() === word);
     if (same) return { template, used: nameWords.length };
   }
-  // Geen naam gevonden: het woord voor de soort ("training", "werk") kiest het sjabloon van die
-  // soort, maar alleen als er daar precies een van is. Bij twee weten we niet welk je bedoelt.
+  // Geen naam gevonden: het woord voor de soort ("training", "werk", "shift") kiest het sjabloon
+  // van die soort, maar alleen als er daar precies een van is. Bij twee weten we niet welk je bedoelt.
   const kind = rest.length > 0 ? KIND_WORDS[rest[0].toLowerCase()] : undefined;
   const ofKind = kind ? templates.filter((template) => template.kind === kind) : [];
   return ofKind.length === 1 ? { template: ofKind[0], used: 1 } : null;
 }
 
-/** Woorden voor een soort activiteit. "Match" staat er niet bij: dat is vaak ook de naam. */
-const KIND_WORDS: Record<string, ActivityKind> = {
-  werk: "work",
-  werken: "work",
-  shift: "work",
-  training: "training",
-  trainen: "training",
-  wedstrijd: "match",
-};
+/** Staat er een dag of een uur in de tekst? Zo weet de gsm of hij "Wanneer?" moet vragen. */
+export function hasWhen(text: string, today: string): boolean {
+  const found = scan(tidyWords(text), parseDate(today));
+  return found.date !== null || found.start !== null;
+}
 
 /**
  * Leest een snelle invoer. Null als het geen activiteit is: er moet een titel of sjabloon
  * staan, en een dag of een uur. `today` als "2026-12-14".
  */
 export function parseQuickAdd(text: string, today: string, templates: QuickTemplate[]): QuickAdd | null {
-  const words = text.trim().split(/\s+/).filter(Boolean);
+  const words = tidyWords(text);
   if (words.length < 2) return null;
   const found = scan(words, parseDate(today));
   if (found.date === null && found.start === null) return null;
 
-  const rest = found.rest.filter((word) => !FILLER.has(word.toLowerCase()));
+  const rest = found.rest;
   const match = findTemplate(rest, templates);
   const template = match?.template ?? null;
   let titleWords = match ? rest.slice(match.used) : rest;
   if (!template && titleWords.length === 0) return null;
 
-  // Bij een match zijn de woorden na "tegen" de tegenstander, niet de titel.
+  // Bij een match zijn de woorden na "tegen" of "against" de tegenstander, niet de titel.
   let opponent = "";
   const kind = template?.kind ?? "free";
   if (kind === "match") {
-    const against = titleWords.findIndex((word) => word.toLowerCase() === "tegen");
+    const against = titleWords.findIndex((word) => AGAINST.has(word.toLowerCase()));
     const named = against >= 0 ? titleWords.slice(against + 1) : titleWords;
     opponent = named.join(" ");
     titleWords = [];

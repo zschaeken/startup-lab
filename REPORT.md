@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-14: Phone step 1, part 1: one parser for PC and phone, English and dictated text, shared crypto
+- What: the word lists of snelle invoer moved to `lib/quickwords.ts` (Dutch and English side by side). `lib/quickadd.ts` now reads English days, months and day words (today, tomorrow, tonight, day after tomorrow), am and pm ("4pm", "4:30 PM", "from 7 to 9 PM" is 19:00 to 21:00), "next week friday" and "volgende week vrijdag", the kind words work, shift, practice and game, "against" and "vs" for a match, and dictated text (capitals, a full stop or comma after a word, "4 PM" and "16 uur" as two words, "9 - 17", "December 15th", "16th of December"). The three pitfalls of the plan each have their own rule: a filler word ("van", "to", "the") only drops right before a day or an hour, so "back to the future" and "Van Gogh museum" keep their name; a short day ("do", "sun", "wed") is a plain word when a full day name, "tomorrow" or a date is in the sentence, except right before a date ("tue 15 dec"); "to" and "until" end a range like "tot".
+- New, without DOM: `lib/phone/crypto.ts` (HKDF-SHA256, AES-256-GCM with the place of the blob in the check, base64url, the secret from a pairing link), `lib/phone/command.ts` (the add command, the checks with the reasons of the plan, receipts, the agenda copy), `lib/phone/sheet.ts` (the confirm sheet: name, day with the year when it is not this year, "al voorbij", one other reading as a button).
+- Tests: `scripts/sentences.json` with 81 sentences, the RFC 5869 test values, and `scripts/crypto-vectors.json` (made-up secret) with the id, token, hash, key and a sealed blob that Rust must also produce. `npm test` 86 pass (was 72), `npm run check` 0 errors. Ctrl K on the PC uses the same parser, so it also understands English now.
+- Why: one parser for PC and phone (decision 0019), and proof that both sides compute the same bytes before any Rust is written.
+- Files: `src/app/src/lib/quickwords.ts`, `src/app/src/lib/quickadd.ts`, `src/app/src/lib/phone/crypto.ts`, `src/app/src/lib/phone/command.ts`, `src/app/src/lib/phone/sheet.ts`, `src/app/scripts/sentences.json`, `src/app/scripts/crypto-vectors.json`, `src/app/scripts/test-grid.mjs`, `CLAUDE.md`, `REPORT.md`.
+- Not done yet: the twenty sentences that Zjef dictates on a real phone.
+- Next: part 2, the Worker.
+
+---
+
 ## 2026-12-14: Phone plan: everything stays free, so the AI becomes Workers AI
 - Why: Zjef agreed with the plan and the proposals, but said everything must stay free, and asked whether a small AI of our own is possible.
 - Answer: training an own model is not worth it (thousands of example sentences and GPU time for a worse result), a model in the phone's browser is a download of hundreds of MB plus a new package, a model on the PC is heavy. The free route that fits is Workers AI: small open models that Cloudflare runs, called from the Worker we already have through a binding, without a key.

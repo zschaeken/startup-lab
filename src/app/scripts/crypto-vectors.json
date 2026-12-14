@@ -1,0 +1,33 @@
+{
+  "about": "Testwaarden voor de versleuteling. npm test (lib/phone/crypto.ts) en cargo test (hub-core/src/crypto.rs) moeten allebei precies deze bytes geven. Verzonnen geheim, geen echte koppeling.",
+  "rfc5869": [
+    {
+      "ikm": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt": "000102030405060708090a0b0c",
+      "info": "f0f1f2f3f4f5f6f7f8f9",
+      "length": 42,
+      "okm": "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+    },
+    {
+      "ikm": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+      "salt": "",
+      "info": "",
+      "length": 42,
+      "okm": "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+    }
+  ],
+  "pairing": {
+    "secret": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "id": "s-SaD60cgjbq7Ivd0OR9xw",
+    "phone_token": "jYhuDaVl3nU1yYF4pweI8lOcKTfoyuEEWvGSyCrj4Hg",
+    "phone_token_hash": "18ee43ed821753dba9a66634d3f73c80290cf90393aa0ee004bb5fd072e75817",
+    "key": "0aba783f0594acad6d9910d7001a2ab33f2f7353060074d09c27f67717b79f2b"
+  },
+  "seal": {
+    "nonce": "010101010101010101010101",
+    "kind": "cmd",
+    "ref": "test-0001",
+    "plain": "{\"v\":1,\"hello\":\"gsm\"}",
+    "blob": "AQEBAQEBAQEBAQEBAeWFqAYhsI-KU2wjUr41EPJ09GhET1rEb2cLgqTqB6P-tGD7x-Q"
+  }
+}
