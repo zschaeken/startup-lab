@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-14: Phone app: a casual headline on the home screen (not deployed)
+- Why: Zjef did not want "Wat wil je toevoegen?" as the headline, but something loose like "what's up".
+- What: the headline above the input is now "Hey, wat komt eraan?". The field keeps its plain name "Wat wil je toevoegen?" for a screen reader. Service worker `VERSION` is `onefold-gsm-3`.
+- Check: `npm run check:phone` 12 steps pass, `npm run check` 0 errors. Not seen on a real phone.
+- Files: `src/app/src/phone/Compose.svelte`, `public/sw.js`, `site/gsm/`, `REPORT.md`.
+
+---
+
 ## 2026-12-14: Phone app: new home screen, the input field is the main thing (not deployed)
 - Why: Zjef found the first screen wrong: the input sat small at the bottom and the list of added things took the page. He asked for the input in the middle as the main thing, and the list as a dropdown or tab.
 - What: the home screen of the phone app is rebuilt. A small bar with the logo and the settings button. In the upper middle: today's date, the question "Wat wil je toevoegen?" and one big card with the text field (19 px), a line "Dicteren kan via je toetsenbord" and the round button. Under the card two example chips (with your own sjablonen when the PC sent them): a tap only fills the field. The list is gone from the page: at the bottom one row "Laatst toegevoegd" shows the last thing with its status and "Alle 2". A tap opens the sheet "Toegevoegd" (`History.svelte`) with everything of the last seven days.

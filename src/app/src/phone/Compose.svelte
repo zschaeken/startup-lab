@@ -94,7 +94,9 @@
 
 <section class="compose">
   <p class="date">{longDay(parseDate(today))}</p>
-  <h1>Wat wil je toevoegen?</h1>
+  <!-- Losjes, zoals een vriend het vraagt (Zjef, 2026-12-14). Het veld zelf houdt zijn
+       duidelijke naam voor een schermlezer. -->
+  <h1>Hey, wat komt eraan?</h1>
 
   <form
     class="card"
