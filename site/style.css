@@ -486,7 +486,8 @@ details strong {
 /* ---- Privacy ---- */
 .privacy {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  /* Vier kaarten: twee op twee. */
+  grid-template-columns: repeat(2, 1fr);
   gap: 14px;
   margin-top: 32px;
 }
