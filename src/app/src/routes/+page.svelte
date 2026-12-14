@@ -13,6 +13,7 @@
   import CountdownDialog from "#lib/CountdownDialog.svelte";
   import ExamDialog from "#lib/ExamDialog.svelte";
   import StudyDialog from "#lib/StudyDialog.svelte";
+  import PhoneDialog from "#lib/PhoneDialog.svelte";
   import { parsePeriod, periodJson, periodLabel, weeksToLoad, type ExamPeriod } from "#lib/exams.ts";
   import { studyInput, type Proposal } from "#lib/study.ts";
   import CardSetupDialog, { type SetupKind, type SetupValues } from "#lib/CardSetupDialog.svelte";
@@ -76,6 +77,8 @@
     MonthView,
     NewsFeed,
     Overview,
+    PhoneSync,
+    PhoneView,
     Place,
     Selection,
     SettingsCategory,
@@ -117,6 +120,9 @@
   let examWeeks = $state.raw<WeekView[]>([]);
   let examEdit = $state(false);
   let studyOpen = $state(false);
+  // Onefold op je gsm: de gekoppelde gsm's (zonder geheim) en het venster om te koppelen.
+  let phones = $state.raw<PhoneView[]>([]);
+  let phoneOpen = $state(false);
   // Kaarten met iets van buiten: openbaar vervoer en eigen feeds.
   let travelView = $state.raw<TravelView | null>(null);
   let cardFeeds = $state.raw<CardFeedView[] | null>(null);
@@ -266,7 +272,7 @@
   // Er staat een venster of popover open. Dan zijn sneltoetsen en Escape voor dat venster.
   const modalOpen = $derived(
     Boolean(
-      selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || countdownEdit || examEdit || studyOpen || setupKind || templateEdit || trashOpen,
+      selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || countdownEdit || examEdit || studyOpen || phoneOpen || setupKind || templateEdit || trashOpen,
     ),
   );
 
@@ -842,6 +848,31 @@
     });
   }
 
+  // ---- Onefold op je gsm ----
+
+  async function loadPhones() {
+    phones = (await call<PhoneView[]>("load_phones")) ?? phones;
+  }
+
+  // Bij het openen en elke minuut (in refresh). Zonder gekoppelde gsm vragen we Rust niet eens:
+  // dan gaat er niets naar de server.
+  async function syncPhones() {
+    if (phones.length === 0) return;
+    const result = await call<PhoneSync>("phone_sync");
+    if (!result) return;
+    if (result.removed.length > 0) await loadPhones();
+    if (result.arrived.length === 0) return;
+    await Promise.all([agendaChanged(), loadPhones()]);
+    const keys = result.arrived.flatMap((entry) => entry.keys);
+    const first = result.arrived[0].summary;
+    const more = result.arrived.length - 1;
+    offerUndo(more === 0 ? `Van je gsm: ${first}` : `Van je gsm: ${first} en nog ${more}`, async () => {
+      let ok = true;
+      for (const item of keys) ok = (await done("trash_item", { item, following: false })) && ok;
+      return ok;
+    });
+  }
+
   async function runUndo() {
     const undo = agendaUndo;
     if (!undo) return;
@@ -977,7 +1008,7 @@
     // Een nieuwe dag: "deze week" en "vandaag" schuiven op, dus alles opnieuw laden.
     if (dateText(now) !== before) agendaChanged();
     // Ook de kaart Agenda's, anders blijft daar "net nu" staan terwijl de zijbalk verder telt.
-    await Promise.all([loadOverview(), loadFeeds()]);
+    await Promise.all([loadOverview(), loadFeeds(), syncPhones()]);
     if (overview?.needs_sync) await syncNow();
   }
 
@@ -1143,6 +1174,7 @@
     else if (id === "exams") examEdit = true;
     else if (id === "study") openStudy();
     else if (id === "mini") call("open_mini");
+    else if (id === "phone") phoneOpen = true;
     else if (id === "settings") openSettings();
   }
 
@@ -1227,6 +1259,8 @@
     loadExtras();
     loadCardFeeds();
     loadTemplates();
+    // Een keer bij het openen: wat de gsm stuurde terwijl de app dicht was.
+    loadPhones().then(syncPhones);
     refresh();
     // Op de minuut zelf, zodat de klok en de rode "nu"-lijn niet tot een minuut achterlopen.
     return everyMinute(refresh);
@@ -1262,6 +1296,8 @@
         onstyle={(next) => (appearance = next)}
         {bgMove}
         onbgmove={setBgMove}
+        {phones}
+        onphone={() => (phoneOpen = true)}
       />
       {/if}
 
@@ -1502,6 +1538,10 @@
 
 {#if countdownEdit}
   <CountdownDialog value={parseCountdowns(extras?.countdown ?? null)} {now} onclose={() => (countdownEdit = false)} onsave={saveCountdowns} />
+{/if}
+
+{#if phoneOpen}
+  <PhoneDialog {phones} today={todayText} onclose={() => (phoneOpen = false)} onchanged={loadPhones} />
 {/if}
 
 {#if examEdit}

@@ -10,7 +10,7 @@
   import { shrinkPhoto } from "./photo.ts";
   import { ACCENTS } from "./accent.ts";
   import { revealItemInDir } from "@tauri-apps/plugin-opener";
-  import type { Appearance, FeedRow, SettingsCategory, Template } from "./types.ts";
+  import type { Appearance, FeedRow, PhoneView, SettingsCategory, Template } from "./types.ts";
 
   // Instellingen v2 (Figma "5. Instellingen"): een eigen navigatie in plaats van de zijbalk,
   // met zoeken en vaste categorieen. Een nieuwe instelling wordt een rij in een bestaande
@@ -29,6 +29,8 @@
     onstyle,
     bgMove,
     onbgmove,
+    phones,
+    onphone,
   }: {
     category: SettingsCategory;
     feeds: FeedRow[];
@@ -48,6 +50,10 @@
     /** Proef: de foto schuift mee met de muis. De pagina onthoudt de keuze. */
     bgMove: boolean;
     onbgmove: (on: boolean) => void;
+    /** Gekoppelde gsm's, zonder geheim. */
+    phones: PhoneView[];
+    /** Opent het venster "Onefold op je gsm". */
+    onphone: () => void;
   } = $props();
 
   const CATEGORIES: { id: SettingsCategory; label: string; icon: IconName }[] = [
@@ -72,6 +78,7 @@
   const FIXED_ROWS: SearchRow[] = [
     { category: "algemeen", title: `${APP_NAME} openen als je je aanmeldt`, hint: "Opstarten met Windows of macOS" },
     { category: "algemeen", title: "Op de achtergrond bijwerken", hint: "Elk uur je agenda's ophalen, ook als de app dicht is" },
+    { category: "algemeen", title: `${APP_NAME} op je gsm`, hint: "Gsm koppelen: activiteiten toevoegen vanaf je gsm" },
     { category: "algemeen", title: "Back-up maken", hint: "Een kopie van alles in Documenten" },
     { category: "algemeen", title: "Back-up terugzetten", hint: "Een vorige kopie terugzetten" },
     { category: "weergave", title: "Achtergrond", hint: "Effen of een eigen foto" },
@@ -168,6 +175,15 @@
       switchBusy = false;
     }
   }
+
+  // ---- Gsm ----
+  const phoneCount = $derived(phones.filter((phone) => phone.claimed).length);
+  const phoneNames = $derived(
+    phones
+      .filter((phone) => phone.claimed)
+      .map((phone) => phone.name)
+      .join(", "),
+  );
 
   // ---- Back-up ----
   type BackupInfo = { name: string; size_kb: number; usable: boolean };
@@ -417,6 +433,23 @@
           </label>
         </div>
         {#if switchProblem}<p class="problem">{switchProblem}</p>{/if}
+
+        <h3>Gsm</h3>
+        <div class="group">
+          <div class="row">
+            <span class="text">
+              <span class="row-title">{APP_NAME} op je gsm</span>
+              <span class="hint">
+                {#if phoneCount === 0}
+                  Typ of spreek een activiteit in op je gsm, je pc zet ze in je agenda. Versleuteld, zonder account.
+                {:else}
+                  {phoneCount === 1 ? "Een gsm gekoppeld" : `${phoneCount} gsm's gekoppeld`}: {phoneNames}.
+                {/if}
+              </span>
+            </span>
+            <button class="btn small" onclick={onphone}>{phoneCount === 0 ? "Koppelen" : "Beheren"}</button>
+          </div>
+        </div>
 
         <h3>Back-up</h3>
         <div class="group">

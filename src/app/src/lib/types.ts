@@ -226,3 +226,29 @@ export type Fetched = {
 
 /** De namen waaronder een kaart een eigen tekst bewaart (cards::CARD_NAMES in Rust). */
 export type CardDataName = "countdown" | "notes" | "hours" | "todo" | "savings" | "travel" | "exams";
+
+// ---- Onefold op je gsm (hub-core/src/phone.rs) ----
+
+/** Een gekoppelde gsm zoals het venster hem ziet: nooit het geheim of het token. */
+export type PhoneView = {
+  id: string;
+  name: string;
+  /** "2026-12-14T15:00:00", lokale tijd. */
+  paired_at: string;
+  /** Heeft de gsm de QR-code al gebruikt? */
+  claimed: boolean;
+  /** De laatste dag dat de gsm bij de server was, "2026-12-14". */
+  last_seen: string | null;
+  /** De laatste vijf opdrachten, de nieuwste eerst. */
+  recent: { at: string; ok: boolean; summary: string }[];
+};
+
+/** De QR-code als een SVG-pad: viewBox 0 0 size size. */
+export type NewPairing = { id: string; qr: { size: number; path: string } };
+
+/** Wat een ronde van `phone_sync` opleverde. */
+export type PhoneSync = {
+  arrived: { summary: string; keys: string[] }[];
+  /** Namen van gsm's die aan de andere kant ontkoppeld zijn. */
+  removed: string[];
+};

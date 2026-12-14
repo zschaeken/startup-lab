@@ -66,6 +66,7 @@ export const ICONS = {
   flag: ["M5 21V4", "M5 4h11l-2.5 4.5L16 13H5"],
   info: ["M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18", "M12 11v5.5", "M12 7.5h.01"],
   lock: ["M6 11h12v9H6z", "M8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"],
+  phone: ["M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M10.5 18h3"],
 
   // Een afgevinkte taak (takenlijst, deadline die klaar is).
   check: ["m5 12.5 4.5 4.5L19 7.5"],

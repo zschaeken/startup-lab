@@ -6,7 +6,9 @@
 //   full (standaard), late, many, empty, welcome, failed, syncfail, savefail
 //   show: een nette week zonder randgevallen, voor schermbeelden (de downloadpagina in site/)
 // Met `&photo=soft` of `&photo=clear` erbij krijgt de demo een getekende foto als achtergrond.
-import type { ActivityKind, CardFeedView, ColorName, DayView, FeedRow, Link, NewsItem, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
+// Met `&phone=paired` is er al een gekoppelde gsm met een paar opdrachten, met `&phone=arrive`
+// stuurt een gekoppelde gsm meteen bij het openen een opdracht.
+import type { ActivityKind, CardFeedView, ColorName, DayView, FeedRow, Link, NewsItem, PhoneView, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
 
 const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
 
@@ -748,6 +750,24 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       if (scenario() === "savefail") throw "het einduur moet na het beginuur liggen";
       updateActivity(Number(args.id), args.edit as Args);
       return null;
+    case "load_phones":
+      return structuredClone(phones);
+    case "pair_phone":
+      return pairPhone();
+    case "phone_status":
+      return phoneStatus(String(args.id));
+    case "rename_phone": {
+      const name = String(args.name ?? "").trim();
+      if (!name) throw "Geef je gsm een naam.";
+      const phone = phones.find((entry) => entry.id === args.id);
+      if (phone) phone.name = name;
+      return null;
+    }
+    case "unpair_phone":
+      phones = phones.filter((entry) => entry.id !== args.id);
+      return null;
+    case "phone_sync":
+      return phoneSync();
     case "add_feed":
       throw "dit is geen Canvas-link. Kopieer de link onder Kalenderfeed";
     case "add_link":
@@ -1021,4 +1041,97 @@ export function installMock() {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
   };
   target.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+}
+
+// ---- Onefold op je gsm ----
+// Koppelen in de demo: na twee vragen van het venster (zes seconden) "scant" de gsm de code, en
+// bij de volgende ronde van de minuut komt er een verzonnen opdracht binnen, echt in de agenda.
+
+const phoneDemo = new URLSearchParams(location.search).get("phone");
+let phones: PhoneView[] =
+  phoneDemo === "arrive"
+    ? [{ id: "demo-gsm-1", name: "iPhone", paired_at: `${dayFromNow(-3)}T19:02:00`, claimed: true, last_seen: dayFromNow(0), recent: [] }]
+    : phoneDemo === "paired"
+    ? [
+        {
+          id: "demo-gsm-1",
+          name: "iPhone",
+          paired_at: `${dayFromNow(-3)}T19:02:00`,
+          claimed: true,
+          last_seen: dayFromNow(0),
+          recent: [
+            { at: `${dayFromNow(0)}T08:12:00`, ok: true, summary: phoneSummary("Tandarts", dayFromNow(2), "14:30") },
+            { at: `${dayFromNow(-1)}T17:40:00`, ok: true, summary: phoneSummary("Werk", dayFromNow(4), "09:00") },
+            { at: `${dayFromNow(-2)}T12:05:00`, ok: false, summary: "Niet toegevoegd: intussen veranderd op je pc" },
+          ],
+        },
+      ]
+    : [];
+let phoneAsked = 0;
+let phoneDelivered = false;
+
+function pairPhone() {
+  phones = phones.filter((entry) => entry.claimed);
+  if (phones.length >= 3) throw "Je kan hoogstens drie gsm's koppelen. Ontkoppel er eerst een.";
+  const id = `demo-gsm-${Date.now()}`;
+  const taken = new Set(phones.map((entry) => entry.name));
+  const name = taken.has("Gsm") ? `Gsm ${phones.length + 1}` : "Gsm";
+  phones.push({ id, name, paired_at: `${dayFromNow(0)}T${timeText(new Date().getHours() * 60 + new Date().getMinutes())}:00`, claimed: false, last_seen: null, recent: [] });
+  phoneAsked = 0;
+  return { id, qr: demoQr(id) };
+}
+
+function phoneStatus(id: string) {
+  const phone = phones.find((entry) => entry.id === id);
+  if (!phone) return null;
+  phoneAsked += 1;
+  if (phoneAsked >= 2) {
+    phone.claimed = true;
+    phone.last_seen = dayFromNow(0);
+  }
+  return structuredClone(phone);
+}
+
+function phoneSync() {
+  const phone = phones.find((entry) => entry.claimed && entry.recent.length === 0);
+  if (!phone || phoneDelivered) return { arrived: [], removed: [] };
+  phoneDelivered = true;
+  const date = dayFromNow(2);
+  const keys = addActivities({ title: "Doomsdag movie", date, start_time: "16:00", end_time: "17:00", template_id: null });
+  const summary = phoneSummary("Doomsdag movie", date, "16:00");
+  phone.recent.unshift({ at: `${dayFromNow(0)}T${timeText(new Date().getHours() * 60 + new Date().getMinutes())}:00`, ok: true, summary });
+  return { arrived: [{ summary, keys }], removed: [] };
+}
+
+/** Zoals `summary` in phone.rs: "Doomsdag movie, wo 16 dec 16:00". */
+function phoneSummary(name: string, date: string, start: string): string {
+  const day = new Date(`${date}T12:00:00`);
+  const weekday = ["zo", "ma", "di", "wo", "do", "vr", "za"][day.getDay()];
+  const month = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"][day.getMonth()];
+  return `${name}, ${weekday} ${day.getDate()} ${month}${start ? ` ${start}` : ""}`;
+}
+
+/**
+ * Een plaatje dat op een QR-code lijkt (de drie hoeken en verzonnen vakjes), voor schermbeelden.
+ * Een camera leest het niet: de echte code maakt Rust met qrcodegen.
+ */
+function demoQr(seed: string) {
+  const size = 29;
+  const dark = (x: number, y: number): boolean => {
+    for (const [cx, cy] of [[0, 0], [size - 7, 0], [0, size - 7]]) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx >= -1 && dx <= 7 && dy >= -1 && dy <= 7) {
+        const ring = Math.max(Math.abs(dx - 3), Math.abs(dy - 3));
+        return ring !== 2 && ring <= 3;
+      }
+    }
+    if (x === 6 || y === 6) return (x + y) % 2 === 0;
+    let hash = 0;
+    for (const char of `${seed}:${x}:${y}`) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+    return hash % 7 < 3;
+  };
+  let path = "";
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (dark(x, y)) path += `M${x + 4},${y + 4}h1v1h-1z`;
+  return { size: size + 8, path };
 }

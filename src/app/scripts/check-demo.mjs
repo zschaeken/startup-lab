@@ -475,6 +475,53 @@ try {
     expect((await count(".sidebar, .start, .calendar")) === 0, "het kleine venster laadt de hele app");
   });
 
+  // ---- Onefold op je gsm ----
+  await step("Gsm koppelen: Ctrl K, QR-code, de gsm claimt, naam geven, rij in Instellingen", async () => {
+    await b.go(URL);
+    await sleep(1500);
+    await fill(".search input", "gsm");
+    await sleep(500);
+    expect(await has(".results .result", "Gsm koppelen"), "de actie Gsm koppelen staat niet in de zoekbalk");
+    await key("Enter", 13);
+    await sleep(800);
+    expect(await has(".phone-dialog h2", "op je gsm"), "het venster opent niet");
+    expect(await has(".phone-dialog .intro", "versleuteld"), "het venster zegt niet wat er naar de server gaat");
+    await clickOn(".phone-dialog .btn.primary", "Gsm koppelen", 800);
+    expect((await count(".phone-dialog svg.qr path")) === 1, "geen QR-code");
+    expect(await has(".phone-dialog .wait", "tien minuten"), "geen wachtregel bij de QR-code");
+    // Het venster vraagt om de drie seconden. De demo claimt bij de tweede vraag.
+    await sleep(7000);
+    expect(await has(".phone-dialog .done", "Gekoppeld"), "het venster ziet de gsm niet: " + (await b.ev(`document.querySelector(".phone-dialog")?.innerText`)));
+    expect((await count(".phone-dialog svg.qr")) === 0, "de QR-code blijft staan na het koppelen");
+    await fill(".phone-dialog input.name", "iPhone van Zjef");
+    await b.ev(`document.querySelector(".phone-dialog input.name").blur()`);
+    await sleep(600);
+    await clickOn(".phone-dialog .dialog-foot .btn", "Sluiten", 600);
+    await clickOn(".sidebar button, nav button, aside button", "Instellingen", 900);
+    await clickOn(".settings nav button, .settings button", "Algemeen", 800);
+    expect(await has(".row .hint", "iPhone van Zjef"), "de rij in Instellingen toont de gsm niet");
+    await clickOn(".row .btn", "Beheren", 800);
+    await clickOn(".phone-dialog .btn", "Ontkoppelen", 300);
+    await clickOn(".phone-dialog .btn", "Zeker? Ontkoppelen", 800);
+    expect((await count(".phone-dialog .phone")) === 0, "ontkoppelen haalt de gsm niet weg");
+    await key("Escape", 27);
+    await sleep(500);
+    expect(await has(".row .btn", "Koppelen"), "de rij zegt niet weer Koppelen");
+  });
+
+  await step("Van je gsm: een opdracht komt binnen, staat in de agenda en gaat weg met ongedaan maken", async () => {
+    await b.go(URL + "&phone=arrive");
+    await sleep(2000);
+    expect(await has(".undo-row", "Van je gsm: Doomsdag movie"), "geen balk Van je gsm: " + (await b.ev(`document.querySelector(".undo-row")?.innerText ?? "geen balk"`)));
+    await openAgenda();
+    const shown = async () => (await blocks()).some((label) => label.includes("Doomsdag movie"));
+    // Twee dagen verder kan in de volgende week vallen: dan bladeren.
+    if (!(await shown())) await key("ArrowRight", 39), await sleep(900);
+    expect(await shown(), "de activiteit van de gsm staat niet in de agenda");
+    await clickOn(".undo-row button", "Ongedaan maken", 900);
+    expect(!(await shown()), "ongedaan maken haalt de activiteit niet weg");
+  });
+
   await step("Nieuwe kaarten: spaardoel, je week, openbaar vervoer en feed", async () => {
     await b.go(URL + "&cards=savings,overview,travel,feed:1");
     await sleep(1800);
