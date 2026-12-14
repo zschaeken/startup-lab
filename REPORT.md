@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-14: Build with the bus card installed
+- What: release build of commit 2437a03 (setup 2,32 MB, program 6,18 MB), installed with `scripts\install-local.cmd` through Explorer. Has the bus card and no GitHub card anymore.
+- Checked: setup exit code 0, the installed program has the size of the build, no "LET OP" line, the app runs from `%LOCALAPPDATA%\Onefold\hub-app.exe`, the task "Onefold bijwerken" still points there. The app was not open, so taskkill found nothing (normal).
+- Not checked: the bus card in the installed app itself (Zjef tries it).
+- Why: Zjef asked to build and install.
+- Files: `REPORT.md`, `CLAUDE.md`.
+
+---
+
 ## 2026-12-14: Bus route live with the De Lijn key
 - What: Zjef set the secret `DELIJN_KEY` himself (`wrangler secret put` in his terminal). The Worker is deployed (`npx wrangler@4 deploy`, the site files were the same as live, so only the bus route was new). Raw De Lijn answers read through `wrangler dev --remote` with a temporary script (deleted again): the shape of pydelijn is right. Fixes: the search gives no municipality (the stop list hides the empty part), 16 search hits instead of 8 (a big station has many platforms).
 - Checked live: `/api/bus/haltes?q=leuven station` gives the platforms of Leuven Station, `/api/bus/vertrek?halte=306086` gives lines 42, 40, 44, 520 with live and scheduled times. The download page still answers 200.
