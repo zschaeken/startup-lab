@@ -13,6 +13,19 @@ Format:
 
 ---
 
+## 2026-12-14: Plan for Onefold on the phone (decision 0019, nothing built)
+- Why: Zjef wants a phone web app (PWA on the home screen) in which he types or dictates "wednesday doomsdag movie 16h" and it lands in the agenda on the PC, later also questions and changes. This session was the plan and the design only: no app code, no deploy, no secret, no D1 database.
+- Zjef's choices (asked first, all three as advised): agenda data may go to the server end-to-end encrypted, rules first with AI as an opt-in in step 3, pick-up every minute while the window is on screen plus the hourly `--sync` task.
+- What: `docs/product/phone-plan.md` (Dutch): the three parts (phone app in `site/gsm/`, Worker paths `/api/gsm/...` with three D1 tables, `hub-core/src/phone.rs`), pairing by QR code without accounts, the three secrets and who may do what, unpairing and a lost phone, the command model with examples and what happens when something is unclear, the parser (one `quickadd.ts` for PC and phone, English words, three pitfalls), where AI comes in and what it costs, voice, the free limits, the privacy text for the download page, three build steps with files, checks and what "done" means, what stays forbidden, and the open points.
+- Checked today, with sources at the bottom of the plan: the Cloudflare limits (Workers and D1 pages), the Claude API prices (Haiku 5.5 $0.10 and $0.50 per million tokens, Sonnet 5.5 $2 and $10, Opus 5.5 $4 and $20), Anthropic's retention of API data (30 days), that speech recognition is not available in home screen web apps on iPhone (WebKit bug 225298, "RESOLVED LATER", last touched 2025-03-01), that the app has no AES today (`ureq` uses native-tls, `Cargo.lock` only has `sha2` and `getrandom`), that the crate `qrcodegen` has no dependencies, and that Node 24 on this laptop has `node:sqlite` for Worker tests without a new package.
+- Not checked (listed in section 10 of the plan): whether an iPhone keeps the `#` part of the link on the home screen, how long home screen storage lives on iPhone, how dictation writes hours in Dutch, a rate limit on the pairing path, the token counts behind the AI cost (an estimate), what the GDPR asks.
+- Corrected: in the question to Zjef I wrote "about 400 users" for the free limit. That counted only the PC. With the phone's own requests it is about 300 requests per user per day, so about 330 users. The plan has the right number.
+- Needs Zjef's yes before step 1: crate `aes-gcm`, HKDF as crates or own code, QR code as crate `qrcodegen` or own code, creating the D1 database and deploying, the theme of the phone app, committing the built phone app in `site/gsm/`.
+- Files: `docs/product/phone-plan.md`, `docs/decisions/0019-phone-app.md`, `docs/product/ideas-prompt.md` (a note that round 5 changed), `CLAUDE.md`, `REPORT.md`.
+- Next: Zjef reads the plan and answers the six open points, then step 1.
+
+---
+
 ## 2026-12-14: Long stop names are never cut on the Openbaar vervoer card (build of 18:07 installed)
 - Why: Zjef asked to fix the cut stop name ("Geel Weg naar Thomas M...") on the card of 3 cells wide.
 - What: the boarding row of a low, narrow card gives the stop two lines (hour and track stay on the first). In the timeline a stop name or direction wraps to as many lines as needed at every width (the list scrolls anyway), and a row grows with it (`min-height: auto`). "12 min" never breaks between the number and "min" (a hard space in `heading`, `travel.ts`).

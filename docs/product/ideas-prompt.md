@@ -29,6 +29,10 @@ Per ronde één commit per idee, en na elke ronde schermfoto's naar Zjef.
 | 4 | Bewegende achtergrond (alleen een proef met meting) | middel | nee |
 | 5 | Gsm-agenda die vanzelf bijwerkt (optioneel) | middel | ja, Cloudflare |
 
+**Ronde 5 is veranderd (2026-12-14, beslissing 0019):** het wordt geen `.ics`-link maar een web-app op
+je gsm die opdrachten naar de pc stuurt. Het plan staat in `docs/product/phone-plan.md`. Idee 18 in de
+prompt hieronder is daardoor vervangen.
+
 **Al nagekeken (2026-12-14):**
 - `webcal://`-links (iCloud) worden al omgezet naar `https://` (`feeds.rs`, `fetch.rs`). Voor Google en
   iCloud ontbreekt alleen de uitleg.
