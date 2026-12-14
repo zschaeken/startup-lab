@@ -3,59 +3,17 @@
 // De versleuteling is die van de app zelf (src/app/src/lib/phone/crypto.ts), zodat de proef ook
 // nagaat dat er in de database niets leesbaars staat.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { LIMITS, cleanUp, handleGsm } from "./gsm.js";
 import worker from "./index.js";
+import { fakeD1 } from "./fake-d1.mjs";
 import * as phoneCrypto from "../src/app/src/lib/phone/crypto.ts";
 
-const SCHEMA = readFileSync(new URL("./schema.sql", import.meta.url), "utf8");
 const BASE = "https://onefold.zschaeken.com";
 /** Maandag 14 december 2026, 15:00 UTC. */
 const T0 = Date.UTC(2026, 11, 14, 15, 0, 0);
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
-
-/** Een D1-database zoals de Worker ze ziet, maar in het geheugen. */
-function fakeD1() {
-  const sqlite = new DatabaseSync(":memory:");
-  sqlite.exec(SCHEMA);
-  const statement = (sql, args = []) => ({
-    bind: (...values) => statement(sql, values),
-    async first(column) {
-      const row = sqlite.prepare(sql).get(...args);
-      if (!row) return null;
-      return column ? row[column] : { ...row };
-    },
-    async all() {
-      return { results: sqlite.prepare(sql).all(...args).map((row) => ({ ...row })) };
-    },
-    async run() {
-      const result = sqlite.prepare(sql).run(...args);
-      return { meta: { changes: Number(result.changes), last_row_id: Number(result.lastInsertRowid) } };
-    },
-    runNow() {
-      return sqlite.prepare(sql).run(...args);
-    },
-  });
-  return {
-    sqlite,
-    prepare: (sql) => statement(sql),
-    // D1 voert een batch uit als één transactie.
-    async batch(statements) {
-      sqlite.exec("BEGIN");
-      try {
-        const out = statements.map((item) => item.runNow());
-        sqlite.exec("COMMIT");
-        return out;
-      } catch (err) {
-        sqlite.exec("ROLLBACK");
-        throw err;
-      }
-    },
-  };
-}
 
 /** Pc en gsm met een koppeling, zoals Rust en de gsm-app ze maken. */
 async function newPeople() {

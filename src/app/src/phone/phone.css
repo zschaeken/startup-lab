@@ -1,0 +1,29 @@
+/* Wat op de gsm anders is dan in de app op de pc (theme.css geeft de kleuren en knoppen). */
+html,
+body {
+  height: auto;
+  min-height: 100%;
+  overflow: auto;
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button,
+textarea,
+input {
+  touch-action: manipulation;
+}
+
+.btn {
+  border-radius: 12px;
+}
+
+.input {
+  font-size: 16px;
+}
+
+/* In donker is de pagina zwart: een donkerder waas valt dan nog op. */
+:root[data-theme="dark"] .backdrop {
+  background: rgb(0 0 0 / 0.6);
+}

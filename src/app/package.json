@@ -15,6 +15,9 @@
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "test": "node scripts/test-grid.mjs && node --no-warnings ../../worker/test.mjs",
     "check:demo": "node scripts/check-demo.mjs",
+    "dev:phone": "vite --config vite.phone.config.js",
+    "build:phone": "vite build --config vite.phone.config.js",
+    "check:phone": "npm run build:phone && node --no-warnings scripts/check-phone.mjs",
     "check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
     "tauri": "tauri"
   },

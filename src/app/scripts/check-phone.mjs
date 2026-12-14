@@ -1,0 +1,312 @@
+// Kijkt de gsm-app na (npm run check:phone, bouwt eerst site/gsm/). Zonder internet en zonder
+// Cloudflare: een kleine server hier serveert site/gsm/ en stuurt /api/gsm/ naar de echte
+// worker/gsm.js, met D1 nagebootst in node:sqlite. Dit script speelt zelf de pc (met dezelfde
+// versleuteling als Rust) en bestuurt een onzichtbare Edge met het scherm van een gsm.
+//
+// Het telt elke vraag van de gsm: typen en het blad openen mogen niets versturen, alleen een tik
+// op Toevoegen. Schermbeelden (licht en donker) komen in de map uit het eerste argument, of in
+// %TEMP%\onefold-phone.
+import { createServer } from "node:http";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { extname, join, normalize } from "node:path";
+import { fileURLToPath } from "node:url";
+import { open as openEdge, sleep } from "./edge.mjs";
+import { handleGsm } from "../../../worker/gsm.js";
+import { fakeD1 } from "../../../worker/fake-d1.mjs";
+import { derivePairing, openJson, randomBytes, sealJson, sha256Hex, toB64url } from "../src/lib/phone/crypto.ts";
+import { checkCommand } from "../src/lib/phone/command.ts";
+
+const SITE = fileURLToPath(new URL("../../../site/gsm/", import.meta.url));
+const SHOTS = process.argv[2] ?? join(tmpdir(), "onefold-phone");
+const PORT = 4176;
+const HOST = `http://127.0.0.1:${PORT}`;
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+
+if (!existsSync(join(SITE, "index.html"))) {
+  console.log("FOUT  site/gsm/ is niet gebouwd: npm run build:phone");
+  process.exit(1);
+}
+mkdirSync(SHOTS, { recursive: true });
+
+// ---- De server: bestanden en de echte Worker ----
+const env = { DB: fakeD1() };
+const calls = [];
+// De ids van de opdrachten die de server kreeg: een per tik op Toevoegen.
+const commandIds = new Set();
+
+const server = createServer(async (req, res) => {
+  const url = new URL(req.url, HOST);
+  if (url.pathname.startsWith("/api/")) {
+    calls.push(`${req.method} ${url.pathname}`);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    if (url.pathname === "/api/gsm/opdracht") commandIds.add(JSON.parse(Buffer.concat(chunks).toString()).id);
+    const answer = await handleGsm(
+      new Request(`https://onefold.zschaeken.com${req.url}`, {
+        method: req.method,
+        headers: req.headers,
+        body: chunks.length ? Buffer.concat(chunks) : undefined,
+      }),
+      env,
+    );
+    res.writeHead(answer.status, Object.fromEntries(answer.headers));
+    return res.end(Buffer.from(await answer.arrayBuffer()));
+  }
+  if (url.pathname === "/gsm") return res.writeHead(301, { Location: "/gsm/" }).end();
+  const relative = url.pathname.replace(/^\/gsm\//, "") || "index.html";
+  const file = normalize(join(SITE, relative));
+  if (!url.pathname.startsWith("/gsm/") || !file.startsWith(normalize(SITE)) || !existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+  res.end(readFileSync(file));
+});
+await new Promise((resolve) => server.listen(PORT, "127.0.0.1", resolve));
+
+// ---- De pc ----
+const secret = randomBytes(32);
+const pc = await derivePairing(secret, true);
+const pcToken = toB64url(randomBytes(32));
+const pcAuth = `Bearer ${pc.id}.${pcToken}`;
+let pcSeq = 0;
+let copyVersion = 0;
+
+async function pcAsk(method, path, body) {
+  const request = new Request(`https://onefold.zschaeken.com/api/gsm${path}`, {
+    method,
+    headers: { Authorization: pcAuth, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const answer = await handleGsm(request, env);
+  return { status: answer.status, body: await answer.json() };
+}
+
+/** Een ronde van de pc, zoals phone.rs: opdrachten ophalen, nakijken, bewijzen en kopie terug. */
+async function pcRound() {
+  const got = await pcAsk("GET", `/pc?na=${pcSeq}`);
+  const receipts = [];
+  const commands = [];
+  for (const item of got.body.opdrachten) {
+    pcSeq = Math.max(pcSeq, item.seq);
+    const checked = checkCommand(await openJson(pc.key, pc.id, "cmd", item.id, item.blob), new Date());
+    if (checked.ok) commands.push(checked.command);
+    const receipt = checked.ok
+      ? { v: 1, of: item.id, ok: true, keys: [`activity:${100 + receipts.length}`] }
+      : { v: 1, of: item.id, ok: false, why: checked.why };
+    receipts.push({ id: item.id, blob: await sealJson(pc.key, pc.id, "rcp", item.id, receipt) });
+  }
+  copyVersion += 1;
+  const copy = {
+    v: 1,
+    version: copyVersion,
+    made: new Date().toISOString().slice(0, 19),
+    kinds: ["add"],
+    templates: [
+      { id: 1, name: "Werk", kind: "work", start_time: "09:00", end_time: "17:00" },
+      { id: 2, name: "Training", kind: "training", start_time: null, end_time: null },
+      { id: 3, name: "Match", kind: "match", start_time: null, end_time: null },
+    ],
+  };
+  const kopie = { versie: copyVersion, blob: await sealJson(pc.key, pc.id, "snap", String(copyVersion), copy) };
+  await pcAsk("POST", "/pc", { bewijzen: receipts, kopie });
+  return { claimed: got.body.geclaimd, commands };
+}
+
+// ---- De gsm ----
+let failed = 0;
+const b = await openEdge(join(tmpdir(), "onefold-phone-edge"), 390, 844);
+const q = JSON.stringify;
+await b.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+await b.send("Emulation.setUserAgentOverride", {
+  userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+});
+// Geen internet zoals in een tunnel: de browser zelf is offline (navigator.onLine, event "offline").
+const network = (online) =>
+  b.send("Network.emulateNetworkConditions", { offline: !online, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+await b.send("Network.enable");
+const scheme = (value) => b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
+await scheme("light");
+await b.send("Page.addScriptToEvaluateOnNewDocument", {
+  source: `window.__errs = []; addEventListener("error", (e) => __errs.push(String(e.message))); addEventListener("unhandledrejection", (e) => __errs.push("rejection: " + String(e.reason)));`,
+});
+
+const text = (sel) => b.ev(`document.querySelector(${q(sel)})?.innerText ?? ""`);
+const has = (sel, part) => b.ev(`[...document.querySelectorAll(${q(sel)})].some((x) => x.innerText.includes(${q(part)}))`);
+const tap = async (sel, part, wait = 600) => {
+  const found = await b.ev(`(() => { const el = [...document.querySelectorAll(${q(sel)})].find((x) => (x.innerText + (x.getAttribute("aria-label") ?? "")).includes(${q(part)})); if (!el) return false; el.click(); return true; })()`);
+  if (!found) throw new Error(`niet gevonden: ${sel} "${part}"`);
+  await sleep(wait);
+};
+const type = (value) =>
+  b.ev(`(() => { const el = document.querySelector("textarea"); el.focus(); el.value = ${q(value)}; el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+const expect = (ok, what) => {
+  if (!ok) throw new Error(what);
+};
+const step = async (name, fn) => {
+  try {
+    await fn();
+    const errs = await b.ev(`(() => { const e = window.__errs ?? []; window.__errs = []; return e; })()`);
+    if (errs.length) throw new Error("fout in de console: " + errs.join(" || "));
+    console.log("ok   ", name);
+  } catch (err) {
+    failed++;
+    console.log("FOUT ", name, "->", String(err.message ?? err).slice(0, 300));
+  }
+};
+const go = async (path, ready) => {
+  await b.send("Page.navigate", { url: "about:blank" });
+  await sleep(200);
+  await b.go(HOST + path, ready);
+};
+const shot = (name) => b.shot(join(SHOTS, `${name}.png`));
+const sent = () => calls.filter((call) => call === "POST /api/gsm/opdracht").length;
+
+try {
+  await step("Zonder koppeling: plakveld, en de app vraagt niets aan de server", async () => {
+    await go("/gsm/", ".pair");
+    expect(await has(".pair", "Koppellink"), "geen veld voor de koppellink");
+    expect(calls.length === 0, "de app vroeg iets zonder koppeling: " + calls.join(", "));
+    await shot("gsm-1-koppelen-licht");
+  });
+
+  await step("Pc maakt een koppeling, de link opent in de browser: eerst op het beginscherm zetten", async () => {
+    const made = await handleGsm(
+      new Request("https://onefold.zschaeken.com/api/gsm/koppel", {
+        method: "POST",
+        body: JSON.stringify({ id: pc.id, pc_hash: await sha256Hex(pcToken), phone_hash: await sha256Hex(pc.phoneToken) }),
+      }),
+      env,
+    );
+    expect(made.status === 200, "koppelen op de server lukte niet");
+    await go(`/gsm/#k=${toB64url(secret)}`, ".pair .steps");
+    expect(await has(".pair", "Zet op beginscherm"), "geen uitleg voor het beginscherm (iPhone)");
+    expect(calls.length === 0, "de link alleen al stuurde iets: " + calls.join(", "));
+    await shot("gsm-2-beginscherm-licht");
+  });
+
+  await step("Koppelen: een tik, de app claimt en haalt het geheim uit het adres", async () => {
+    await tap(".pair .text-btn", "Toch hier", 1500);
+    expect(await b.ev(`!!document.querySelector(".phone .top")`), "geen hoofdscherm na koppelen: " + (await text("body")));
+    expect(calls[0] === "POST /api/gsm/claim", "geen claim als eerste vraag: " + calls.join(", "));
+    expect(!(await b.ev("location.hash")), "het geheim staat nog in het adres");
+    const row = env.DB.sqlite.prepare("SELECT device_hash FROM pairs WHERE id = ?").get(pc.id);
+    expect(row?.device_hash, "de server zag geen toestel");
+    expect(await has(".banner", "stuurde nog niets"), "geen melding dat de pc nog niets stuurde");
+  });
+
+  await step("Pc stuurt de kopie met sjablonen, de gsm neemt ze na het openen", async () => {
+    const round = await pcRound();
+    expect(round.claimed, "de pc ziet de claim niet");
+    await go("/gsm/", ".phone .top");
+    await sleep(800);
+    expect(!(await has(".banner", "stuurde nog niets")), "de kopie kwam niet aan");
+    await shot("gsm-3-leeg-licht");
+  });
+
+  await step('"werk za 9-17": typen en het blad openen versturen niets, Toevoegen wel', async () => {
+    const before = calls.length;
+    await type("werk za 9-17");
+    await tap("button.send", "Verder", 700);
+    expect(await has(".sheet h2", "Werk"), "het blad toont geen Werk: " + (await text(".sheet")));
+    expect(await has(".sheet dd", "09:00 tot 17:00"), "het blad toont de uren niet: " + (await text(".sheet")));
+    expect(await has(".sheet dd", "Zaterdag"), "het blad toont geen zaterdag: " + (await text(".sheet")));
+    expect(calls.length === before, "typen of het blad openen stuurde iets: " + calls.slice(before).join(", "));
+    await shot("gsm-4-nakijken-licht");
+    await tap(".sheet .btn.primary", "Toevoegen", 1000);
+    expect(sent() === 1, "Toevoegen stuurde geen opdracht");
+    expect(await has(".item .status", "Wacht op je pc"), "geen status Wacht op je pc");
+    const stored = env.DB.sqlite.prepare("SELECT blob FROM commands").all();
+    expect(!stored.some((row) => Buffer.from(row.blob).toString("latin1").includes("Werk")), "de server kan de opdracht lezen");
+  });
+
+  await step("Pc voert de opdracht uit, de gsm toont Staat in je agenda", async () => {
+    const round = await pcRound();
+    expect(round.commands.length === 1, "de pc kreeg geen geldige opdracht");
+    const add = round.commands[0].add;
+    expect(add.template_id === 1 && add.start_time === "09:00" && add.end_time === "17:00", "de opdracht klopt niet: " + JSON.stringify(add));
+    await go("/gsm/", ".phone .top");
+    await sleep(1000);
+    expect(await has(".item .status", "Staat in je agenda"), "geen Staat in je agenda: " + (await text(".list")));
+  });
+
+  await step('"wednesday doomsdag movie 16h" en "movie" (Wanneer?) openen het juiste blad', async () => {
+    const before = calls.length;
+    await type("wednesday doomsdag movie 16h");
+    await tap("button.send", "Verder", 700);
+    expect(await has(".sheet h2", "doomsdag movie"), "verkeerde naam: " + (await text(".sheet")));
+    expect(await has(".sheet dd", "Woensdag") && (await has(".sheet dd", "16:00 tot 17:00")), "verkeerde dag of uren: " + (await text(".sheet")));
+    await tap(".sheet .btn", "Aanpassen", 500);
+    await type("movie");
+    await tap("button.send", "Verder", 500);
+    expect(await has(".when", "Wanneer?"), "geen vraag Wanneer?");
+    await tap(".when .chip", "Morgen", 600);
+    expect(await has(".sheet h2", "movie") && (await has(".sheet dd", "Hele dag")), "Morgen opent het blad niet: " + (await text(".sheet")));
+    await tap(".sheet .btn", "Aanpassen", 500);
+    expect(calls.length === before, "zonder Toevoegen ging er iets weg: " + calls.slice(before).join(", "));
+  });
+
+  await step("Zonder internet: bewaard op de gsm, en weg zodra er weer internet is", async () => {
+    await network(false);
+    await type("training morgen 19u");
+    await tap("button.send", "Verder", 700);
+    expect(await has(".sheet h2", "Training"), "het blad toont geen Training: " + (await text(".sheet")));
+    await tap(".sheet .btn.primary", "Toevoegen", 1500);
+    expect(await has(".item .status", "Bewaard op je gsm"), "geen status Bewaard: " + (await text(".list")));
+    expect(await has(".banner", "Geen internet"), "geen melding Geen internet");
+    await shot("gsm-5-zonder-internet-licht");
+    expect(sent() === 1, "zonder internet kwam er toch iets bij de server");
+    await network(true);
+    const before = sent();
+    await b.ev(`dispatchEvent(new Event("online"))`);
+    await sleep(1500);
+    expect(sent() === before + 1, "de bewaarde opdracht ging niet weg na het internet");
+    expect(!(await has(".item .status", "Bewaard op je gsm")), "de status bleef op Bewaard");
+    await pcRound();
+  });
+
+  await step("Donker: volgt het toestel", async () => {
+    await scheme("dark");
+    await go("/gsm/", ".phone .top");
+    await sleep(800);
+    expect((await b.ev("document.documentElement.dataset.theme")) === "dark", "de app volgt donker niet");
+    await shot("gsm-6-lijst-donker");
+    await type("werk za 9-17");
+    await tap("button.send", "Verder", 700);
+    await shot("gsm-7-nakijken-donker");
+    await tap(".sheet .btn", "Aanpassen", 400);
+    await tap("button.round", "Instellingen", 600);
+    await shot("gsm-8-instellingen-donker");
+    await tap(".sheet .seg button", "Licht", 400);
+    expect((await b.ev("document.documentElement.dataset.theme")) === "light", "de schakelaar Licht werkt niet");
+    await tap(".sheet .seg button", "Automatisch", 400);
+  });
+
+  await step("Ontkoppelen op de gsm: alles op de server weg, terug naar koppelen", async () => {
+    await tap(".sheet .btn.danger", "Ontkoppel", 300);
+    await tap(".sheet .btn.danger", "Zeker", 1200);
+    expect(await b.ev(`!!document.querySelector(".pair")`), "niet terug naar koppelen");
+    const left = ["pairs", "commands", "snapshots"].map((table) => env.DB.sqlite.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n);
+    expect(left.every((n) => n === 0), "er bleef iets op de server: " + left.join(", "));
+    await scheme("dark");
+    await go("/gsm/", ".pair");
+    await shot("gsm-9-koppelen-donker");
+  });
+
+  await step("Elke opdracht kwam van een tik op Toevoegen, en geen enkele ging dubbel", async () => {
+    expect(commandIds.size === 2, `${commandIds.size} verschillende opdrachten, er waren 2 tikken op Toevoegen`);
+    expect(sent() === 2, `${sent()} keer verstuurd, 2 verwacht: ` + calls.join(", "));
+  });
+} finally {
+  await b.close();
+  server.close();
+  // Edge laat zijn map soms nog even vast na het sluiten.
+  await sleep(1500);
+  try {
+    rmSync(join(tmpdir(), "onefold-phone-edge"), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch {
+    console.log("(de map van Edge in %TEMP% bleef staan)");
+  }
+}
+
+console.log(failed ? `${failed} FOUT(EN)` : "ALLES OK");
+console.log("Schermbeelden:", SHOTS);
+process.exit(failed ? 1 : 0);
