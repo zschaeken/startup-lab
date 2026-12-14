@@ -207,15 +207,16 @@ UPDATE links SET icon_checked = NULL;
 
 /// Versie 13: kaarten op Home die een eigen feed volgen (`cardfeed.rs`). De link staat alleen
 /// hier: het venster krijgt de naam van de site, nooit de link zelf.
+// IF NOT EXISTS: een stap die twee keer loopt (een oude test zet de versie terug) mag niets breken.
 const SCHEMA_V13: &str = "
-CREATE TABLE card_feeds (
+CREATE TABLE IF NOT EXISTS card_feeds (
     id      INTEGER PRIMARY KEY,
     name    TEXT NOT NULL,
     url     TEXT NOT NULL UNIQUE,
     checked TEXT,
     failed  INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE card_feed_items (
+CREATE TABLE IF NOT EXISTS card_feed_items (
     feed_id   INTEGER NOT NULL REFERENCES card_feeds(id) ON DELETE CASCADE,
     position  INTEGER NOT NULL,
     title     TEXT NOT NULL,

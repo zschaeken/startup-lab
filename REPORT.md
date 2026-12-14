@@ -20,7 +20,8 @@ Format:
 - Checked: `npm run check` 0 errors, `npm test` 56 pass, `npm run check:demo` all 33 steps pass (7 new). Demo screenshots sent. Text size Groot checked with real browser zoom (Instellingen stays in the sidebar at 1280 x 800); the demo itself fakes it with CSS zoom, which is not exact.
 - Not checked: the Rust side on Zjef's laptop (no build, the Mac build on GitHub compiles and tests it), a real back-up and restore on real data, real iRail, GitHub and feed fetches inside the app, the zoom in the real WebView, the look on a photo.
 - Files: hub-core (`backup.rs`, `cardfeed.rs`, `export.rs`, `github.rs`, `train.rs`, `fetch.rs`, `store.rs`, `appearance.rs`, `cards.rs`, `news.rs`, `lib.rs`), `src-tauri/src/lib.rs`, `capabilities/default.json`, app lib (`quickadd.ts`, `accent.ts`, `overview.ts`, `train.ts`, `github.ts`, `CardSetupDialog.svelte`, `StartPage.svelte`, `SettingsPage.svelte`, `GuideDialog.svelte`, `guide.ts`, `cards.ts`, `start.ts`, `icons.ts`, `types.ts`, `theme.css`, `dev/mock.ts`), `+page.svelte`, test scripts, decision 0016, `CLAUDE.md`.
-- Next: Mac build result, then a build and install on Zjef's OK. A GitHub token for private projects only if Zjef wants it. Round 3 (exam period, study blocks, dark mode) is for Fable.
+- Mac build: the first run compiled everything, 233 tests passed and 1 failed (an old migration test sets the version back and ran step 13 twice). Fixed with `CREATE TABLE IF NOT EXISTS`.
+- Next: a build and install on Zjef's OK. A GitHub token for private projects only if Zjef wants it. Round 3 (exam period, study blocks, dark mode) is for Fable.
 
 ---
 
