@@ -51,7 +51,7 @@
   import { addCard, defaultLayout, feedId, groupNames, layoutJson, parseLayout, type ActionId } from "#lib/start.ts";
   import type { StartCard } from "#lib/grid.ts";
   import { everyMinute } from "#lib/ticker.ts";
-  import { LARGE_ZOOM } from "#lib/accent.ts";
+  import { LARGE_ZOOM, THEME_KEY } from "#lib/accent.ts";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
   import { quickInput, quickText, type QuickAdd } from "#lib/quickadd.ts";
   import type {
@@ -148,7 +148,14 @@
   // De Agenda wordt pas gebouwd als de app even niets te doen heeft (of bij de eerste klik),
   // zodat het opstarten niet trager wordt. Daarna blijft ze staan.
   let agendaBuilt = $state(false);
-  let appearance = $state<Appearance>({ background: "plain", photo_style: "soft", accent: "orange", text_size: "normal" });
+  let appearance = $state<Appearance>({
+    background: "plain",
+    photo_style: "soft",
+    accent: "orange",
+    text_size: "normal",
+    // Wat app.html bij het openen al zette (uit de vorige keer), zodat donker niet eerst wit flitst.
+    theme: document.documentElement.dataset.theme === "dark" ? "dark" : "light",
+  });
   // De foto als blob-URL: de bytes komen uit Rust, zonder het bestand open te zetten voor de WebView.
   let photoUrl = $state<string | null>(null);
   // Dezelfde foto, een keer vooraf wazig gemaakt: dat is wat achter het venster staat.
@@ -185,6 +192,13 @@
     document.documentElement.dataset.background = glass ? "photo" : "plain";
     document.documentElement.dataset.photoStyle = appearance.photo_style;
     document.documentElement.dataset.accent = appearance.accent;
+    document.documentElement.dataset.theme = appearance.theme;
+    // Onthouden voor de volgende start: app.html leest dit voor de pagina er is.
+    try {
+      localStorage.setItem(THEME_KEY, appearance.theme);
+    } catch {
+      // Geen opslag: dan flitst het venster hoogstens even licht bij het openen.
+    }
   });
 
   // Tekstgrootte Groot: de WebView zelf zoomt in, zoals Ctrl en + in een browser. Zo groeit alles
@@ -1451,6 +1465,11 @@
     position: absolute;
     inset: 0;
     background: rgb(255 255 255 / var(--photo-scrim));
+  }
+
+  /* Donker: de ruwe foto wordt gedempt met zwart in plaats van wit. */
+  :global(:root[data-theme="dark"]) .wallpaper.raw::after {
+    background: rgb(0 0 0 / var(--photo-scrim));
   }
 
   /* Zijbalk en inhoud samen. Zelf geen vak: de twee staan gewoon naast elkaar in .body. */

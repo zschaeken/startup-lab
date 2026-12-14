@@ -375,6 +375,12 @@ try {
     expect((await b.ev(`document.documentElement.style.zoom`)) === "1.125", "tekst werd niet groot");
     await clickOn(".seg button", "Normaal", 500);
     await clickOn(".swatch", "Oranje", 500);
+    await clickOn(".seg button", "Donker", 500);
+    expect((await b.ev(`document.documentElement.dataset.theme`)) === "dark", "het thema werd niet donker");
+    expect((await b.ev(`getComputedStyle(document.body).backgroundColor`)) === "rgb(0, 0, 0)", "het venster bleef licht in donker");
+    expect((await b.ev(`localStorage.getItem("onefold-theme")`)) === "dark", "het thema wordt niet onthouden voor de volgende start");
+    await clickOn(".seg button", "Licht", 500);
+    expect((await b.ev(`document.documentElement.dataset.theme`)) === "light", "het thema ging niet terug naar licht");
     await clickOn(".settings nav button, .settings button", "Algemeen", 800);
     await clickOn("button", "Nu maken", 800);
     expect(await has(".note", "Back-up gemaakt"), "geen melding na de back-up");

@@ -1,7 +1,7 @@
 /* Kleuren en lettertypes uit de Figma-variabelen (Student Hub, licht en donker).
    Komponenten gebruiken alleen deze variabelen, nooit losse kleurcodes.
    Licht is altijd de standaard, ook als Windows donker staat (keuze van Zjef).
-   De donkere kleuren staan klaar voor een latere instelling: <html data-theme="dark">. */
+   Donker kies je zelf in Instellingen > Weergave: <html data-theme="dark">. */
 
 :root {
   color-scheme: light;
@@ -63,9 +63,12 @@
   --label-2: #98989f;
   --label-3: #636366;
   --separator: #38383a;
-  --accent: #ff7a1a;
+  /* Dezelfde vulling als in licht: witte tekst op een feller oranje haalt maar 2,6:1. */
+  --accent: #dc5200;
+  /* Kleine tekst in de accentkleur moet lichter op een donker vlak: 8,4:1 op een kaart. */
   --accent-text: #ff9f52;
   --placeholder: #8e8e93;
+  --field-border: rgb(235 235 245 / 0.22);
   --status-ok: #30d158;
   --status-old: #ffd60a;
   --status-failed: #ff453a;
@@ -104,6 +107,33 @@
 :root[data-accent="graphite"] {
   --accent: #4a4a55;
   --accent-text: #4a4a55;
+}
+
+/* Donker met een eigen accentkleur: de vulling van knoppen blijft (witte tekst erop haalt 4,5:1),
+   maar kleine tekst in die kleur wordt lichter, anders lees je ze niet op een donkere kaart.
+   Elke tekstkleur haalt 6,5:1 of meer op een kaart (#1c1c1e), nagerekend op 2026-12-14.
+   Grafiet krijgt ook een lichtere vulling: de gewone valt weg tegen een donkere kaart. */
+:root[data-theme="dark"][data-accent="blue"] {
+  --accent-text: #5aa2ff;
+}
+:root[data-theme="dark"][data-accent="green"] {
+  --accent-text: #4cc272;
+}
+:root[data-theme="dark"][data-accent="teal"] {
+  --accent-text: #3dbfae;
+}
+:root[data-theme="dark"][data-accent="indigo"] {
+  --accent-text: #9d98ff;
+}
+:root[data-theme="dark"][data-accent="purple"] {
+  --accent-text: #ba8ef2;
+}
+:root[data-theme="dark"][data-accent="pink"] {
+  --accent-text: #ff6fa0;
+}
+:root[data-theme="dark"][data-accent="graphite"] {
+  --accent: #6e6e7c;
+  --accent-text: #b4b4c0;
 }
 
 /* Eigen foto als achtergrond (decision 0004), opgebouwd zoals een Windows 11-app:
@@ -153,6 +183,31 @@
   --bg-sidebar-selected: rgb(255 255 255 / 0.55);
   --label-2: #333338;
   --label-3: #5e5e63;
+}
+
+/* Donker met een eigen foto: dezelfde lagen, maar donker glas in plaats van wit. De wazige foto
+   zelf blijft dezelfde (photo.ts), de donkere tint erover is wat dekkender zodat witte tekst
+   altijd leesbaar blijft. Nagekeken in de demo met &theme=dark&photo=soft en photo=clear. */
+:root[data-theme="dark"][data-background="photo"] {
+  --bg-material: var(--acrylic-noise), rgb(20 20 24 / 0.74);
+  --bg-sidebar-selected: rgb(255 255 255 / 0.1);
+  --bg-content: rgb(0 0 0 / 0.26);
+  --bg-panel: rgb(34 34 38 / 0.8);
+  --bg-sidebar-card: rgb(48 48 54 / 0.5);
+  --label-2: #b9b9bf;
+  --label-3: #8e8e94;
+  --placeholder: #a0a0a6;
+}
+
+:root[data-theme="dark"][data-background="photo"][data-photo-style="clear"] {
+  --photo-scrim: 0.25;
+  --bg-material: var(--acrylic-noise), rgb(20 20 24 / 0.56);
+  --bg-content: none;
+  --bg-panel: rgb(30 30 34 / 0.86);
+  --bg-sidebar-card: rgb(30 30 34 / 0.78);
+  --bg-sidebar-selected: rgb(255 255 255 / 0.16);
+  --label-2: #c6c6cc;
+  --label-3: #9a9aa0;
 }
 
 :root[data-background="photo"],

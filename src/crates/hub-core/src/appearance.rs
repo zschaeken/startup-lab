@@ -140,6 +140,33 @@ impl TextSize {
     }
 }
 
+/// Licht of donker. Licht is de standaard, ook als Windows donker staat (keuze van Zjef):
+/// de app volgt het systeem dus niet, je kiest het zelf in Instellingen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Light,
+    Dark,
+}
+
+impl Theme {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "light" => Some(Theme::Light),
+            "dark" => Some(Theme::Dark),
+            _ => None,
+        }
+    }
+}
+
 /// Wat de gebruiker koos in Instellingen.
 /// `serde(default)`: een venster dat een veld nog niet kent, zet het niet per ongeluk terug.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -149,6 +176,7 @@ pub struct Appearance {
     pub photo_style: PhotoStyle,
     pub accent: Accent,
     pub text_size: TextSize,
+    pub theme: Theme,
 }
 
 /// De soorten foto die de WebView zeker kan tonen.

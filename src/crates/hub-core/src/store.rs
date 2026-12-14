@@ -10,7 +10,7 @@ use chrono::{Days, NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::activities::{self, ActivityKind, PlannedActivity, Template, TemplateInput};
-use crate::appearance::{Accent, Appearance, BackgroundMode, PhotoStyle, TextSize};
+use crate::appearance::{Accent, Appearance, BackgroundMode, PhotoStyle, TextSize, Theme};
 use crate::colors;
 use crate::favicon::Icon;
 use crate::cards;
@@ -1334,7 +1334,8 @@ impl Store {
         let photo_style = self.preference("photo_style")?.as_deref().and_then(PhotoStyle::parse).unwrap_or_default();
         let accent = self.preference("accent")?.as_deref().and_then(Accent::parse).unwrap_or_default();
         let text_size = self.preference("text_size")?.as_deref().and_then(TextSize::parse).unwrap_or_default();
-        Ok(Appearance { background, photo_style, accent, text_size })
+        let theme = self.preference("theme")?.as_deref().and_then(Theme::parse).unwrap_or_default();
+        Ok(Appearance { background, photo_style, accent, text_size, theme })
     }
 
     pub fn set_appearance(&self, choice: &Appearance) -> Result<(), String> {
@@ -1344,6 +1345,7 @@ impl Store {
         set_preference(&transaction, "photo_style", choice.photo_style.as_str())?;
         set_preference(&transaction, "accent", choice.accent.as_str())?;
         set_preference(&transaction, "text_size", choice.text_size.as_str())?;
+        set_preference(&transaction, "theme", choice.theme.as_str())?;
         transaction.commit().map_err(db_error)
     }
 
@@ -2323,6 +2325,7 @@ mod tests {
             photo_style: PhotoStyle::Clear,
             accent: Accent::Teal,
             text_size: TextSize::Large,
+            theme: Theme::Dark,
         };
         store.set_appearance(&choice).unwrap();
         assert_eq!(store.appearance().unwrap(), choice);
@@ -2335,6 +2338,7 @@ mod tests {
         set_preference(&store.conn, "photo_style", "helder").unwrap();
         set_preference(&store.conn, "accent", "goud").unwrap();
         set_preference(&store.conn, "text_size", "reuze").unwrap();
+        set_preference(&store.conn, "theme", "nacht").unwrap();
         assert_eq!(store.appearance().unwrap(), Appearance::default());
     }
 

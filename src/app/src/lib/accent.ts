@@ -15,6 +15,9 @@ export const ACCENTS: { id: AccentName; label: string; hex: string }[] = [
   { id: "graphite", label: "Grafiet", hex: "#4a4a55" },
 ];
 
+/** Waar het venster het thema onthoudt voor de volgende start. Dezelfde naam staat in app.html. */
+export const THEME_KEY = "onefold-theme";
+
 /** Zoom van het venster bij tekstgrootte Groot. Meer past niet in het venster van 720 px hoog
  *  zonder dat de weekweergave moet schuiven voor een gewone schooldag. */
 export const LARGE_ZOOM = 1.125;

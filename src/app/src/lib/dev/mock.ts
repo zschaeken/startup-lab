@@ -536,7 +536,12 @@ let demoBackups: string[] = isEmpty() ? [] : ["2026-12-01 18.04"];
 
 // Accentkleur en tekstgrootte. Ook te kiezen in de link: ?demo=full&accent=teal&text=large
 const params = new URLSearchParams(location.search);
-let demoStyle = { accent: params.get("accent") ?? "orange", text_size: params.get("text") === "large" ? "large" : "normal" };
+let demoStyle = {
+  accent: params.get("accent") ?? "orange",
+  text_size: params.get("text") === "large" ? "large" : "normal",
+  // &theme=dark start de demo donker.
+  theme: params.get("theme") === "dark" ? "dark" : "light",
+};
 
 type Args = Record<string, unknown>;
 
@@ -643,7 +648,11 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       };
     case "save_appearance": {
       const chosen = args.appearance as Record<string, string>;
-      demoStyle = { accent: chosen.accent ?? demoStyle.accent, text_size: chosen.text_size ?? demoStyle.text_size };
+      demoStyle = {
+        accent: chosen.accent ?? demoStyle.accent,
+        text_size: chosen.text_size ?? demoStyle.text_size,
+        theme: chosen.theme ?? demoStyle.theme,
+      };
       return null;
     }
     case "plugin:webview|set_webview_zoom":

@@ -72,6 +72,7 @@
     { category: "weergave", title: "Achtergrond", hint: "Effen of een eigen foto" },
     { category: "weergave", title: "Foto", hint: "Andere foto kiezen of weghalen" },
     { category: "weergave", title: "Stijl van de foto", hint: "Zacht of duidelijk" },
+    { category: "weergave", title: "Thema", hint: "Licht of donker" },
     { category: "weergave", title: "Accentkleur", hint: "Kleur van knoppen en selectie" },
     { category: "weergave", title: "Tekstgrootte", hint: "Normaal of groot" },
     { category: "agendas", title: "Agenda toevoegen", hint: "Canvas, Outlook of een andere agenda" },
@@ -520,6 +521,24 @@
 
         <h3>Weergave</h3>
         <div class="group">
+          <div class="row">
+            <span class="text">
+              <span class="row-title">Thema</span>
+              <span class="hint">Donker is rustiger voor je ogen in de avond. {APP_NAME} volgt Windows of macOS niet: jij kiest.</span>
+            </span>
+            <div class="seg" role="group" aria-label="Thema">
+              <button
+                class:selected={appearance.theme === "light"}
+                aria-pressed={appearance.theme === "light"}
+                onclick={() => chooseLook({ theme: "light" })}>Licht</button
+              >
+              <button
+                class:selected={appearance.theme === "dark"}
+                aria-pressed={appearance.theme === "dark"}
+                onclick={() => chooseLook({ theme: "dark" })}>Donker</button
+              >
+            </div>
+          </div>
           <div class="row">
             <span class="text">
               <span class="row-title">Accentkleur</span>

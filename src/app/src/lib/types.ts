@@ -119,6 +119,8 @@ export interface Appearance {
   /** Kleur van knoppen en selectie, zie ACCENTS in lib/accent.ts. */
   accent: AccentName;
   text_size: "normal" | "large";
+  /** Licht is de standaard, ook als Windows donker staat. */
+  theme: "light" | "dark";
 }
 
 export type AccentName = "orange" | "blue" | "green" | "teal" | "indigo" | "purple" | "pink" | "graphite";

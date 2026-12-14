@@ -13,6 +13,15 @@ Format:
 
 ---
 
+## 2026-12-14: Dark mode as a setting (ideas round 3, idea 14)
+- What: Instellingen > Weergave has a row "Thema" with Licht and Donker. Light stays the default and the app does not follow Windows or macOS (Zjef's choice): you pick it yourself. Stored as preference `theme` (no new schema). The window remembers the last theme in its own storage, and `app.html` sets it before the app loads, so a dark window does not flash white at the start.
+- How: the dark tokens were already in `theme.css` from the Figma variables. New: dark values for the seven other accent colours (lighter small text, the fill stays), dark glass for an own photo (both photo styles), a darker field border, and the orange button fill in dark is the same as in light (white text on the brighter orange only reached 2.6:1).
+- Checked: every screen in dark in the demo with sharp pictures (Home with all cards, week, popover, Nieuwe activiteit, month, Instellingen, the guide, the welcome screen, photo Zacht and Duidelijk, accent blue). Contrast of the dark accent texts computed: 6.5:1 or more on a card. `npm run check` 0 errors, `npm test` 60 pass. The guide pictures stay light: they show Outlook and Canvas as they look.
+- Not checked: the Rust side (Mac build after the push), the installed app, whether the script in `app.html` passes the CSP of the real app (if not, a dark window flashes light once at the start and nothing else breaks).
+- Files: `hub-core/src/appearance.rs` (`Theme`), `store.rs`, `lib/types.ts`, `lib/accent.ts` (`THEME_KEY`), `app.html`, `+page.svelte`, `SettingsPage.svelte`, `theme.css`, `dev/mock.ts` (`&theme=dark`), `scripts/check-demo.mjs`.
+
+---
+
 ## 2026-12-14: Openbaar vervoer card shows one trip, as a timeline
 - What: the card no longer shows a list of five rows. It shows one trip at a time, the next one first. On top the departure and arrival in big digits, a pill with how long until you must leave ("over 6 min") and one quiet line (duration, transfers, delay in red). Under it the trip from top to bottom as a timeline: every stop with its hour, a yellow line for a bus and a blue one for a train, dots for walking and waiting, the line badge with the direction, and the platform or track in a frame on the right. Two arrow buttons at the bottom go to a later or earlier trip; at the end of what is loaded the arrow fetches more. A card of 2 rows high shows only the hours, the line badges and where you get on. The default size is 4 by 4 now.
 - Why: Zjef found the list not clean: "take inspiration of google maps and nmbs together, it needs to be clearly displayed, maybe one trip on the card and with arrows you can see the next one". The big hours and the pill are the Google Maps part, the timeline with tracks is the NMBS part.

@@ -5,6 +5,13 @@
     <link rel="icon" href="%sveltekit.assets%/favicon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Onefold</title>
+    <!-- Donker thema meteen zetten, voor de app geladen is: anders flitst het venster eerst wit.
+         De echte keuze staat in de database; dit is alleen wat het venster de vorige keer toonde. -->
+    <script>
+      try {
+        if (localStorage.getItem("onefold-theme") === "dark") document.documentElement.dataset.theme = "dark";
+      } catch {}
+    </script>
     %sveltekit.head%
   </head>
   <body data-sveltekit-preload-data="hover">
