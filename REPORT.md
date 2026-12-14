@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-14: Openbaar vervoer card shows one trip, as a timeline
+- What: the card no longer shows a list of five rows. It shows one trip at a time, the next one first. On top the departure and arrival in big digits, a pill with how long until you must leave ("over 6 min") and one quiet line (duration, transfers, delay in red). Under it the trip from top to bottom as a timeline: every stop with its hour, a yellow line for a bus and a blue one for a train, dots for walking and waiting, the line badge with the direction, and the platform or track in a frame on the right. Two arrow buttons at the bottom go to a later or earlier trip; at the end of what is loaded the arrow fetches more. A card of 2 rows high shows only the hours, the line badges and where you get on. The default size is 4 by 4 now.
+- Why: Zjef found the list not clean: "take inspiration of google maps and nmbs together, it needs to be clearly displayed, maybe one trip on the card and with arrows you can see the next one". The big hours and the pill are the Google Maps part, the timeline with tracks is the NMBS part.
+- How: `timeline()` in `lib/travel.ts` turns a trip into rows (stop, ride, walk) and tells each stop which line runs above and below it, so the card can draw the line per row and rows can shrink a little before the list scrolls (a trip with two transfers fits a 4 by 4 card without scrolling). `shownIndex()` keeps the same trip on screen when an earlier one departs. A walk under 2 minutes is left out. Leaving Home or changing the trip goes back to the next trip.
+- Checked: `npm run check` 0 errors, `npm test` 60 pass (new: timeline rows, walking only, short walks, the shown trip, the countdown text), `check:demo` with a new step (arrows to later and earlier, fetching the sixth trip, trip back), looked at in the demo in the styles Glas, Tint and Vol, with a delay, with two transfers and as a small card. No Rust or Worker change.
+- Not checked: the installed app, a real trip in the new look.
+- Files: `lib/travel.ts`, `StartPage.svelte`, `start.ts` (default size), `dev/mock.ts`, `scripts/test-grid.mjs`, `scripts/check-demo.mjs`, `CLAUDE.md`.
+
+---
+
 ## 2026-12-14: One card "Openbaar vervoer" that plans the trip itself
 - What: the cards Trein, Bus and Route are one card now. You pick two places once ("Van" and "Naar": a stop, a station or an address), and the card plans the trip itself with bus, tram, metro, train and walking. Earliest first, with delay, line badges ("41 › IC"), duration and arrival. "Later" and "Vroeger" page through more options, a click on a trip shows its steps (where to get on, platform or track, where to get off), a button swaps to the trip back. Old Trein, Bus and Route cards on Home become this card at the same place.
 - How: the planner is Transitous (free, volunteers, all of Europe, live times of De Lijn and NMBS). The app asks our Worker (`/api/reis/zoek`, `/api/reis/plan`, deployed as version a80602bd), the Worker asks Transitous. So Transitous never sees the user's IP address. The De Lijn routes are gone from the Worker.

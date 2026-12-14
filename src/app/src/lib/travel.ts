@@ -215,6 +215,106 @@ export function rideName(part: Part): string {
   return `${part.kind === "ander" ? "" : `${part.kind} `}${part.line}`.trim();
 }
 
+/** "spoor 7" voor een trein, "perron 4" voor een bus of tram. Leeg als het niet bekend is. */
+export function trackLabel(part: Part): string {
+  if (!part.track) return "";
+  return `${part.kind === "trein" ? "spoor" : "perron"} ${part.track}`;
+}
+
+/** Onder het bordje van een rit: waar ze heen rijdt en hoe lang je erop zit. */
+export function heading(part: Part): string {
+  const where = part.direction ? `richting ${part.direction}` : part.kind === "ander" ? "" : part.kind;
+  return [where, `${part.minutes} min`].filter(Boolean).join(" · ");
+}
+
+/** "rechtstreeks", "1 overstap", "2 overstappen", of "te voet" als er geen rit in zit. */
+export function transfersText(trip: Trip): string {
+  const count = rides(trip).length;
+  if (count === 0) return "te voet";
+  if (count === 1) return "rechtstreeks";
+  return count === 2 ? "1 overstap" : `${count - 1} overstappen`;
+}
+
+/** Hoe lang het nog duurt tot je weg moet: "nu", "over 8 min", "over 1 u 5 min". */
+export function leavesIn(at: number, now: Date): string {
+  const minutes = Math.round((at - now.getTime()) / 60_000);
+  if (minutes <= 0) return "nu";
+  return minutes < 60 ? `over ${minutes} min` : `over ${Math.floor(minutes / 60)} u ${minutes % 60} min`;
+}
+
+/**
+ * Een regel van de tijdlijn op de kaart, van boven naar beneden zoals je reist:
+ * een plaats met een uur (stop), een rit met bus of trein (ride), of wandelen of wachten (walk).
+ */
+export type Row =
+  | { type: "stop"; at: number; name: string; track: string; delay: number; kind: PartKind | null; end: boolean; up: Segment; down: Segment }
+  | { type: "ride"; part: Part }
+  | { type: "walk"; minutes: number; change: boolean };
+
+/** Het stuk lijn boven of onder een plaats: de kleur van de rit, stippen voor wandelen, of niets. */
+export type Segment = PartKind | "walk" | null;
+
+function segment(row: Row | undefined): Segment {
+  if (row?.type === "ride") return row.part.kind;
+  return row?.type === "walk" ? "walk" : null;
+}
+
+function stop(at: number, name: string, kind: PartKind | null, track = "", delay = 0): Row {
+  return { type: "stop", at, name, track, delay, kind, end: false, up: null, down: null };
+}
+
+/** Wandelen korter dan dit tonen we niet: dat is het perron oversteken. */
+const SHORT_WALK = 2;
+
+/**
+ * De tijdlijn van een reis: vertrekpunt, wandelen, opstappen, de rit, uitstappen, overstappen,
+ * en het einde. Zo lees je in een oogopslag waar je wanneer moet zijn.
+ */
+export function timeline(trip: Trip, travel: Travel): Row[] {
+  const only = trip.parts.length === 1;
+  const parts = trip.parts.filter((part) => part.kind !== "wandelen" || part.minutes >= SHORT_WALK || only);
+  const rows: Row[] = [];
+  parts.forEach((part, at) => {
+    const before = parts[at - 1];
+    if (part.kind === "wandelen") {
+      // Wandelen vanaf het begin: eerst de plaats waar je vertrekt.
+      if (at === 0) rows.push(stop(part.leaves, travel.from.name, null));
+      rows.push({ type: "walk", minutes: part.minutes, change: false });
+      return;
+    }
+    // Twee ritten na elkaar zonder wandelen: de wachttijd op het perron.
+    const wait = before && before.kind !== "wandelen" ? Math.round((part.leaves - before.arrives) / 60_000) : 0;
+    if (wait > 0) rows.push({ type: "walk", minutes: wait, change: true });
+    rows.push(stop(part.leaves, part.from, part.kind, trackLabel(part), part.delay));
+    rows.push({ type: "ride", part });
+    rows.push(stop(part.arrives, part.to, part.kind));
+  });
+  const last = parts.at(-1);
+  // Het laatste stuk te voet eindigt op je bestemming.
+  if (last?.kind === "wandelen") rows.push(stop(last.arrives, travel.to.name, null));
+  // Elke plaats weet welke lijn er boven en onder haar loopt, zodat de kaart ze kan tekenen.
+  rows.forEach((row, at) => {
+    if (row.type !== "stop") return;
+    row.up = segment(rows[at - 1]);
+    row.down = segment(rows[at + 1]);
+    row.end = at === rows.length - 1;
+  });
+  return rows;
+}
+
+/** Welke reis de kaart toont: null is de eerstvolgende. */
+export type Shown = { key: string; index: number } | null;
+
+/**
+ * Het nummer van de getoonde reis. Dezelfde reis blijft staan als een vroegere vertrekt.
+ * Is ze zelf weg of veranderde haar uur (vertraging), dan blijven we op dezelfde plaats in de rij.
+ */
+export function shownIndex(trips: Trip[], shown: Shown): number {
+  if (!shown || trips.length === 0) return 0;
+  const found = trips.findIndex((trip) => tripKey(trip) === shown.key);
+  return found >= 0 ? found : Math.min(shown.index, trips.length - 1);
+}
+
 /** Een reis in de andere richting: van en naar wisselen (naar school, naar huis). */
 export function swapped(travel: Travel): Travel {
   return { from: travel.to, to: travel.from };

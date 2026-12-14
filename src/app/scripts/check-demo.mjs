@@ -398,28 +398,36 @@ try {
     await sleep(1800);
     expect(await has(".card.savings", "Nog 19,5 u werken"), "spaardoel rekent niet: " + (await b.ev(`document.querySelector(".card.savings")?.textContent`)));
     expect((await count(".card.overview .week-text p")) >= 1, "Je week heeft geen zinnen");
-    expect((await count(".card.travel .trip-row")) >= 2, "geen reizen: " + (await b.ev(`document.querySelector(".card.travel")?.textContent`)));
-    expect(await has(".card.travel .train-late", "+3"), "geen vertraging te zien");
+    expect((await count(".card.travel .trip-times")) === 1, "geen reis op de kaart: " + (await b.ev(`document.querySelector(".card.travel")?.textContent`)));
+    expect((await count(".card.travel .tl-stop")) >= 4, "geen tijdlijn met plaatsen");
+    expect(await has(".card.travel .tl-track", "perron 1"), "geen perron bij de bus");
+    expect(await has(".card.travel .tl-text", "te voet"), "wandelen staat niet in de tijdlijn");
     expect(await has(".card.feed", "Uitslagen van het weekend"), "feed toont geen titels");
   });
 
-  await step("Openbaar vervoer: stappen van een reis, later, terugreis", async () => {
-    await b.ev(`document.querySelectorAll(".card.travel .trip-row")[1].click()`);
+  await step("Openbaar vervoer: een reis tegelijk, pijlen naar later en vroeger, terugreis", async () => {
+    const times = `document.querySelector(".card.travel .trip-times")?.textContent.trim()`;
+    const first = await b.ev(times);
+    expect(await b.ev(`document.querySelector('.card.travel [aria-label="Vroegere reis"]').disabled`), "Vroeger staat aan bij de eerste reis");
+    await b.ev(`document.querySelector('.card.travel [aria-label="Latere reis"]').click()`);
     await sleep(400);
-    expect((await count(".card.travel .step")) >= 4, "geen stappen voor de reis");
-    expect(await has(".card.travel .step", "te voet"), "wandelen staat niet bij de stappen");
-    expect(await has(".card.travel .step", "perron 1"), "geen perron bij de bus");
-    await b.ev(`document.querySelector('.card.travel [aria-label="Terug naar alle reizen"]').click()`);
-    await sleep(400);
-    const before = await b.ev(`document.querySelector(".card.travel .trip-row .train-time")?.textContent`);
-    await clickOn(".card.travel button", "Later", 900);
-    const after = await b.ev(`document.querySelector(".card.travel .trip-row .train-time")?.textContent`);
-    expect(before !== after, `Later toont dezelfde reizen (${before})`);
-    expect(await b.ev(`!document.querySelector(".card.travel .trip-foot button").disabled`), "Vroeger blijft uit na Later");
+    const second = await b.ev(times);
+    expect(first !== second, `de pijl toont dezelfde reis (${first})`);
+    expect(await has(".card.travel .train-late", "+3"), "geen vertraging te zien bij de tweede reis");
+    expect(await has(".card.travel .trip-foot", "Reis 2"), "de kaart zegt niet welke reis je ziet");
+    // Vijf reizen per pagina: de vijfde klik vraagt de volgende pagina.
+    for (let at = 0; at < 4; at += 1) {
+      await b.ev(`document.querySelector('.card.travel [aria-label="Latere reis"]').click()`);
+      await sleep(at === 3 ? 900 : 250);
+    }
+    expect(await has(".card.travel .trip-foot", "Reis 6"), "later laden gaf geen zesde reis: " + (await b.ev(`document.querySelector(".card.travel .trip-foot")?.textContent`)));
+    await b.ev(`document.querySelector('.card.travel [aria-label="Vroegere reis"]').click()`);
+    await sleep(300);
+    expect(await has(".card.travel .trip-foot", "Reis 5"), "de pijl terug werkt niet");
     await b.ev(`document.querySelector('.card.travel [aria-label="Terugreis"]').click()`);
     await sleep(900);
     expect(await has(".card.travel h2", "Campus Noord"), "de terugreis wisselde van en naar niet");
-    expect((await count(".card.travel .trip-row")) >= 2, "na omkeren geen reizen");
+    expect(await has(".card.travel .trip-foot", "Eerstvolgende"), "na omkeren niet terug op de eerstvolgende reis");
   });
 
   await step("Openbaar vervoer: plaats zoeken en kiezen in het venster", async () => {
@@ -434,7 +442,7 @@ try {
     await clickOn(".dialog .choice", "Campus Zuid", 400);
     await clickOn(".dialog button", "Bewaren", 1200);
     expect((await count(".dialog")) === 0, "het venster bleef open: " + (await b.ev(`document.querySelector(".dialog .problem")?.textContent`)));
-    expect((await count(".card.travel .trip-row")) >= 1, "na bewaren geen reizen");
+    expect((await count(".card.travel .trip-times")) === 1, "na bewaren geen reis");
     await clickOn(".dock button", "Reis aanpassen", 700);
     await fill(".dialog label:nth-of-type(2) input", "nergens");
     await clickOn(".dialog button", "Zoeken", 900);

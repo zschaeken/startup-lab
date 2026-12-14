@@ -777,7 +777,7 @@ function demoPlan(args: Args): string {
     soort,
     lijn,
     naam: soort === "trein" ? `${lijn} ${2600 + (from / 60_000) % 100}` : lijn,
-    richting: soort === "trein" ? "Hasselt" : soort === "bus" ? "Station" : "",
+    richting: soort === "trein" ? (lijn === "L" ? "Aarschot" : "Hasselt") : soort === "bus" ? "Station" : "",
     maatschappij: soort === "trein" ? "NMBS/SNCB" : soort === "bus" ? "De Lijn" : "",
     van: "",
     naar: "",
@@ -797,8 +797,8 @@ function demoPlan(args: Args): string {
     const train = bus + 22 * 60_000;
     const change = index % 3 === 2;
     const stukken = [
-      leg("wandelen", "", leaves, 4, { naar: "Campus Noord perron 1" }),
-      leg("bus", index % 2 ? "7" : "2", bus + late * 60_000, 12, { van: "Campus Noord", naar: "Voorbeeldstad Station perron 3", spoor: "1", gepland: iso(bus) }),
+      leg("wandelen", "", leaves, 4, { naar: "Parkstraat" }),
+      leg("bus", index % 2 ? "7" : "2", bus + late * 60_000, 12, { van: "Parkstraat", naar: "Voorbeeldstad Station", spoor: "1", gepland: iso(bus) }),
       leg("wandelen", "", bus + (12 + late) * 60_000, 4, { naar: "Voorbeeldstad" }),
       leg("trein", change ? "L" : "IC", train, change ? 18 : 34, { van: "Voorbeeldstad", naar: change ? "Aarschot" : "Hasselt", spoor: String(4 + index) }),
       ...(change ? [leg("trein", "IC", train + 26 * 60_000, 24, { van: "Aarschot", naar: "Hasselt", spoor: "2" })] : []),

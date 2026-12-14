@@ -60,7 +60,7 @@ const SIZES: Record<CardKind, Size> = {
   roll: { w: 4, h: 2, minW: 2, minH: 1, maxW: 12, maxH: 5 },
   savings: { w: 3, h: 2, minW: 2, minH: 2, maxW: 6, maxH: 3 },
   overview: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 3 },
-  travel: { w: 4, h: 3, minW: 3, minH: 2, maxW: 8, maxH: 5 },
+  travel: { w: 4, h: 4, minW: 3, minH: 2, maxW: 8, maxH: 5 },
   feed: { w: 3, h: 2, minW: 2, minH: 2, maxW: 8, maxH: 5 },
   link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
   group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },

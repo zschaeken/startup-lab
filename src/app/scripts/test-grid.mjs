@@ -530,6 +530,7 @@ test("snel toevoegen: het woord voor de soort kiest het enige sjabloon van die s
 
 // ---- Openbaar vervoer ----
 import { joinTrips, parsePlaces, parsePlan, parseTravel, swapped, travelJson, tripKey, boarding, duration } from "../src/lib/travel.ts";
+import { heading, leavesIn, shownIndex, timeline, transfersText } from "../src/lib/travel.ts";
 import { parseLayout } from "../src/lib/start.ts";
 
 const campus = { name: "Campus Noord", town: "Leuven", kind: "halte", lat: 50.88, lon: 4.67 };
@@ -599,6 +600,58 @@ test("reis: pagina's samen zonder dubbels, en wat vertrokken is valt weg", () =>
   assert.equal(trips.length, 2);
   assert.equal(new Set(trips.map(tripKey)).size, 2);
   assert.equal(trips[0].parts[1].leaves, Date.UTC(2026, 11, 14, 11, 23));
+});
+
+test("reis: de tijdlijn van boven naar beneden, met overstappen en het einde", () => {
+  const [one] = parsePlan(JSON.stringify({ reizen: [trip(0, 3)] })).trips;
+  const rows = timeline(one, { from: campus, to: home });
+  // Vertrekpunt, wandelen, bus (op, rit, af), wachten, trein (op, rit, af).
+  assert.deepEqual(rows.map((row) => row.type), ["stop", "walk", "stop", "ride", "stop", "walk", "stop", "ride", "stop"]);
+  assert.equal(rows[0].name, "Campus Noord");
+  assert.equal(rows[0].kind, null);
+  assert.deepEqual([rows[2].name, rows[2].track, rows[2].delay], ["Gasthuisberg", "perron 4", 3]);
+  // Bus komt aan om :12, trein vertrekt om :17: vijf minuten overstappen, zonder wandelen.
+  assert.deepEqual(rows[5], { type: "walk", minutes: 5, change: true });
+  assert.equal(rows[6].track, "spoor 7");
+  // De reis eindigt met een rit: het station waar je uitstapt is het einde.
+  assert.equal(rows.at(-1).name, "Hasselt");
+  assert.equal(rows.at(-1).end, true);
+  assert.equal(rows.filter((row) => row.type === "stop" && row.end).length, 1);
+  assert.equal(transfersText(one), "1 overstap");
+  assert.equal(heading({ ...one.parts[2], direction: "Genk", minutes: 42 }), "richting Genk · 42 min");
+  assert.equal(heading({ ...one.parts[1], direction: "", minutes: 4 }), "bus · 4 min");
+});
+
+test("reis: alleen wandelen, en een wandeling van een minuut valt weg", () => {
+  const at = (minutes) => new Date(Date.UTC(2026, 11, 14, 11, minutes)).toISOString();
+  const walk = (from, minutes) => ({ soort: "wandelen", vertrek: at(from), aankomst: at(from + minutes), minuten: minutes });
+  const [onFoot] = parsePlan(JSON.stringify({ reizen: [{ vertrek: at(0), aankomst: at(1), stukken: [walk(0, 1)] }] })).trips;
+  const rows = timeline(onFoot, { from: campus, to: home });
+  assert.deepEqual(rows.map((row) => row.type), ["stop", "walk", "stop"]);
+  assert.equal(rows[2].name, "Thuis");
+  assert.equal(rows[2].end, true);
+  assert.equal(transfersText(onFoot), "te voet");
+  const bus = { soort: "bus", lijn: "2", van: "Halte A", naar: "Halte B", vertrek: at(1), aankomst: at(10), minuten: 9 };
+  const [short] = parsePlan(JSON.stringify({ reizen: [{ vertrek: at(0), aankomst: at(11), stukken: [walk(0, 1), bus, walk(10, 1)] }] })).trips;
+  assert.deepEqual(timeline(short, { from: campus, to: home }).map((row) => row.type), ["stop", "ride", "stop"]);
+  assert.equal(transfersText(short), "rechtstreeks");
+});
+
+test("reis: de getoonde reis blijft dezelfde, en tot wanneer je weg moet", () => {
+  const trips = parsePlan(JSON.stringify({ reizen: [trip(0), trip(15), trip(30)] })).trips;
+  assert.equal(shownIndex(trips, null), 0);
+  const second = { key: tripKey(trips[1]), index: 1 };
+  assert.equal(shownIndex(trips, second), 1);
+  // De eerste reis is vertrokken: de getoonde schuift mee naar voren.
+  assert.equal(shownIndex(trips.slice(1), second), 0);
+  // De reis zelf is weg of kreeg een ander uur: dezelfde plaats in de rij, nooit voorbij het einde.
+  assert.equal(shownIndex(trips, { key: "weg", index: 2 }), 2);
+  assert.equal(shownIndex(trips.slice(0, 2), { key: "weg", index: 5 }), 1);
+  assert.equal(shownIndex([], second), 0);
+  const now = new Date(Date.UTC(2026, 11, 14, 11, 0));
+  assert.equal(leavesIn(now.getTime(), now), "nu");
+  assert.equal(leavesIn(now.getTime() + 8 * 60_000, now), "over 8 min");
+  assert.equal(leavesIn(now.getTime() + 65 * 60_000, now), "over 1 u 5 min");
 });
 
 test("indeling: de oude kaarten Trein, Bus en Route worden een kaart Openbaar vervoer", () => {

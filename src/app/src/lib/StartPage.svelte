@@ -83,13 +83,19 @@
     clock as hhmm,
     duration,
     firstRide,
+    heading,
     joinTrips,
+    leavesIn,
     parseTravel,
     rideName,
     rides,
+    shownIndex,
     SOURCES_URL,
+    timeline,
+    transfersText,
     travelJson,
     tripKey,
+    type Shown,
     type TravelView,
   } from "./travel.ts";
   import type { SetupKind } from "./CardSetupDialog.svelte";
@@ -354,6 +360,9 @@
       // Wie terugkomt, staat weer op vandaag en op deze week.
       taskStep = 0;
       busyNext = false;
+      // En op de eerstvolgende reis.
+      shownTrip = null;
+      laterProblem = null;
     });
   });
 
@@ -948,62 +957,44 @@
   const savingsHours = $derived(hoursToGo(savings, wage));
   const sentences = $derived(weekSentences(weeks[0], today, extras?.work ?? null));
 
-  // Openbaar vervoer: de reizen van alle geladen pagina's, de vroegste eerst. De pijlen bladeren
-  // per scherm; aan het einde vraagt "Later" de volgende pagina. Een klik op een reis toont
-  // de stappen (te voet, bus, trein) in de kaart zelf.
+  // Openbaar vervoer: de kaart toont een reis tegelijk, de eerstvolgende eerst, als een tijdlijn
+  // van boven naar beneden. De pijlen gaan naar een latere of vroegere reis; aan het einde van
+  // wat geladen is vraagt de pijl de volgende pagina.
   const travel = $derived(parseTravel(extras?.travel ?? null));
   const travelKey = $derived(travel ? travelJson(travel) : "");
   const trips = $derived(travelView && travelView.key === travelKey ? joinTrips(travelView.plans, now) : []);
-  let travelFirst = $state(0);
-  let openTripKey = $state<string | null>(null);
+  let shownTrip = $state<Shown>(null);
   let laterProblem = $state<string | null>(null);
   let loadingLater = $state(false);
-  const openTrip = $derived(openTripKey ? (trips.find((trip) => tripKey(trip) === openTripKey) ?? null) : null);
+  const tripIndex = $derived(shownIndex(trips, shownTrip));
 
-  /** Hoeveel reizen er onder elkaar passen: een hogere kaart toont er meer. */
-  function tripRows(h: number): number {
-    return Math.max(2, h * 3 - 2);
-  }
-
-  /** Het eerste getoonde nummer, binnen wat er geladen is (reizen die vertrokken zijn vallen weg). */
-  function firstShown(rows: number): number {
-    return Math.max(0, Math.min(travelFirst, trips.length - rows));
-  }
-
-  // Een andere reis (aangepast of omgekeerd): opnieuw bij de vroegste beginnen.
+  // Een andere reis (aangepast of omgekeerd): opnieuw bij de eerstvolgende beginnen.
   $effect(() => {
     void travelKey;
     untrack(() => {
-      travelFirst = 0;
-      openTripKey = null;
+      shownTrip = null;
       laterProblem = null;
     });
   });
 
-  async function laterTrips(rows: number) {
-    const next = firstShown(rows) + rows;
+  function showTrip(index: number) {
     laterProblem = null;
-    if (next + rows > trips.length && !loadingLater) {
+    shownTrip = index > 0 && trips[index] ? { key: tripKey(trips[index]), index } : null;
+  }
+
+  async function laterTrip() {
+    const next = tripIndex + 1;
+    if (next >= trips.length) {
+      if (loadingLater) return;
       loadingLater = true;
-      laterProblem = await ontravellater();
+      const problem = await ontravellater();
       loadingLater = false;
+      if (next >= trips.length) {
+        laterProblem = problem ?? "Geen latere reizen gevonden.";
+        return;
+      }
     }
-    if (next < trips.length) {
-      travelFirst = next;
-      laterProblem = null;
-    }
-  }
-
-  function earlierTrips(rows: number) {
-    laterProblem = null;
-    travelFirst = Math.max(0, firstShown(rows) - rows);
-  }
-
-  /** Minuten tot een vertrek: "nu", "8 min", of het uur als het nog lang duurt. */
-  function leavesIn(at: number): string {
-    const minutes = Math.round((at - now.getTime()) / 60_000);
-    if (minutes <= 0) return "nu";
-    return minutes < 60 ? `over ${minutes} min` : `om ${hhmm(at)}`;
+    showTrip(next);
   }
 
   function findFeed(id: StartCardId): CardFeedView | undefined {
@@ -1772,8 +1763,7 @@
             {/each}
           </div>
         {:else if kind === "travel"}
-          {@const rows = tripRows(card.h)}
-          {@const first = firstShown(rows)}
+          {@const trip = trips[tripIndex]}
           <div class="task-head">
             <h2>
               <span class="mini" data-color="blue"><Icon name="route" size={11} /></span>
@@ -1790,54 +1780,71 @@
               <p class="quiet">Van waar naar waar? De snelste weg met bus, tram, metro en trein, live waar het kan.</p>
               <button class="btn small connect" onclick={() => onsetup("travel")}>Reis kiezen</button>
             {/if}
-          {:else if openTrip}
-            <div class="trip-head">
-              <button class="task-nav" aria-label="Terug naar alle reizen" title="Alle reizen" onclick={() => (openTripKey = null)}>
-                <Icon name="chevronLeft" size={12} />
-              </button>
-              <span class="trip-sum">{hhmm(openTrip.leaves)} → {hhmm(openTrip.arrives)}</span>
-              <span class="quiet">{duration(openTrip)}{openTrip.transfers > 0 ? `, ${openTrip.transfers}x overstappen` : ""}</span>
+          {:else if trip}
+            {@const ride = firstRide(trip)}
+            {@const late = Math.max(0, ...trip.parts.map((part) => part.delay))}
+            {@const canceled = trip.parts.some((part) => part.canceled)}
+            <div class="trip-hero">
+              <span class="trip-times" class:trip-off={canceled}>
+                {hhmm(trip.leaves)}<span class="trip-arrow">→</span>{hhmm(trip.arrives)}
+              </span>
+              <span class="trip-in" class:bad={canceled}>{canceled ? "geschrapt" : leavesIn(trip.leaves, now)}</span>
             </div>
-            <ol class="steps">
-              {#each openTrip.parts as part, at (at)}
-                {#if part.kind === "wandelen"}
-                  <li class="step walk quiet">{part.minutes} min te voet{at < openTrip.parts.length - 1 ? ` naar ${part.to}` : ` naar ${travel.to.name}`}</li>
-                {:else}
-                  <li class="step" class:canceled={part.canceled}>
-                    <span class="step-time">
-                      {hhmm(part.leaves)}{#if part.canceled}<span class="train-late"> geschrapt</span>{:else if part.delay > 0}<span class="train-late"> +{part.delay}</span>{/if}
-                    </span>
-                    <span class="line-no" title={part.agency}>{badge(part)}</span>
-                    <span class="step-text">
-                      <span class="step-line">{boarding(part)}</span>
-                      <span class="step-line quiet">{rideName(part)}{part.direction ? ` richting ${part.direction}` : ""}, uit om {hhmm(part.arrives)} in {part.to}</span>
-                    </span>
-                  </li>
-                {/if}
-              {/each}
-            </ol>
-          {:else if trips.length > 0}
-            <div class="train-list trips">
-              {#each trips.slice(first, first + rows) as trip (tripKey(trip))}
-                {@const ride = firstRide(trip)}
-                <button class="ride trip-row" class:canceled={ride.canceled} title="Vertrek {leavesIn(trip.leaves)}: toon de stappen" onclick={() => (openTripKey = tripKey(trip))}>
-                  <span class="train-time">{hhmm(ride.leaves)}</span>
-                  {#if ride.canceled}<span class="train-late">geschrapt</span>{:else if ride.delay > 0}<span class="train-late">+{ride.delay}</span>{/if}
-                  <span class="badges">
-                    {#each rides(trip) as part, at (at)}{#if at > 0}<span class="then">›</span>{/if}<span class="line-no">{badge(part)}</span>{:else}<span class="quiet">te voet</span>{/each}
-                  </span>
-                  <span class="train-info quiet">{duration(trip)}</span>
-                  <span class="train-arrive">{hhmm(trip.arrives)}</span>
-                </button>
-              {/each}
-            </div>
-            <p class="quiet foot trip-foot">
-              <button class="maps" disabled={first === 0} onclick={() => earlierTrips(rows)}>‹ Vroeger</button>
-              <button class="maps" disabled={loadingLater} onclick={() => laterTrips(rows)}>{loadingLater ? "Laden..." : "Later ›"}</button>
-              <span class="grow">{laterProblem ?? ""}</span>
-              <button class="maps source" title="Routeplanner Transitous: de bronnen" onclick={() => onread(SOURCES_URL)}>Transitous</button>
+            <p class="quiet trip-meta">
+              {duration(trip)} · {transfersText(trip)}{#if late > 0 && !canceled}<span class="train-late trip-late">{late} min vertraging</span>{/if}
             </p>
-          {:else if travelView?.problem && travelView.key === travelKey}
+            {#if card.h <= 2}
+              <!-- Een lage kaart: alleen de lijnen die je neemt en waar je opstapt. -->
+              <p class="trip-lines">
+                {#each rides(trip) as part, at (at)}
+                  {#if at > 0}<span class="then">›</span>{/if}
+                  <span class="line-no" data-line={part.kind} title={rideName(part)}>{badge(part)}</span>
+                {/each}
+                {#if ride.kind !== "wandelen"}<span class="quiet trip-from">{hhmm(ride.leaves)} vanaf {boarding(ride)}</span>{/if}
+              </p>
+            {:else}
+              <!-- De reis van boven naar beneden: waar je bent, wat je neemt, waar je uitstapt. -->
+              <ol class="tl">
+                {#each timeline(trip, travel) as row, at (at)}
+                  {#if row.type === "stop"}
+                    <li class="tl-stop" class:tl-end={row.end} data-line={row.kind ?? "plek"}>
+                      <span class="tl-time">{hhmm(row.at)}</span>
+                      <span class="tl-mark">
+                        {#if row.up}<span class="tl-seg tl-up" data-line={row.up}></span>{/if}
+                        {#if row.down}<span class="tl-seg tl-down" data-line={row.down}></span>{/if}
+                        <span class="tl-dot"></span>
+                      </span>
+                      <span class="tl-name">{row.name}{#if row.delay > 0}<span class="train-late trip-late">+{row.delay} min</span>{/if}</span>
+                      {#if row.track}<span class="tl-track">{row.track}</span>{/if}
+                    </li>
+                  {:else if row.type === "ride"}
+                    <li class="tl-leg" class:tl-off={row.part.canceled} data-line={row.part.kind}>
+                      <span class="tl-mark"><span class="tl-seg"></span></span>
+                      <span class="tl-ride" title={[rideName(row.part), row.part.agency].filter(Boolean).join(", ")}>
+                        <span class="line-no">{badge(row.part)}</span>
+                        <span class="quiet tl-text">{row.part.canceled ? "geschrapt" : heading(row.part)}</span>
+                      </span>
+                    </li>
+                  {:else}
+                    <li class="tl-leg">
+                      <span class="tl-mark"><span class="tl-seg" data-line="walk"></span></span>
+                      <span class="quiet tl-text">{row.minutes} min {row.change ? "overstappen" : "te voet"}</span>
+                    </li>
+                  {/if}
+                {/each}
+              </ol>
+            {/if}
+            <div class="trip-foot">
+              <button class="trip-nav" aria-label="Vroegere reis" title="Vroegere reis" disabled={tripIndex === 0} onclick={() => showTrip(tripIndex - 1)}>
+                <Icon name="chevronLeft" size={13} />
+              </button>
+              <button class="trip-nav" aria-label="Latere reis" title="Latere reis" disabled={loadingLater} onclick={laterTrip}>
+                <Icon name="chevronRight" size={13} />
+              </button>
+              <span class="quiet grow">{loadingLater ? "Laden..." : (laterProblem ?? (tripIndex === 0 ? "Eerstvolgende reis" : `Reis ${tripIndex + 1}`))}</span>
+              <button class="maps source" title="Routeplanner Transitous: de bronnen" onclick={() => onread(SOURCES_URL)}>Transitous</button>
+            </div>
+{:else if travelView?.problem && travelView.key === travelKey}
             <p class="quiet">{travelView.problem}</p>
           {:else if travelView?.key === travelKey}
             <p class="quiet">Geen reis gevonden. Kies een plaats dichter bij een halte of station.</p>
@@ -3015,78 +3022,136 @@
     white-space: nowrap;
   }
 
-  .train-list {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    justify-content: center;
-    gap: 4px;
-    min-height: 0;
-  }
-
-  .ride {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    margin: 0;
-    font-size: 12.5px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .ride.canceled .train-time {
-    text-decoration: line-through;
-    color: var(--label-2);
-  }
-
-  .train-time {
-    font-size: 15px;
-    font-weight: 600;
-  }
-
   /* Vertraging en afgeschaft: in rood, zoals op het bord in het station. */
   .train-late {
     font-weight: 600;
     color: var(--status-failed);
   }
 
-  .train-info {
-    flex: 1;
-    min-width: 0;
+  /* Openbaar vervoer: een reis tegelijk. Bovenaan groot wanneer je vertrekt en aankomt,
+     daaronder de reis als tijdlijn (zoals in de app van de NMBS), onderaan de pijlen. */
+  .trip-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .trip-times {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .trip-times.trip-off {
+    text-decoration: line-through;
+    color: var(--label-2);
+  }
+
+  .trip-arrow {
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--label-2);
+  }
+
+  /* Hoe lang nog tot je weg moet: het enige dat opvalt, zoals "over 6 min" in Google Maps. */
+  .trip-in {
+    flex-shrink: 0;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    color: var(--accent-text);
+    font-size: 11.5px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .trip-in.bad {
+    background: color-mix(in srgb, var(--status-failed) 14%, transparent);
+    color: var(--status-failed);
+  }
+
+  .card[data-style="solid"] .trip-in {
+    background: var(--bg-control);
+  }
+
+  .trip-meta {
+    margin-top: -5px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  .train-arrive {
+  .trip-late {
+    margin-left: 6px;
+  }
+
+  /* De kleur van een lijn hangt af van het voertuig, zodat je bus en trein uit elkaar houdt. */
+  [data-line] {
+    --line: var(--label-2);
+    --line-text: #fff;
+  }
+
+  [data-line="trein"] {
+    --line: #1c5fb8;
+  }
+
+  [data-line="bus"] {
+    --line: #f2b600;
+    --line-text: #1d1d1f;
+  }
+
+  [data-line="tram"] {
+    --line: #1f7a3a;
+  }
+
+  [data-line="metro"] {
+    --line: #7b3fc4;
+  }
+
+  [data-line="boot"] {
+    --line: #00796b;
+  }
+
+  [data-line="plek"] {
+    --line: var(--label-3);
+  }
+
+  /* Op een volle kaart is de kaart zelf al gekleurd: daar is alles de tekstkleur. */
+  .card[data-style="solid"] [data-line] {
+    --line: var(--on-card);
+    --line-text: var(--card-color);
+  }
+
+  /* Het lijnnummer als een klein bordje, zoals voorop de bus. */
+  .line-no {
     flex-shrink: 0;
+    min-width: 22px;
+    padding: 1px 5px;
+    box-sizing: border-box;
+    border-radius: 5px;
+    background: var(--line, var(--bg-control));
+    color: var(--line-text, inherit);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.35;
+    text-align: center;
   }
 
-  /* Openbaar vervoer: elke reis is een knop die haar stappen toont. */
-  .trips {
-    justify-content: flex-start;
-  }
-
-  .trip-row {
-    width: 100%;
-    padding: 2px 6px;
-    margin: 0 -6px;
-    box-sizing: content-box;
-    border: none;
-    border-radius: 7px;
-    background: none;
-    color: inherit;
-    text-align: left;
-  }
-
-  .trip-row:hover {
-    background: color-mix(in srgb, var(--bg-control) 60%, transparent);
-  }
-
-  .badges {
+  /* Lage kaart: de bordjes op een rij en waar je opstapt. */
+  .trip-lines {
     display: flex;
-    flex-shrink: 0;
-    align-items: baseline;
-    gap: 3px;
+    flex: 1;
+    align-items: center;
+    gap: 5px;
+    min-height: 0;
+    margin: 0;
   }
 
   .then {
@@ -3094,19 +3159,194 @@
     font-size: 11px;
   }
 
+  .trip-from {
+    min-width: 0;
+    margin-left: 3px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* De tijdlijn: uur, bolletje op de lijn, naam. Scrollt als de reis langer is dan de kaart. */
+  .tl {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0 2px 0 0;
+    margin: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--label) 22%, transparent) transparent;
+    list-style: none;
+    font-size: 12px;
+  }
+
+  /* De regels krimpen eerst een beetje als de reis lang is; pas daarna scrollt de lijst. */
+  .tl li {
+    display: grid;
+    flex: 0 1 19px;
+    grid-template-columns: 34px 12px minmax(0, 1fr) auto;
+    column-gap: 7px;
+    align-items: center;
+    min-height: 16px;
+  }
+
+  /* Een plaats krijgt wat meer lucht dan de regel ertussen: de uren zijn wat je zoekt. */
+  .tl li.tl-stop {
+    flex-basis: 22px;
+    min-height: 17px;
+  }
+
+  .tl-time {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tl-mark {
+    position: relative;
+    grid-column: 2;
+    align-self: stretch;
+  }
+
+  /* Een plaats is een bolletje in de kleur van de rit. */
+  .tl-dot {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 8px;
+    height: 8px;
+    margin: -4px 0 0 -4px;
+    box-sizing: border-box;
+    border-radius: 50%;
+    background: var(--line);
+  }
+
+  /* Waar je aankomt: een ring, zodat het einde opvalt. */
+  .tl-end .tl-dot {
+    width: 10px;
+    height: 10px;
+    margin: -5px 0 0 -5px;
+    border: 3px solid var(--label);
+    background: none;
+  }
+
+  /* De lijn loopt door elke regel heen. Bij een plaats zijn het twee helften: boven de kleur
+     van wat eraan voorafging, onder de kleur van wat volgt. Zo sluit ze altijd aan, ook als
+     de regels krimpen. */
+  .tl-seg {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    width: 3px;
+    margin-left: -1.5px;
+    background: var(--line);
+  }
+
+  .tl-up {
+    bottom: 50%;
+  }
+
+  .tl-down {
+    top: 50%;
+  }
+
+  /* Wandelen en wachten: stippen in plaats van een lijn. */
+  .tl-seg[data-line="walk"] {
+    width: 0;
+    margin-left: -1px;
+    border-left: 2px dotted var(--label-3);
+    background: none;
+  }
+
+  /* Onder het einde loopt niets door: de ring staat los boven de lijn. */
+  .tl-end .tl-up {
+    bottom: calc(50% + 5px);
+  }
+
+  .tl-name {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 550;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Spoor of perron: een kader rechts, zoals op het bord in het station. */
+  .tl-track {
+    padding: 0 6px;
+    border: 1px solid color-mix(in srgb, var(--label) 22%, transparent);
+    border-radius: 5px;
+    font-size: 10.5px;
+    font-weight: 600;
+    line-height: 1.45;
+    white-space: nowrap;
+  }
+
+  .tl-ride {
+    display: flex;
+    grid-column: 3 / -1;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .tl-text {
+    grid-column: 3 / -1;
+    min-width: 0;
+    overflow: hidden;
+    font-size: 11.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tl-off .line-no {
+    text-decoration: line-through;
+  }
+
+  .tl-off .tl-text {
+    font-weight: 600;
+    color: var(--status-failed);
+  }
+
   .trip-foot {
     display: flex;
     align-items: center;
-    gap: 10px;
-    margin: 0;
+    gap: 5px;
   }
 
   .trip-foot .grow {
     flex: 1;
     min-width: 0;
+    margin-left: 4px;
     overflow: hidden;
+    font-size: 11px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* De pijlen naar een vroegere of latere reis: echte knoppen, zodat je ziet dat je kan bladeren. */
+  .trip-nav {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 22px;
+    flex-shrink: 0;
+    padding: 0;
+    border: none;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--bg-control) 75%, transparent);
+    color: var(--label);
+  }
+
+  .trip-nav:hover:not(:disabled) {
+    background: var(--bg-control);
+  }
+
+  .trip-nav:disabled {
+    opacity: 0.4;
+    cursor: default;
   }
 
   .maps {
@@ -3121,92 +3361,8 @@
     text-decoration: underline;
   }
 
-  .maps:disabled {
-    opacity: 0.4;
-    cursor: default;
-  }
-
   .maps.source {
     color: var(--label-2);
-  }
-
-  .trip-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-  }
-
-  .trip-sum {
-    font-size: 13px;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  /* De stappen: scrollen als de kaart te klein is voor een lange reis. */
-  .steps {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 6px;
-    min-height: 0;
-    padding: 0;
-    margin: 0;
-    overflow-y: auto;
-    list-style: none;
-    font-size: 12px;
-  }
-
-  .step {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-  }
-
-  .step.walk {
-    padding-left: 44px;
-    font-size: 11.5px;
-  }
-
-  .step.canceled .step-time {
-    color: var(--status-failed);
-  }
-
-  .step-time {
-    flex-shrink: 0;
-    min-width: 38px;
-    white-space: nowrap;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .step-text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
-
-  .step-line {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  /* De tweede regel (lijn, richting, uitstappen) mag doorlopen: die moet je kunnen lezen. */
-  .step-line.quiet {
-    white-space: normal;
-  }
-
-  /* Het lijnnummer als een klein bordje, zoals voorop de bus. */
-  .line-no {
-    flex-shrink: 0;
-    min-width: 22px;
-    padding: 1px 5px;
-    border-radius: 5px;
-    background: var(--bg-control);
-    font-size: 11.5px;
-    font-weight: 700;
-    text-align: center;
   }
 
   .foot {
