@@ -13,6 +13,20 @@ Format:
 
 ---
 
+## 2026-12-14: Build of 17:11 installed and checked, with the numbers for the small window and the moving photo
+- What: `npm run tauri build` (5 min 57 s, setup 2.33 MiB, program 6.208.512 bytes) and `scripts\install-local.cmd` through the Verkenner. The log shows the program was replaced, no warning. The installed app now has dark mode, the Openbaar vervoer card, the Examens card with study blocks, the small window and the trial switch.
+- Checked in a test copy of the installed program (own browser folder, port 9335, the test database, stopped afterwards by its own process id): `scripts/check-app.mjs` all steps OK. Dark mode: the script in `app.html` runs under the real CSP (the theme is dark before the app loads, no CSP messages). Exam period: saved and read through Rust, "Studieblokken plannen" found with Ctrl K, 14 proposals, one added and undone, the Agenda says "Examenweek 1". Small window: opens at 300 by 380 on `/mini`, shows now, later and deadlines, a second request makes no second window, the cross closes it.
+- Small window, memory: one extra WebView process. Working set of the whole app 519 MB without and 585 MB with it (about 66 MB more), back to 511 MB after closing. Its page loads 143 kB of script and styles. In 20 quiet seconds with the small window open the whole app used 0,42 s of processor time.
+- Moving photo, numbers (screen of 144 Hz, each time after a fresh start, three runs of two seconds of mouse movement):
+  - Frames: off 7,0 ms on average with one frame of 62 ms in the very first run, on 6,9 ms on average and no frame above 8,1 ms. So no stutter, also not on first use.
+  - Idle: off 0,27 s and on 0,17 s of processor time in 20 quiet seconds. No cost when the mouse is still.
+  - While the mouse moves: off 3,35 s and on 6,04 s of processor time for the same three runs. So the moving photo costs about 80% more processor time during mouse movement (roughly 0,45 of a core on this laptop at 144 Hz). The frame counter itself is part of both numbers.
+  - My advice: leave it off or remove it. It looks nice and runs smooth, but it costs real processor time every time the mouse moves, on a laptop that slows down under load. Zjef decides.
+- Not checked: the look of the small window on the real desktop by eye (the frame, the corners, staying on top of other programs), macOS, a real trip in the Openbaar vervoer card, Zjef's own data in the real app.
+- Files: `REPORT.md`, `CLAUDE.md`.
+
+---
+
 ## 2026-12-14: Trial: the photo moves with the mouse (ideas round 4, idea 17)
 - What: Instellingen > Weergave has a switch "Foto beweegt mee (proef)", only with an own photo, off by default. On: the photo behind the app shifts at most 10 px against the mouse, so it looks further away.
 - How: the photo layer sticks 16 px out of the window and gets a `transform` straight on the element (`lib/parallax.ts`, effect in `+page.svelte`). No loop: a frame is only asked when the mouse moves, nothing happens while a button is held (dragging), and it is off with reduced motion. The choice lives in the window's own storage (`onefold-bg-move`), not in the database: it is a trial.
