@@ -109,6 +109,36 @@ function weekNumber(start: Date): number {
   return Math.ceil(((thursday.getTime() - firstDay) / 86_400_000 + 1) / 7);
 }
 
+// ---- Examenperiode ----
+// De blok begint over twee weken, zodat deze en volgende week blijven zoals ze zijn.
+function weekDay(offsetWeeks: number, weekday: number): string {
+  const day = monday(offsetWeeks);
+  day.setDate(day.getDate() + weekday);
+  return dateText(day);
+}
+
+const demoPeriod =
+  isEmpty() || scenario() === "show"
+    ? null
+    : { blok: weekDay(2, 0), start: weekDay(3, 0), end: weekDay(5, 4), study: { from: "09:00", to: "21:00", block: 90 } };
+
+const DEMO_EXAMS: { date: string; title: string; start: number; end: number; color: ColorName }[] = [
+  { date: weekDay(3, 1), title: "Examen Data Science", start: 540, end: 720, color: "green" },
+  { date: weekDay(3, 4), title: "Examen Internet of Things", start: 810, end: 990, color: "teal" },
+  { date: weekDay(4, 2), title: "Examen Cloud Platforms", start: 540, end: 720, color: "orange" },
+  { date: weekDay(5, 0), title: "Examen Security", start: 810, end: 960, color: "pink" },
+];
+
+/** In de blok en de examens is er geen les meer: alleen de examens, je werk en je sport. */
+function fillPeriod(day: DayView) {
+  if (!demoPeriod || day.date < demoPeriod.blok || day.date > demoPeriod.end) return;
+  day.timed = day.timed.filter((entry) => entry.source !== "Outlook");
+  day.top = day.top.filter((entry) => entry.source !== "Outlook");
+  for (const exam of DEMO_EXAMS.filter((entry) => entry.date === day.date)) {
+    day.timed.push(lesson(exam.title, exam.start, exam.end, exam.color, { activity: "Examen", location: "Aula 2" }));
+  }
+}
+
 function fillDay(day: DayView, index: number) {
   if (index === 0) {
     day.timed.push(lesson("Data Science", 510, 630, "green"), lesson("Cloud Platforms", 645, 765, "orange"));
@@ -131,7 +161,7 @@ function fillDay(day: DayView, index: number) {
   if (index === 3) {
     day.timed.push(lesson("Data Science", 510, 750, "green"));
     // Een eigen activiteit zonder uur: die kan je naar een uur slepen.
-    day.top.push(item({ title: "Winkel", source: "Eigen", kind: "activity", color: "blue", activity_id: 9, course: "tpl:1", course_name: "Winkel" }));
+    day.top.push(item({ title: "Winkel", source: "Eigen", kind: "work", color: "blue", activity_id: 9, course: "tpl:1", course_name: "Winkel" }));
     day.timed.push(activity("Training", 1140, 1230, "green", 3, { course: "tpl:2", course_name: "Voetbal", repeats: true, location: "Sportpark" }));
   }
   if (index === 4) {
@@ -141,7 +171,7 @@ function fillDay(day: DayView, index: number) {
     }
   }
   if (index === 5) {
-    day.timed.push(activity("Winkel", 540, 1020, "blue", 1, { course: "tpl:1", course_name: "Winkel", location: "Turnhout" }));
+    day.timed.push(activity("Winkel", 540, 1020, "blue", 1, { kind: "work", course: "tpl:1", course_name: "Winkel", location: "Turnhout" }));
   }
 }
 
@@ -165,7 +195,7 @@ function fillShowDay(day: DayView, index: number) {
   }
   if (index === 3) {
     day.timed.push(lesson("Data Science", 510, 750, "green"));
-    day.timed.push(activity("Winkel", 1020, 1260, "blue", 1, { course: "tpl:1", course_name: "Winkel", location: "Turnhout" }));
+    day.timed.push(activity("Winkel", 1020, 1260, "blue", 1, { kind: "work", course: "tpl:1", course_name: "Winkel", location: "Turnhout" }));
   }
   if (index === 4) {
     day.timed.push(lesson("IT Project", 540, 720, "purple", { activity: "Werkcollege", location: "C105" }));
@@ -173,7 +203,7 @@ function fillShowDay(day: DayView, index: number) {
     day.top.push(deadline("Reflectieverslag", "Professional Skills", "brown"));
   }
   if (index === 5) {
-    day.timed.push(activity("Winkel", 540, 1020, "blue", 1, { course: "tpl:1", course_name: "Winkel", location: "Turnhout" }));
+    day.timed.push(activity("Winkel", 540, 1020, "blue", 1, { kind: "work", course: "tpl:1", course_name: "Winkel", location: "Turnhout" }));
   }
 }
 
@@ -434,6 +464,7 @@ function buildWeek(start: Date): WeekView {
     if (scenario() === "show") fillShowDay(day, index);
     else if (!isEmpty()) fillDay(day, index);
     if (scenario() === "late" && day.is_today) addLateLessons(day);
+    fillPeriod(day);
     nameItems(day);
     addOwn(day);
     days.push(day);
@@ -573,6 +604,7 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
         todo: cardData.todo,
         savings: cardData.savings,
         travel: cardData.travel,
+        exams: cardData.exams,
         work: { week_done: 270, week_planned: 480, month_done: 1110, month_planned: 960, year_done: 12480, year_planned: 960 },
         roll: [...rollPhotos],
       };
@@ -729,8 +761,10 @@ function dayFromNow(days: number): string {
 }
 
 const cardData: Record<string, string | null> = isEmpty()
-  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, travel: null }
+  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, travel: null, exams: null }
   : {
+      // `&exams=none`: de kaart Examens zoals ze begint, zonder periode.
+      exams: demoPeriod && new URLSearchParams(location.search).get("exams") !== "none" ? JSON.stringify(demoPeriod) : null,
       savings: JSON.stringify({ name: "Nieuwe fiets", goal: 400, saved: 120 }),
       travel: JSON.stringify({
         from: { name: "Campus Noord", town: "Voorbeeldstad", kind: "halte", lat: 50.88, lon: 4.67 },

@@ -2,6 +2,7 @@
 // Geen AI: vaste regels, zodat de zinnen altijd kloppen en niets de computer verlaat.
 
 import { busiest, busyDays, hoursText } from "./cards.ts";
+import { isExam } from "./exams.ts";
 import { isDone, parseDate } from "./format.ts";
 import type { WeekItem, WeekView, WorkHours } from "./types.ts";
 
@@ -20,11 +21,6 @@ function when(date: string, today: string): string {
 
 function capital(text: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/** Een examen herken je aan het soort les (Outlook) of aan het woord in de titel. */
-function isExam(item: WeekItem): boolean {
-  return !item.is_deadline && (/exam/i.test(item.title) || /exam/i.test(item.activity ?? ""));
 }
 
 type Dated = { date: string; item: WeekItem };
@@ -65,10 +61,11 @@ function workSentence(work: WorkHours | null): string | null {
   return `Je werkt ${hoursText(minutes)} deze week.`;
 }
 
-/** De zinnen voor de kaart, de belangrijkste eerst: een examen, de deadlines, de drukste dag, je werk. */
-export function weekSentences(week: WeekView | undefined, today: string, work: WorkHours | null): string[] {
+/** De zinnen voor de kaart, de belangrijkste eerst: de examenperiode (`period`, zie exams.ts),
+ *  een examen, de deadlines, de drukste dag, je werk. */
+export function weekSentences(week: WeekView | undefined, today: string, work: WorkHours | null, period: string | null = null): string[] {
   if (!week) return [];
   const items = rest(week, today);
-  const sentences = [examSentence(items, today), deadlineSentence(items, today), busySentence(week, today), workSentence(work)];
+  const sentences = [period, examSentence(items, today), deadlineSentence(items, today), busySentence(week, today), workSentence(work)];
   return sentences.filter((text): text is string => text !== null).slice(0, MAX_SENTENCES);
 }

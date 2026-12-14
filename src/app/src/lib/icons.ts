@@ -46,6 +46,7 @@ export const ICONS = {
   rss: ["M5 4a15 15 0 0 1 15 15", "M5 10a9 9 0 0 1 9 9", "M5.5 18.5h.01"],
   // Weekoverzicht: drie regels tekst met een vonkje, voor "je week in drie zinnen".
   summary: ["M4 7h9M4 12h12M4 17h8", "M18 3v4M16 5h4"],
+  cap: ["M3 9.5 12 5l9 4.5-9 4.5z", "M7 11.5V16c0 1.4 2.2 2.5 5 2.5s5-1.1 5-2.5v-4.5", "M21 9.5V15"],
   hourglass: ["M7 3h10M7 21h10", "M8 3v3.5l4 5.5 4-5.5V3", "M8 21v-3.5l4-5.5 4 5.5V21"],
   briefcase: [
     "M5 8h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z",

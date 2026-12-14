@@ -11,6 +11,10 @@
   import LinkDialog from "#lib/LinkDialog.svelte";
   import NewsDialog from "#lib/NewsDialog.svelte";
   import CountdownDialog from "#lib/CountdownDialog.svelte";
+  import ExamDialog from "#lib/ExamDialog.svelte";
+  import StudyDialog from "#lib/StudyDialog.svelte";
+  import { parsePeriod, periodJson, periodLabel, weeksToLoad, type ExamPeriod } from "#lib/exams.ts";
+  import { studyInput, type Proposal } from "#lib/study.ts";
   import CardSetupDialog, { type SetupKind, type SetupValues } from "#lib/CardSetupDialog.svelte";
   import { hoursData, parseCountdowns, parseHourLimit, savingsJson, type Countdown } from "#lib/cards.ts";
   import {
@@ -107,6 +111,11 @@
   // Gegevens van de kleine kaarten op Start (aftellen, kladblok, werkuren, fotorol).
   let extras = $state.raw<StartExtras | null>(null);
   let countdownEdit = $state(false);
+  // Examenperiode: de bewaarde dagen, de weken tot het einde ervan, en de twee vensters.
+  const period = $derived(parsePeriod(extras?.exams ?? null));
+  let examWeeks = $state.raw<WeekView[]>([]);
+  let examEdit = $state(false);
+  let studyOpen = $state(false);
   // Kaarten met iets van buiten: openbaar vervoer en eigen feeds.
   let travelView = $state.raw<TravelView | null>(null);
   let cardFeeds = $state.raw<CardFeedView[] | null>(null);
@@ -219,7 +228,7 @@
   // Er staat een venster of popover open. Dan zijn sneltoetsen en Escape voor dat venster.
   const modalOpen = $derived(
     Boolean(
-      selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || countdownEdit || setupKind || templateEdit || trashOpen,
+      selection || draft || editing || guide || editingFeed || linkEdit || newsEdit || countdownEdit || examEdit || studyOpen || setupKind || templateEdit || trashOpen,
     ),
   );
 
@@ -296,7 +305,8 @@
 
   // Weken die al geladen zijn, per afstand tot deze week. De agenda, de deadlines en Start
   // vragen vaak dezelfde week: zo gaat er maar een vraag naar Rust in plaats van vier.
-  const MAX_CACHED_WEEKS = 12;
+  // Ruim genoeg voor de weken van een examenperiode (hoogstens 10) plus wat je in de agenda bekijkt.
+  const MAX_CACHED_WEEKS = 24;
   const weekCache = new Map<number, Promise<WeekView | null>>();
 
   function loadWeek(offset: number): Promise<WeekView | null> {
@@ -428,6 +438,55 @@
 
   async function loadExtras() {
     extras = (await call<StartExtras>("load_start_extras")) ?? extras;
+    // De periode staat in die gegevens: pas nu weten we welke weken de kaart Examens nodig heeft.
+    loadExamWeeks();
+  }
+
+  // ---- Examenperiode en studieblokken ----
+  // De weken van nu tot het einde van de periode. Alleen als een kaart of het venster ze toont:
+  // zonder dat gaat er geen enkele vraag extra naar Rust.
+  async function loadExamWeeks() {
+    const wanted = onHome("exams") || onHome("overview") || studyOpen;
+    const count = wanted ? weeksToLoad(period, todayText) : 0;
+    if (count === 0) {
+      if (examWeeks.length > 0) examWeeks = [];
+      return;
+    }
+    const loaded = await Promise.all(Array.from({ length: count }, (_, offset) => loadWeek(offset)));
+    if (loaded.every((week) => week !== null)) examWeeks = loaded as WeekView[];
+  }
+
+  /** Bewaart de periode, of haalt ze weg (null). */
+  function savePeriod(next: ExamPeriod | null) {
+    saveCardData("exams", next ? periodJson(next) : "");
+    loadExamWeeks();
+  }
+
+  // Zonder periode weten we niet tussen welke uren je studeert: dan eerst dat venster.
+  function openStudy() {
+    if (!period) {
+      examEdit = true;
+      return;
+    }
+    studyOpen = true;
+    loadExamWeeks();
+  }
+
+  // De gekozen blokken worden gewone eigen activiteiten. Ongedaan maken zet ze in de prullenbak.
+  async function addStudyBlocks(blocks: Proposal[]) {
+    const keys: string[] = [];
+    for (const block of blocks) {
+      const added = await call<string[]>("add_activities", { input: studyInput(block) });
+      if (!added) break;
+      keys.push(...added);
+    }
+    if (keys.length === 0) return;
+    await agendaChanged();
+    offerUndo(keys.length === 1 ? "1 studieblok toegevoegd" : `${keys.length} studieblokken toegevoegd`, async () => {
+      let ok = true;
+      for (const item of keys) ok = (await done("trash_item", { item, following: false })) && ok;
+      return ok;
+    });
   }
 
   // De kaart toont de nieuwe tekst meteen. Lukt het bewaren niet, dan meldt `call` dat.
@@ -481,12 +540,15 @@
   async function loadStartLayout() {
     const json = await call<string | null>("load_start_layout");
     startCards = parseLayout(json) ?? defaultLayout(links, photoUrl !== null);
+    loadExamWeeks();
   }
 
   function saveStartLayout(cards: StartCard[]) {
     const hadNews = hasNewsCard();
     needsSetup(cards);
+    const hadExams = onHome("exams") || onHome("overview");
     startCards = cards;
+    if (!hadExams) loadExamWeeks();
     call("save_start_layout", { json: layoutJson(cards) });
     // De nieuwskaart staat er net: haal meteen op in plaats van te wachten op het bijwerken.
     if (!hadNews && hasNewsCard()) refreshNews(true);
@@ -1040,6 +1102,8 @@
     else if (id === "photo") openSettings("weergave");
     else if (id === "templates") openSettings("sjablonen");
     else if (id === "news") newsEdit = true;
+    else if (id === "exams") examEdit = true;
+    else if (id === "study") openStudy();
     else if (id === "settings") openSettings();
   }
 
@@ -1230,6 +1294,10 @@
             {rollUrls}
             oncarddata={saveCardData}
             oncountdown={() => (countdownEdit = true)}
+            {period}
+            {examWeeks}
+            onexams={() => (examEdit = true)}
+            onstudy={openStudy}
             onrollwant={loadRollPhoto}
             onrolladd={addRollPhotos}
             onrollremove={removeRollPhoto}
@@ -1241,7 +1309,10 @@
           <header class="toolbar">
             <div>
               <h1>{title}</h1>
-              {#if view === "week" && week}<p class="subtitle">Week {week.week_number}</p>{/if}
+              {#if view === "week" && week}
+                {@const label = periodLabel(period, week.start)}
+                <p class="subtitle">Week {week.week_number}{#if label}<span class="period-tag">{label}</span>{/if}</p>
+              {/if}
             </div>
             <div class="actions">
               <button class="round" title="Activiteit toevoegen (N)" aria-label="Activiteit toevoegen" onclick={() => openNew()}>
@@ -1390,6 +1461,24 @@
 
 {#if countdownEdit}
   <CountdownDialog value={parseCountdowns(extras?.countdown ?? null)} {now} onclose={() => (countdownEdit = false)} onsave={saveCountdowns} />
+{/if}
+
+{#if examEdit}
+  <ExamDialog {period} today={todayText} onclose={() => (examEdit = false)} onsave={savePeriod} />
+{/if}
+
+{#if studyOpen && period}
+  <StudyDialog
+    {period}
+    weeks={examWeeks}
+    {now}
+    onclose={() => (studyOpen = false)}
+    onadd={addStudyBlocks}
+    onhours={() => {
+      studyOpen = false;
+      examEdit = true;
+    }}
+  />
 {/if}
 
 {#if setupKind}
@@ -1554,6 +1643,13 @@
     margin: 2px 0 0;
     font-size: 12px;
     color: var(--label-2);
+  }
+
+  /* "Blokweek 2" naast het weeknummer: rustig, in de accentkleur, geen vlak of kader. */
+  .period-tag {
+    margin-left: 8px;
+    font-weight: 600;
+    color: var(--accent-text);
   }
 
   .actions {

@@ -146,6 +146,8 @@ export type StartExtras = {
   /** Spaardoel en de reis voor Openbaar vervoer (JSON). */
   savings: string | null;
   travel: string | null;
+  /** De examenperiode en de studie-uren (JSON), zie exams.ts. */
+  exams: string | null;
   work: WorkHours;
   /** Nummers van de foto's in de fotorol. */
   roll: number[];
@@ -223,4 +225,4 @@ export type Fetched = {
 };
 
 /** De namen waaronder een kaart een eigen tekst bewaart (cards::CARD_NAMES in Rust). */
-export type CardDataName = "countdown" | "notes" | "hours" | "todo" | "savings" | "travel";
+export type CardDataName = "countdown" | "notes" | "hours" | "todo" | "savings" | "travel" | "exams";

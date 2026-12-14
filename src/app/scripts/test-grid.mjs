@@ -668,3 +668,173 @@ test("indeling: de oude kaarten Trein, Bus en Route worden een kaart Openbaar ve
   assert.deepEqual([cards[0].x, cards[0].y], [0, 0]);
   assert.deepEqual(parseLayout(JSON.stringify({ cards: ["route", "clock"] })).map((card) => card.id), ["travel", "clock"]);
 });
+
+// ---- Examenperiode en studieblokken ----
+import { countdown, findExams, isDate, parsePeriod, periodJson, periodLabel, periodProblem, periodSentence, weeksToLoad } from "../src/lib/exams.ts";
+import { deadlineTargets, freeGaps, proposeBlocks, studyInput, studyTitle } from "../src/lib/study.ts";
+
+const periodWeek = (start) => ({
+  start,
+  week_number: 0,
+  first_hour: 8,
+  last_hour: 21,
+  days: [0, 1, 2, 3, 4, 5, 6].map((index) => ({ date: shiftDate(start, index), is_today: false, top: [], timed: [] })),
+});
+const periodDay = (weeks, date) => weeks.flatMap((week) => week.days).find((day) => day.date === date);
+let examKeys = 0;
+const keyed = (entry, extra = {}) => ({ item_key: `proef:${examKeys++}`, kind: "outlook", color: "blue", yielded: false, ...entry, ...extra });
+const examPeriod = { blok: "2026-12-21", start: "2027-01-04", end: "2027-01-22", study: { from: "09:00", to: "21:00", block: 90 } };
+
+/** Vijf weken vanaf maandag 14 december 2026, met twee examens, een proefexamen en twee shifts. */
+function examWeeks() {
+  const weeks = ["2026-12-14", "2026-12-21", "2026-12-28", "2027-01-04", "2027-01-11"].map(periodWeek);
+  periodDay(weeks, "2026-12-16").timed.push(keyed(lessonItem("Proefexamen Netwerken", 540, 660)));
+  periodDay(weeks, "2026-12-19").timed.push(keyed(lessonItem("Winkel", 540, 1020), { kind: "work" }));
+  periodDay(weeks, "2027-01-02").timed.push(keyed(lessonItem("Winkel", 540, 1020), { kind: "work" }));
+  periodDay(weeks, "2027-01-04").timed.push(keyed(lessonItem("Vragenuur", 540, 720)));
+  periodDay(weeks, "2027-01-05").timed.push(keyed(lessonItem("Examen Data Science", 540, 720)));
+  periodDay(weeks, "2027-01-08").timed.push(keyed(lessonItem("Statistiek", 810, 990, { activity: "Examen" })));
+  periodDay(weeks, "2027-01-07").top.push(keyed(deadlineItem("Verslag IT Project")));
+  return weeks;
+}
+
+test("examenperiode: bewaren en lezen, en dagen die niet kunnen", () => {
+  assert.deepEqual(parsePeriod(periodJson(examPeriod)), examPeriod);
+  assert.equal(parsePeriod(JSON.stringify({ start: "2027-01-04", end: "2027-01-22" })).blok, null);
+  assert.deepEqual(parsePeriod(JSON.stringify({ start: "2027-01-04", end: "2027-01-22", study: { from: "22:00", to: "08:00", block: 45 } })).study, {
+    from: "09:00",
+    to: "21:00",
+    block: 90,
+  });
+  assert.equal(parsePeriod("{kapot"), null);
+  assert.equal(parsePeriod(JSON.stringify({ start: "2027-01-22", end: "2027-01-04" })), null);
+  assert.equal(isDate("2027-02-31"), false);
+  assert.equal(periodProblem("", "2027-01-04", ""), "Kies de eerste en de laatste examendag.");
+  assert.equal(periodProblem("", "2027-01-22", "2027-01-04"), "De laatste examendag ligt voor de eerste.");
+  assert.equal(periodProblem("2027-01-04", "2027-01-04", "2027-01-22"), "De blok begint voor je eerste examen.");
+  assert.equal(periodProblem("", "2027-01-04", "2028-01-22"), "Dat is meer dan vier maanden. Kijk de dagen na.");
+  assert.equal(periodProblem("2026-12-21", "2027-01-04", "2027-01-22"), null);
+});
+
+test("examenperiode: de naam van een week, ook als de blok midden in de week begint", () => {
+  assert.equal(periodLabel(examPeriod, "2026-12-14"), null);
+  assert.equal(periodLabel(examPeriod, "2026-12-21"), "Blokweek 1");
+  assert.equal(periodLabel(examPeriod, "2026-12-28"), "Blokweek 2");
+  assert.equal(periodLabel(examPeriod, "2027-01-04"), "Examenweek 1");
+  assert.equal(periodLabel(examPeriod, "2027-01-18"), "Examenweek 3");
+  assert.equal(periodLabel(examPeriod, "2027-01-25"), null);
+  assert.equal(periodLabel(null, "2027-01-04"), null);
+  const midweek = { ...examPeriod, blok: "2026-12-23", start: "2027-01-06" };
+  assert.equal(periodLabel(midweek, "2026-12-21"), "Blokweek 1");
+  // De week met de laatste blokdagen en het eerste examen is een examenweek.
+  assert.equal(periodLabel(midweek, "2027-01-04"), "Examenweek 1");
+  assert.equal(periodLabel({ ...examPeriod, blok: null }, "2026-12-28"), null);
+});
+
+test("examenperiode: examens vinden, alleen in de periode en elk een keer", () => {
+  const weeks = examWeeks();
+  const found = findExams([...weeks, weeks[3]], examPeriod, "2026-12-14");
+  assert.deepEqual(found.map((exam) => [exam.date, exam.time, exam.title]), [
+    ["2027-01-05", "09:00", "Examen Data Science"],
+    ["2027-01-08", "13:30", "Statistiek"],
+  ]);
+  // Zonder periode telt ook het proefexamen, en wat voorbij is nooit.
+  assert.equal(findExams(weeks, null, "2026-12-14").length, 3);
+  assert.equal(findExams(weeks, examPeriod, "2027-01-06").length, 1);
+});
+
+test("examenperiode: aftellen zonder werkdagen, in elke fase", () => {
+  const weeks = examWeeks();
+  const at = (today) => countdown(examPeriod, findExams(weeks, examPeriod, today), weeks, today);
+  const before = at("2026-12-14");
+  assert.deepEqual([before.state, before.target, before.days, before.free], ["before", "2027-01-05", 22, 20]);
+  const blok = at("2026-12-22");
+  assert.deepEqual([blok.state, blok.days, blok.free, blok.next.title], ["blok", 14, 13, "Examen Data Science"]);
+  const exams = at("2027-01-06");
+  assert.deepEqual([exams.state, exams.days, exams.next.title], ["exams", 2, "Statistiek"]);
+  assert.equal(at("2027-01-23").state, "after");
+  // Geen examens in de agenda: dan tellen we af naar de eerste examendag.
+  const none = countdown(examPeriod, [], weeks, "2026-12-14");
+  assert.deepEqual([none.target, none.days, none.next], ["2027-01-04", 21, null]);
+  assert.equal(countdown(examPeriod, [], weeks, "2027-01-10").target, null);
+});
+
+test("examenperiode: hoeveel weken laden, en de zin voor Je week", () => {
+  assert.equal(weeksToLoad(examPeriod, "2026-12-14"), 6);
+  assert.equal(weeksToLoad(examPeriod, "2027-01-20"), 2);
+  assert.equal(weeksToLoad(examPeriod, "2027-02-01"), 0);
+  assert.equal(weeksToLoad(null, "2026-12-14"), 0);
+  assert.equal(weeksToLoad({ ...examPeriod, end: "2027-04-20" }, "2026-12-14"), 10);
+  const weeks = examWeeks();
+  const say = (weekStart, today) => periodSentence(examPeriod, findExams(weeks, examPeriod, today), weekStart, today);
+  assert.equal(say("2026-12-14", "2026-12-14"), null);
+  assert.equal(say("2026-12-14", "2026-12-15"), "Nog 21 dagen tot je eerste examen.");
+  assert.equal(say("2026-12-21", "2026-12-22"), "Blokweek 1: nog 14 dagen tot je eerste examen.");
+  assert.equal(say("2027-01-04", "2027-01-04"), "Examenweek 1: nog 2 examens deze week, 2 in totaal.");
+  assert.equal(say("2027-01-04", "2027-01-06"), "Examenweek 1: nog 1 examen deze week, 1 in totaal.");
+  assert.equal(say("2027-01-11", "2027-01-11"), "Examenweek 2: geen examens meer gevonden in je agenda.");
+  assert.equal(say("2027-01-25", "2027-01-25"), null);
+});
+
+test("studieblokken: vrije gaten met een pauze rond wat vastligt", () => {
+  assert.deepEqual(freeGaps([], 540, 1260), [[540, 1260]]);
+  assert.deepEqual(freeGaps([[600, 720]], 540, 1260), [[540, 585], [735, 1260]]);
+  assert.deepEqual(freeGaps([[700, 800], [600, 720]], 540, 1260), [[540, 585], [815, 1260]]);
+  assert.deepEqual(freeGaps([[500, 560]], 540, 1260), [[575, 1260]]);
+  assert.deepEqual(freeGaps([[480, 1300]], 540, 1260), []);
+});
+
+test("studieblokken: hoogstens twee per dag, vandaag pas vanaf nu, nooit op de examendag", () => {
+  const weeks = examWeeks();
+  const exam = { key: "a", date: "2027-01-05", title: "Examen Data Science" };
+  // Zaterdag 2 januari om 12:00, met een shift tot 17:00.
+  const blocks = proposeBlocks(weeks, [exam], examPeriod.study, "2027-01-02", 720);
+  assert.deepEqual(blocks.map((block) => `${block.date} ${block.start}-${block.end}`), [
+    "2027-01-02 17:15-18:45",
+    "2027-01-02 19:00-20:30",
+    "2027-01-03 09:00-10:30",
+    "2027-01-03 10:45-12:15",
+    "2027-01-04 12:15-13:45",
+    "2027-01-04 14:00-15:30",
+  ]);
+  assert.equal(blocks[0].title, "Studeren: Data Science");
+  assert.equal(blocks.every((block) => block.target === "a"), true);
+  // Een week vooraf beginnen de voorstellen, niet vroeger.
+  const early = proposeBlocks(weeks, [exam], examPeriod.study, "2026-12-14", 720);
+  assert.equal(early[0].date, "2026-12-29");
+  assert.equal(early.length, 14);
+  // Het examen is voorbij of vandaag: niets.
+  assert.deepEqual(proposeBlocks(weeks, [exam], examPeriod.study, "2027-01-05", 480), []);
+  // Een blok dat al in de agenda staat telt mee: die dag komt er nog maar een bij, na dat blok.
+  periodDay(weeks, "2027-01-03").timed.push(keyed(lessonItem("Studeren: Data Science", 540, 630, { activity_id: 30 })));
+  const again = proposeBlocks(weeks, [exam], examPeriod.study, "2027-01-02", 720);
+  assert.deepEqual(again.filter((block) => block.date === "2027-01-03").map((block) => block.start), ["10:45"]);
+});
+
+test("studieblokken: twee examens delen de dagen, het vroegste kiest eerst", () => {
+  const weeks = examWeeks();
+  const targets = [
+    { key: "b", date: "2027-01-08", title: "Statistiek" },
+    { key: "a", date: "2027-01-05", title: "Examen Data Science" },
+  ];
+  const blocks = proposeBlocks(weeks, targets, { from: "09:00", to: "21:00", block: 120 }, "2027-01-03", 1200);
+  const of = (key) => blocks.filter((block) => block.target === key).map((block) => `${block.date} ${block.start}`);
+  // Zondagavond om 20:00 past er geen blok van twee uur meer.
+  assert.deepEqual(of("a"), ["2027-01-04 12:15", "2027-01-04 14:30"]);
+  // Statistiek krijgt de dagen na het eerste examen, en op dinsdag pas na dat examen.
+  assert.deepEqual(of("b"), ["2027-01-05 12:15", "2027-01-05 14:30", "2027-01-06 09:00", "2027-01-06 11:15", "2027-01-07 09:00", "2027-01-07 11:15"]);
+  assert.equal(new Set(blocks.map((block) => `${block.date} ${block.start}`)).size, blocks.length);
+});
+
+test("studieblokken: de titel, de invoer voor de agenda en deadlines als doel", () => {
+  assert.equal(studyTitle("Examen Data Science"), "Studeren: Data Science");
+  assert.equal(studyTitle("Herexamen: Statistiek"), "Studeren: Statistiek");
+  assert.equal(studyTitle("Examen"), "Studeren: Examen");
+  const input = studyInput({ date: "2027-01-03", start: "09:00", end: "10:30", title: "Studeren: Data Science", target: "a" });
+  assert.deepEqual([input.template_id, input.title, input.date, input.start_time, input.end_time, input.repeat_until], [null, "Studeren: Data Science", "2027-01-03", "09:00", "10:30", ""]);
+  const weeks = examWeeks();
+  assert.deepEqual(deadlineTargets(weeks, "2027-01-02").map((target) => [target.date, target.title]), [["2027-01-07", "Verslag IT Project"]]);
+  // Verder dan twee weken, of vandaag zelf: geen doel.
+  assert.deepEqual(deadlineTargets(weeks, "2026-12-14"), []);
+  assert.deepEqual(deadlineTargets(weeks, "2027-01-07"), []);
+});

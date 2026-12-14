@@ -180,6 +180,8 @@ struct StartExtras {
     /// Spaardoel en de reis voor Openbaar vervoer (JSON van de kaart).
     savings: Option<String>,
     travel: Option<String>,
+    /// De examenperiode en de studie-uren (JSON, zie exams.ts in het venster).
+    exams: Option<String>,
     work: WorkHours,
     /// Nummers van de foto's in de fotorol.
     roll: Vec<u32>,
@@ -198,6 +200,7 @@ fn load_start_extras() -> Result<StartExtras, String> {
         todo: store.card_data("todo")?,
         savings: store.card_data("savings")?,
         travel: store.card_data("travel")?,
+        exams: store.card_data("exams")?,
         work: cards::work_hours(&shifts, now, &Local),
         roll: appearance::roll_photos(&data_dir()?)?,
     })

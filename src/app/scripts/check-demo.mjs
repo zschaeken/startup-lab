@@ -399,6 +399,67 @@ try {
     await clickOn("button", "Terug", 900);
   });
 
+  // ---- Ronde 3: examenperiode en studieblokken ----
+  await step("Examenperiode: de kaart telt af, de agenda noemt de blokweek en de examenweek", async () => {
+    await b.go(URL + "&cards=exams,overview,busy");
+    await sleep(1800);
+    expect(await has(".card.exams .count-title", "Examen Data Science"), "geen eerste examen op de kaart: " + (await b.ev(`document.querySelector(".card.exams")?.textContent`)));
+    expect(Number(await b.ev(`document.querySelector(".card.exams .count-big")?.textContent`)) >= 15, "het aftellen klopt niet");
+    expect(await has(".card.exams .count-unit", "zonder werk"), "de dagen zonder werk staan er niet");
+    await openAgenda();
+    expect((await count(".subtitle .period-tag")) === 0, "deze week heeft al een naam van de periode");
+    await key("ArrowRight", 39);
+    await sleep(700);
+    await key("ArrowRight", 39);
+    await sleep(900);
+    expect(await has(".subtitle .period-tag", "Blokweek 1"), "de blokweek heeft geen naam: " + (await b.ev(`document.querySelector(".subtitle")?.textContent`)));
+    await key("ArrowRight", 39);
+    await sleep(900);
+    expect(await has(".subtitle .period-tag", "Examenweek 1"), "de examenweek heeft geen naam");
+    expect(await has(".calendar .block-title", "Examen Data Science"), "het examen staat niet in de week");
+    await clickOn("button.today", "Vandaag", 900);
+    await clickOn(".sidebar button, nav button, aside button", "Home", 900);
+  });
+
+  await step("Studieblokken: voorstellen aanvinken, in de agenda zetten en ongedaan maken", async () => {
+    await clickOn(".card.exams button", "Studieblokken", 900);
+    expect((await count(".dialog .block")) >= 6, "te weinig voorstellen: " + (await count(".dialog .block")));
+    expect(await b.ev(`${pick(".dialog button", "Zet in agenda")}.disabled`), "de knop staat aan zonder keuze");
+    const first = await b.ev(`document.querySelector(".dialog .block").textContent.trim()`);
+    await b.ev(`[...document.querySelectorAll(".dialog .block input")].slice(0, 2).forEach((x) => x.click())`);
+    await sleep(400);
+    await clickOn(".dialog button", "Zet in agenda (2)", 1300);
+    expect((await count(".dialog")) === 0, "het venster bleef open");
+    expect(await has(".undo-row, [role=status]", "2 studieblokken toegevoegd"), "geen melding na het toevoegen");
+    // Wat nu in de agenda staat wordt niet nog eens voorgesteld.
+    await clickOn(".card.exams button", "Studieblokken", 900);
+    const again = await b.ev(`document.querySelector(".dialog .block").textContent.trim()`);
+    expect(again !== first, "hetzelfde blok wordt opnieuw voorgesteld: " + again);
+    await clickOn(".dialog button", "Annuleren", 600);
+    await clickOn(".undo-row button, [role=status] button", "Ongedaan maken", 1100);
+    await clickOn(".card.exams button", "Studieblokken", 900);
+    expect((await b.ev(`document.querySelector(".dialog .block").textContent.trim()`)) === first, "ongedaan maken haalde de blokken niet weg");
+    await clickOn(".dialog button", "Annuleren", 600);
+  });
+
+  await step("Examenperiode: het venster vraagt de dagen en bewaart ze", async () => {
+    await b.go(URL + "&cards=exams&exams=none");
+    await sleep(1800);
+    await clickOn(".card.exams button", "Periode kiezen", 800);
+    await clickOn(".dialog button", "Bewaren", 500);
+    expect(await has(".dialog .problem", "eerste en de laatste examendag"), "geen melding bij lege dagen");
+    // De eerste examendag: de kalender openen en de laatste dag van wat getoond wordt kiezen.
+    for (const label of ["Eerste examendag", "Laatste examendag"]) {
+      await b.ev(`document.querySelector('.dialog button.field[aria-label^="${label}"]').click()`);
+      await sleep(500);
+      await b.ev(`(() => { const days = [...document.querySelectorAll(".popup button.day:not(:disabled)")]; days[days.length - 1].click(); })()`);
+      await sleep(500);
+    }
+    await clickOn(".dialog button", "Bewaren", 900);
+    expect((await count(".dialog")) === 0, "het venster bleef open: " + (await b.ev(`document.querySelector(".dialog .problem")?.textContent`)));
+    expect((await count(".card.exams .count-big")) === 1, "de kaart telt niet af na het bewaren: " + (await b.ev(`document.querySelector(".card.exams")?.textContent`)));
+  });
+
   await step("Nieuwe kaarten: spaardoel, je week, openbaar vervoer en feed", async () => {
     await b.go(URL + "&cards=savings,overview,travel,feed:1");
     await sleep(1800);

@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-14: Exam period and study blocks (ideas round 3, ideas 12 and 13)
+- What: a card "Examens" on Home and two windows. In "Examenperiode" you fill in once the first and last exam day, optionally the first day of the blok, and between which hours you want to study. The card counts down to the next exam and says how many of those days are without work. The Agenda shows "Blokweek 2" or "Examenweek 1" next to the week number, the Drukte card shows the same name, and Je week gets a sentence about it in the last three weeks before the exams. "Studieblokken plannen" proposes study blocks in the free gaps of the week before each exam or deadline. You tick what you want, only that lands in the agenda, and an undo bar takes it back.
+- Choices where the ideas list said to ask Zjef (he said to finish in this chat, so I chose and say it here): exams are found by the word "examen" in the title or in the Type of the lesson, only inside the period. An accepted block becomes a plain own activity "Studeren: <vak>" without a sjabloon. Proposals: at most 7 days before the exam, at most 2 blocks a day (blocks already in the agenda count), 15 minutes of room around lessons and shifts, never on the exam day itself, today only from now. Both are easy to change in `exams.ts` and `study.ts`.
+- How: no new schema and no new command. The period is card data `exams` (`cards::CARD_NAMES`), blocks go through `add_activities`. Logic without DOM in `lib/exams.ts` and `lib/study.ts`, 9 new tests. The weeks up to the end of the period (at most 10) are only loaded while the Examens or Je week card is on Home or the study window is open.
+- Both ideas are in one commit: they share the card, the period and the same weeks.
+- Checked: `npm test` 69 pass, `npm run check` 0 errors, `check:demo` with three new steps, pictures in light and dark.
+- Not checked: the Rust side (one line in `CARD_NAMES` and a field in `StartExtras`, the Mac build after the push), real Outlook data (whether Zjef's timetable says "examen"), the installed app.
+- Files: `lib/exams.ts`, `lib/study.ts`, `ExamDialog.svelte`, `StudyDialog.svelte`, `StartPage.svelte`, `+page.svelte`, `lib/start.ts`, `lib/overview.ts`, `lib/icons.ts` (`cap`), `lib/types.ts`, `dev/mock.ts`, `hub-core/src/cards.rs`, `src-tauri/src/lib.rs`, `scripts/test-grid.mjs`, `scripts/check-demo.mjs`.
+
+---
+
 ## 2026-12-14: Dark mode as a setting (ideas round 3, idea 14)
 - What: Instellingen > Weergave has a row "Thema" with Licht and Donker. Light stays the default and the app does not follow Windows or macOS (Zjef's choice): you pick it yourself. Stored as preference `theme` (no new schema). The window remembers the last theme in its own storage, and `app.html` sets it before the app loads, so a dark window does not flash white at the start.
 - How: the dark tokens were already in `theme.css` from the Figma variables. New: dark values for the seven other accent colours (lighter small text, the fill stays), dark glass for an own photo (both photo styles), a darker field border, and the orange button fill in dark is the same as in light (white text on the brighter orange only reached 2.6:1).

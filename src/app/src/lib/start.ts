@@ -20,6 +20,7 @@ export type CardKind =
   | "savings"
   | "overview"
   | "travel"
+  | "exams"
   | "feed"
   | "link"
   | "group";
@@ -40,6 +41,7 @@ export const SINGLE_CARDS: CardKind[] = [
   "savings",
   "overview",
   "travel",
+  "exams",
 ];
 
 type Size = { w: number; h: number; minW: number; minH: number; maxW: number; maxH: number };
@@ -61,6 +63,7 @@ const SIZES: Record<CardKind, Size> = {
   savings: { w: 3, h: 2, minW: 2, minH: 2, maxW: 6, maxH: 3 },
   overview: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 3 },
   travel: { w: 4, h: 4, minW: 3, minH: 2, maxW: 8, maxH: 5 },
+  exams: { w: 3, h: 2, minW: 2, minH: 2, maxW: 6, maxH: 4 },
   feed: { w: 3, h: 2, minW: 2, minH: 2, maxW: 8, maxH: 5 },
   link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
   group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },
@@ -83,6 +86,7 @@ const STYLES: Record<CardKind, { style: CardStyle; color: ColorName | null }> = 
   savings: { style: "tint", color: "green" },
   overview: { style: "glass", color: "indigo" },
   travel: { style: "glass", color: "blue" },
+  exams: { style: "glass", color: "purple" },
   feed: { style: "glass", color: "orange" },
   link: { style: "tint", color: null },
   group: { style: "glass", color: "orange" },
@@ -265,7 +269,7 @@ export function nextUp(weeks: WeekView[], today: string, minute: number): NextUp
 // ---- Zoeken ----
 
 /** Dingen die je vanuit de zoekbalk kan doen. De pagina voert ze uit. */
-export type ActionId = "new" | "link" | "edit" | "agenda" | "sync" | "calendars" | "photo" | "templates" | "news" | "settings";
+export type ActionId = "new" | "link" | "edit" | "agenda" | "sync" | "calendars" | "photo" | "templates" | "news" | "exams" | "study" | "settings";
 export type StartAction = { id: ActionId; label: string; /** Extra woorden waarop je het ook vindt. */ words: string };
 
 export const ACTIONS: StartAction[] = [
@@ -278,6 +282,8 @@ export const ACTIONS: StartAction[] = [
   { id: "photo", label: "Achtergrond kiezen", words: "foto weergave glas instellingen" },
   { id: "templates", label: "Sjablonen", words: "sjabloon instellingen" },
   { id: "news", label: "Nieuws aanpassen", words: "interesses onderwerpen bronnen rss krant" },
+  { id: "exams", label: "Examenperiode instellen", words: "blok blokken examens periode aftellen" },
+  { id: "study", label: "Studieblokken plannen", words: "studeren leren blokken examen deadline" },
   { id: "settings", label: "Instellingen", words: "opties voorkeuren" },
 ];
 

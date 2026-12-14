@@ -77,6 +77,7 @@
     type TaskLists,
   } from "./cards.ts";
   import { weekSentences } from "./overview.ts";
+  import { countdown, findExams, periodLabel, periodSentence, type ExamPeriod } from "./exams.ts";
   import {
     badge,
     boarding,
@@ -151,6 +152,10 @@
     onread,
     oncarddata,
     oncountdown,
+    period,
+    examWeeks,
+    onexams,
+    onstudy,
     onsetup,
     onfeeddelete,
     onrollwant,
@@ -211,6 +216,14 @@
     oncarddata: (name: CardDataName, data: string) => void;
     /** Venster om de dagen van de kaart Aftellen te kiezen. */
     oncountdown: () => void;
+    /** De examenperiode, of null als er geen ingesteld is. */
+    period: ExamPeriod | null;
+    /** De weken van nu tot het einde van de periode. Leeg zolang ze laden of als geen kaart ze vraagt. */
+    examWeeks: WeekView[];
+    /** Venster om de examenperiode te kiezen. */
+    onexams: () => void;
+    /** Venster met voorstellen voor studieblokken. */
+    onstudy: () => void;
     /** Venster om de kaart Openbaar vervoer of Spaardoel in te stellen, of een nieuwe feed. */
     onsetup: (kind: SetupKind) => void;
     /** Haalt een eigen feed helemaal weg, met zijn kaart. */
@@ -955,7 +968,14 @@
   // ---- Spaardoel, Je week, Openbaar vervoer en eigen feeds ----
   const savings = $derived(parseSavings(extras?.savings ?? null));
   const savingsHours = $derived(hoursToGo(savings, wage));
-  const sentences = $derived(weekSentences(weeks[0], today, extras?.work ?? null));
+  // Examenperiode: de examens die nog komen en het aftellen. Zolang de weken van de periode nog
+  // laden, zoeken we in deze en volgende week.
+  const periodWeeks = $derived(examWeeks.length > 0 ? examWeeks : weeks);
+  const exams = $derived(findExams(periodWeeks, period, today));
+  const examCount = $derived(period ? countdown(period, exams, periodWeeks, today) : null);
+  const sentences = $derived(
+    weekSentences(weeks[0], today, extras?.work ?? null, weeks[0] ? periodSentence(period, exams, weeks[0].start, today) : null),
+  );
 
   // Openbaar vervoer: de kaart toont een reis tegelijk, de eerstvolgende eerst, als een tijdlijn
   // van boven naar beneden. De pijlen gaan naar een latere of vroegere reis; aan het einde van
@@ -1110,6 +1130,7 @@
     savings: "Spaardoel",
     overview: "Je week",
     travel: "Openbaar vervoer",
+    exams: "Examens",
     feed: "Feed",
     link: "Link",
     group: "Map",
@@ -1145,7 +1166,8 @@
         { kind: "canvas", label: "Canvas", hint: "Wat je moet inleveren", color: kindInfo("canvas").color, icon: kindInfo("canvas").icon },
         { kind: "todo", label: "Taken", hint: "Een lijstje per dag", color: "green", icon: "checklist" },
         { kind: "busy", label: "Drukte", hint: "Hoe vol je week zit", color: "teal", icon: "bars" },
-        { kind: "countdown", label: "Aftellen", hint: "Dagen tot een examen", color: "purple", icon: "hourglass" },
+        { kind: "countdown", label: "Aftellen", hint: "Dagen tot een dag die je kiest", color: "purple", icon: "hourglass" },
+        { kind: "exams", label: "Examens", hint: "Blok, aftellen en studieblokken", color: "purple", icon: "cap" },
         { kind: "overview", label: "Je week", hint: "Je week in drie zinnen", color: "indigo", icon: "summary" },
         { kind: "travel", label: "Openbaar vervoer", hint: "Bus en trein van hier naar daar", color: "blue", icon: "route" },
         { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", icon: "clock" },
@@ -1560,8 +1582,12 @@
           {/if}
         {:else if kind === "busy"}
           {@const top = busiest(days)}
+          {@const tag = periodLabel(period, weeks[busyNext ? 1 : 0]?.start ?? "")}
           <div class="task-head">
-            <h2><span class="mini" data-color="teal"><Icon name="bars" size={11} /></span> {busyNext ? "Volgende week" : "Deze week"}</h2>
+            <h2>
+              <span class="mini" data-color="teal"><Icon name="bars" size={11} /></span>
+              {busyNext ? "Volgende week" : "Deze week"}{#if tag}<span class="h2-tag">{tag}</span>{/if}
+            </h2>
             <span class="task-days">
               <button class="task-nav" aria-label="Deze week" title="Deze week" disabled={!busyNext} onclick={() => (busyNext = false)}>
                 <Icon name="chevronLeft" size={12} />
@@ -1611,6 +1637,45 @@
               <p class="quiet">Tel af naar een examen, een deadline of de vakantie.</p>
               <button class="btn small connect" onclick={oncountdown}>Dag kiezen</button>
             {/if}
+          {/if}
+        {:else if kind === "exams"}
+          {@const tag = weeks[0] ? periodLabel(period, weeks[0].start) : null}
+          <h2><span class="mini" data-color="purple"><Icon name="cap" size={11} /></span> {tag ?? "Examens"}</h2>
+          {#if !extras}
+            <p class="quiet">Even laden.</p>
+          {:else if !period || !examCount}
+            <p class="quiet">Zeg een keer wanneer je blok en je examens zijn. De app telt af en zoekt tijd om te studeren.</p>
+            <button class="btn small connect" onclick={onexams}>Periode kiezen</button>
+          {:else if examCount.state === "after"}
+            <p class="quiet">De examens zijn voorbij. Geniet ervan.</p>
+            <button class="btn small connect" onclick={onexams}>Nieuwe periode</button>
+          {:else if !examCount.target}
+            <p class="quiet">Geen examens meer gevonden in je agenda. De periode loopt tot {dayMonth(period.end)}.</p>
+            <button class="btn small connect" onclick={onstudy}>Studieblokken</button>
+          {:else}
+            {@const next = examCount.next}
+            <div class="count exam-count">
+              <span class="count-top">
+                <span class="count-big">{examCount.days}</span>
+                <span class="count-unit">
+                  {examCount.days === 1 ? "dag" : "dagen"}{#if examCount.free < examCount.days}, {examCount.free} zonder werk{/if}
+                </span>
+              </span>
+              <span class="count-text">
+                <span class="count-title" title={next?.title ?? ""}>{next ? next.title : "tot je eerste examendag"}</span>
+                <span class="quiet">
+                  {examCount.days === 0 ? "vandaag" : dayMonth(examCount.target)}{next?.time ? ` om ${next.time}` : ""}
+                </span>
+              </span>
+            </div>
+            {#if card.h >= 3}
+              <div class="exam-list">
+                {#each exams.slice(1, card.h >= 4 ? 5 : 3) as exam (exam.key)}
+                  <p class="count-row" title={exam.title}><span>{exam.title}</span><span class="quiet">{dayMonth(exam.date)}</span></p>
+                {/each}
+              </div>
+            {/if}
+            <button class="btn small exam-plan" onclick={onstudy}>Studieblokken</button>
           {/if}
         {:else if kind === "hours"}
           {@const work = extras?.work}
@@ -1971,6 +2036,7 @@
             {/if}
             {#if kind === "news"}<button class="btn small" onclick={onnews}>Nieuws aanpassen</button>{/if}
             {#if kind === "countdown"}<button class="btn small" onclick={oncountdown}>Dagen aanpassen</button>{/if}
+            {#if kind === "exams"}<button class="btn small" onclick={onexams}>Periode aanpassen</button>{/if}
             {#if kind === "travel"}<button class="btn small" onclick={() => onsetup("travel")}>Reis aanpassen</button>{/if}
             {#if kind === "savings"}<button class="btn small" onclick={() => onsetup("savings")}>Spaardoel aanpassen</button>{/if}
             {#if kind === "feed"}
@@ -2997,6 +3063,31 @@
 
   .count-row .quiet {
     flex-shrink: 0;
+  }
+
+  /* Examens: het aftellen bovenaan, de knop voor studieblokken onderaan. */
+  .exam-count {
+    flex: 1 1 auto;
+  }
+
+  .exam-list {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .exam-plan {
+    align-self: flex-start;
+    flex-shrink: 0;
+  }
+
+  /* "Blokweek 2" achter de titel van een kaart. */
+  .h2-tag {
+    margin-left: 6px;
+    font-weight: 500;
+    color: var(--accent-text);
   }
 
   /* Je week: drie korte zinnen. */
