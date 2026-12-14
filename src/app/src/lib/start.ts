@@ -19,9 +19,7 @@ export type CardKind =
   | "roll"
   | "savings"
   | "overview"
-  | "train"
-  | "bus"
-  | "route"
+  | "travel"
   | "feed"
   | "link"
   | "group";
@@ -41,9 +39,7 @@ export const SINGLE_CARDS: CardKind[] = [
   "roll",
   "savings",
   "overview",
-  "train",
-  "bus",
-  "route",
+  "travel",
 ];
 
 type Size = { w: number; h: number; minW: number; minH: number; maxW: number; maxH: number };
@@ -64,9 +60,7 @@ const SIZES: Record<CardKind, Size> = {
   roll: { w: 4, h: 2, minW: 2, minH: 1, maxW: 12, maxH: 5 },
   savings: { w: 3, h: 2, minW: 2, minH: 2, maxW: 6, maxH: 3 },
   overview: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 3 },
-  train: { w: 3, h: 2, minW: 3, minH: 2, maxW: 6, maxH: 3 },
-  bus: { w: 3, h: 2, minW: 3, minH: 2, maxW: 6, maxH: 3 },
-  route: { w: 4, h: 2, minW: 3, minH: 2, maxW: 8, maxH: 3 },
+  travel: { w: 4, h: 3, minW: 3, minH: 2, maxW: 8, maxH: 5 },
   feed: { w: 3, h: 2, minW: 2, minH: 2, maxW: 8, maxH: 5 },
   link: { w: 2, h: 1, minW: 1, minH: 1, maxW: 6, maxH: 3 },
   group: { w: 4, h: 2, minW: 2, minH: 2, maxW: 12, maxH: 5 },
@@ -88,9 +82,7 @@ const STYLES: Record<CardKind, { style: CardStyle; color: ColorName | null }> = 
   roll: { style: "glass", color: null },
   savings: { style: "tint", color: "green" },
   overview: { style: "glass", color: "indigo" },
-  train: { style: "glass", color: "blue" },
-  bus: { style: "glass", color: "teal" },
-  route: { style: "glass", color: "indigo" },
+  travel: { style: "glass", color: "blue" },
   feed: { style: "glass", color: "orange" },
   link: { style: "tint", color: null },
   group: { style: "glass", color: "orange" },
@@ -178,13 +170,21 @@ function whole(value: unknown, min: number, max: number): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
 }
 
+/** De kaarten Trein, Bus en Route zijn sinds 2026-12-14 samen de kaart Openbaar vervoer.
+ *  Wie er een op Home had, krijgt de nieuwe op dezelfde plek (een tweede valt weg als dubbel). */
+const RENAMED: Record<string, StartCardId> = { train: "travel", bus: "travel", route: "travel" };
+
+function renamed(id: string): StartCardId {
+  return RENAMED[id] ?? id;
+}
+
 /** Een kaart uit de bewaarde JSON, of null als er iets niet klopt. */
 function readCard(data: unknown): StartCard | null {
   if (typeof data !== "object" || data === null) return null;
   const { id, x, y, w, h, style, color, focus } = data as Record<string, unknown>;
   if (typeof id !== "string" || !whole(x, 0, MAX_COL) || !whole(y, 0, MAX_ROW)) return null;
   if (!whole(w, 1, MAX_COL) || !whole(h, 1, 12)) return null;
-  const card: StartCard = { id, x, y, w, h };
+  const card: StartCard = { id: renamed(id), x, y, w, h };
   if (STYLE_NAMES.includes(style as CardStyle)) card.style = style as CardStyle;
   if (COLOR_NAMES.includes(color as ColorName)) card.color = color as ColorName;
   if (Array.isArray(focus) && focus.length === 2 && focus.every((part) => whole(part, 0, 100))) {
@@ -201,7 +201,7 @@ export function parseLayout(json: string | null): StartCard[] | null {
     const data = JSON.parse(json);
     const cards = data?.cards;
     if (!Array.isArray(cards) || cards.length > MAX_CARDS) return null;
-    if (cards.every((card) => typeof card === "string")) return placeIds(cards);
+    if (cards.every((card) => typeof card === "string")) return placeIds(cards.map(renamed));
     const read = cards.map(readCard);
     return read.every((card) => card !== null) ? (read as StartCard[]) : null;
   } catch {

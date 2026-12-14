@@ -36,10 +36,8 @@ export const ICONS = {
     "M9 16h2",
   ],
   bars: ["M4 20h16", "M7 16v-5", "M12 16V6", "M17 16V9"],
-  // Trein: een bak met een raam en twee wielen, en de rails eronder.
-  train: ["M8 3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z", "M5 10h14", "M9 13.5h.01M15 13.5h.01", "m8 21 2-4m6 4-2-4"],
-  // Bus: langer en hoger dan de trein, met een ruit over de hele breedte en twee wielen recht onder.
-  bus: ["M6 3h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M4 11h16", "M8 14.5h.01M16 14.5h.01", "M7 18v3m10-3v3"],
+  // Omkeren: twee pijlen in tegengestelde richting (de terugreis).
+  swap: ["M7 4 4 7l3 3", "M4 7h13", "m17 14 3 3-3 3", "M20 17H7"],
   // Route: van een punt naar een punt langs een bocht, zoals een reis met een overstap.
   route: ["M6 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M18 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z", "M8 19h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"],
   // Spaardoel: een munt met een vlag erboven.

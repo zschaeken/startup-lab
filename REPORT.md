@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-14: One card "Openbaar vervoer" that plans the trip itself
+- What: the cards Trein, Bus and Route are one card now. You pick two places once ("Van" and "Naar": a stop, a station or an address), and the card plans the trip itself with bus, tram, metro, train and walking. Earliest first, with delay, line badges ("41 › IC"), duration and arrival. "Later" and "Vroeger" page through more options, a click on a trip shows its steps (where to get on, platform or track, where to get off), a button swaps to the trip back. Old Trein, Bus and Route cards on Home become this card at the same place.
+- How: the planner is Transitous (free, volunteers, all of Europe, live times of De Lijn and NMBS). The app asks our Worker (`/api/reis/zoek`, `/api/reis/plan`, deployed as version a80602bd), the Worker asks Transitous. So Transitous never sees the user's IP address. The De Lijn routes are gone from the Worker.
+- Why: Zjef: "I am here and want to get there by public transport", the app makes the route, earliest first, later options to choose. And the Trein and Bus cards should work as one.
+- Condition: Transitous is only for open source and non-commercial apps. Zjef still has to say yes and pick a license for the repo (decision 0018). Until then it is prototype testing, which their terms allow.
+- Checked: a real trip through the live Worker (Gasthuisberg to Hasselt: 5 trips, bus 41 or R81/R90 plus IC or L, platforms, cursor for later), `npm run check` 0 errors, `npm test` 57 pass (new: travel parsing, paging without doubles, departed trips drop out, old cards become the new one), `check:demo` with new steps (steps of a trip, Later, trip back, search and pick a place). Rust through the Mac build.
+- Not checked: the installed app.
+- Files: `worker/index.js`, `wrangler.jsonc`, `hub-core/src/travel.rs` (new), `train.rs` and `bus.rs` (removed), `cards.rs`, `lib.rs` (hub-core and app), `lib/travel.ts` (new), `train.ts`, `bus.ts`, `route.ts` (removed), `CardSetupDialog.svelte`, `StartPage.svelte`, `+page.svelte`, `start.ts`, `types.ts`, `icons.ts` (`swap`), `dev/mock.ts`, tests, decisions 0016, 0017, 0018, `CLAUDE.md`.
+
+---
+
 ## 2026-12-14: Route card, bus and train together
 - What: new Home card "Route": a fixed trip with bus and train (or train and bus), for example from the campus by bus to the station and then the train home. Each row: the first bus, the train you still catch after the transfer, the minutes to change and the arrival at the end. A button opens the same route in Google Maps. The Worker got `&naar=` on `/api/bus/vertrek`: the arrival of each bus at the second stop, by finding the same trip there (deployed, version 5c9fca0e). Setup window: fields can now be a stop with search and pick, or a choice. Dialogs now sit above the Home edit bar (that bar covered the bottom of a tall window).
 - Why: Zjef wants the bus and train cards combined, like Google Maps. A free planner for any trip does not exist in the De Lijn product, so it is a fixed route (option A, Zjef's yes).

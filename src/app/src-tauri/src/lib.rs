@@ -21,8 +21,7 @@ use hub_core::appearance::{self, Appearance, BackgroundMode};
 use hub_core::backup;
 use hub_core::cardfeed::{self, CardFeedView};
 use hub_core::export;
-use hub_core::bus;
-use hub_core::train;
+use hub_core::travel;
 use hub_core::cards::{self, WorkHours};
 use hub_core::favicon::{self, Icon};
 use hub_core::feeds::FeedSummary;
@@ -178,11 +177,9 @@ struct StartExtras {
     notes: Option<String>,
     hours: Option<String>,
     todo: Option<String>,
-    /// Spaardoel, de stations voor de trein, de halte voor de bus en de route (JSON van de kaart).
+    /// Spaardoel en de reis voor Openbaar vervoer (JSON van de kaart).
     savings: Option<String>,
-    train: Option<String>,
-    bus: Option<String>,
-    route: Option<String>,
+    travel: Option<String>,
     work: WorkHours,
     /// Nummers van de foto's in de fotorol.
     roll: Vec<u32>,
@@ -200,9 +197,7 @@ fn load_start_extras() -> Result<StartExtras, String> {
         hours: store.card_data("hours")?,
         todo: store.card_data("todo")?,
         savings: store.card_data("savings")?,
-        train: store.card_data("train")?,
-        bus: store.card_data("bus")?,
-        route: store.card_data("route")?,
+        travel: store.card_data("travel")?,
         work: cards::work_hours(&shifts, now, &Local),
         roll: appearance::roll_photos(&data_dir()?)?,
     })
@@ -625,10 +620,10 @@ fn run_sync() -> Result<(), String> {
     sync::run(&settings, &db_path).map(|_| ())
 }
 
-// ---- Kaarten die iets van buiten halen: trein, bus en eigen feeds ----
+// ---- Kaarten die iets van buiten halen: openbaar vervoer en eigen feeds ----
 
 /// Een antwoord dat we even onthouden: zo vraagt een kaart die elke minuut ververst niet elke
-/// minuut aan iRail of De Lijn. Sleutel = wat gevraagd werd.
+/// minuut aan de routeplanner. Sleutel = wat gevraagd werd.
 struct Remembered {
     key: String,
     at: Instant,
@@ -636,10 +631,8 @@ struct Remembered {
 }
 
 static REMEMBERED: Mutex<Vec<Remembered>> = Mutex::new(Vec::new());
-/// Treinen: vertragingen veranderen snel, maar vaker dan om de 2 minuten is niet nodig.
-const TRAIN_MEMORY: Duration = Duration::from_secs(2 * 60);
-/// Bussen: de Worker bewaart ze zelf 30 seconden, de app een minuut.
-const BUS_MEMORY: Duration = Duration::from_secs(60);
+/// Een plan: live tijden veranderen, maar de Worker bewaart het zelf al een minuut.
+const PLAN_MEMORY: Duration = Duration::from_secs(60);
 
 /// Geeft het onthouden antwoord, of haalt het op met `fetch` en onthoudt het.
 fn remembered(key: String, keep: Duration, fetch: impl FnOnce() -> Result<String, String>) -> Result<String, String> {
@@ -660,34 +653,22 @@ fn remembered(key: String, keep: Duration, fetch: impl FnOnce() -> Result<String
     Ok(body)
 }
 
-/// De volgende treinen van `from` naar `to` vanaf `date` ("141226") en `time` ("1730").
-/// Geeft het antwoord van iRail; het venster leest het zelf (lib/train.ts).
+/// Plaatsen voor de kaart Openbaar vervoer (haltes, adressen, plekken), zie hub-core/src/travel.rs.
 #[tauri::command]
-async fn load_trains(from: String, to: String, date: String, time: String) -> Result<String, String> {
-    let key = format!("train|{from}|{to}|{date}|{time}");
-    tauri::async_runtime::spawn_blocking(move || {
-        remembered(key, TRAIN_MEMORY, || train::fetch_connections(&from, &to, &date, &time))
-    })
-    .await
-    .map_err(|err| format!("treinen ophalen onverwacht gestopt: {err}"))?
+async fn search_places(query: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || travel::search_places(&query))
+        .await
+        .map_err(|err| format!("plaatsen zoeken onverwacht gestopt: {err}"))?
 }
 
-/// Haltes van De Lijn met `query` in hun naam, via onze Worker (zie hub-core/src/bus.rs).
+/// Plant een reis van punt `from` naar punt `to` ([breedte, lengte]). Met `cursor` de volgende,
+/// latere reizen. Het venster leest het antwoord zelf (lib/travel.ts).
 #[tauri::command]
-async fn search_bus_stops(query: String) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || bus::search_stops(&query))
+async fn plan_trip(from: (f64, f64), to: (f64, f64), cursor: Option<String>) -> Result<String, String> {
+    let key = format!("plan|{from:?}|{to:?}|{}", cursor.as_deref().unwrap_or(""));
+    tauri::async_runtime::spawn_blocking(move || remembered(key, PLAN_MEMORY, || travel::plan(from, to, cursor.as_deref())))
         .await
-        .map_err(|err| format!("haltes zoeken onverwacht gestopt: {err}"))?
-}
-
-/// De volgende bussen aan halte `stop` ("200552"), met `to` ook hun aankomst aan die halte
-/// (kaart Route). Het venster leest het antwoord (lib/bus.ts).
-#[tauri::command]
-async fn load_buses(stop: String, to: Option<String>) -> Result<String, String> {
-    let key = format!("bus|{}|{}", stop.trim(), to.as_deref().unwrap_or("").trim());
-    tauri::async_runtime::spawn_blocking(move || remembered(key, BUS_MEMORY, || bus::fetch_departures(&stop, to.as_deref())))
-        .await
-        .map_err(|err| format!("bussen ophalen onverwacht gestopt: {err}"))?
+        .map_err(|err| format!("reis plannen onverwacht gestopt: {err}"))?
 }
 
 #[tauri::command(async)]
@@ -875,9 +856,8 @@ pub fn run() {
             load_backups,
             make_backup,
             restore_backup,
-            load_trains,
-            search_bus_stops,
-            load_buses,
+            search_places,
+            plan_trip,
             load_card_feeds,
             add_card_feed,
             delete_card_feed,

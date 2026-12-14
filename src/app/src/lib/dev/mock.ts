@@ -527,7 +527,7 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-// Een eigen indeling voor de schermafbeeldingen: ?demo=full&cards=train,savings,overview
+// Een eigen indeling voor de schermafbeeldingen: ?demo=full&cards=travel,savings,overview
 // (versie 1 van de indeling: alleen de volgorde, de app zoekt zelf een plek).
 let layout: string | null = new URLSearchParams(location.search).get("cards")
   ? JSON.stringify({ version: 1, cards: new URLSearchParams(location.search).get("cards")!.split(",") })
@@ -567,9 +567,7 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
         hours: cardData.hours,
         todo: cardData.todo,
         savings: cardData.savings,
-        train: cardData.train,
-        bus: cardData.bus,
-        route: cardData.route,
+        travel: cardData.travel,
         work: { week_done: 270, week_planned: 480, month_done: 1110, month_planned: 960, year_done: 12480, year_planned: 960 },
         roll: [...rollPhotos],
       };
@@ -605,12 +603,10 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return Boolean(args.force);
     case "load_feeds":
       return buildFeeds();
-    case "load_trains":
-      return demoTrains(args);
-    case "search_bus_stops":
-      return demoStops(String(args.query));
-    case "load_buses":
-      return demoBuses(String(args.stop), args.to ? String(args.to) : null);
+    case "search_places":
+      return demoPlaces(String(args.query));
+    case "plan_trip":
+      return demoPlan(args);
     case "load_card_feeds":
       return demoCardFeeds.map((feed) => ({ ...feed }));
     case "add_card_feed": {
@@ -724,19 +720,12 @@ function dayFromNow(days: number): string {
 }
 
 const cardData: Record<string, string | null> = isEmpty()
-  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, train: null, bus: null, route: null }
+  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, travel: null }
   : {
       savings: JSON.stringify({ name: "Nieuwe fiets", goal: 400, saved: 120 }),
-      train: JSON.stringify({ from: "Leuven", to: "Hasselt" }),
-      bus: JSON.stringify({ stop: "300125", name: "Campus Noord", to: "Station" }),
-      route: JSON.stringify({
-        order: "bus-train",
-        busFrom: { stop: "300125", name: "Campus Noord" },
-        busTo: { stop: "300410", name: "Station perron 2" },
-        trainFrom: "Leuven",
-        trainTo: "Hasselt",
-        transfer: 5,
-        ride: null,
+      travel: JSON.stringify({
+        from: { name: "Campus Noord", town: "Voorbeeldstad", kind: "halte", lat: 50.88, lon: 4.67 },
+        to: { name: "Thuis", town: "Hasselt", kind: "adres", lat: 50.93, lon: 5.33 },
       }),
       countdown: JSON.stringify([
         { title: "Examen Data Science", date: dayFromNow(5) },
@@ -762,64 +751,67 @@ const cardData: Record<string, string | null> = isEmpty()
 
 let rollPhotos: number[] = isEmpty() ? [] : [1, 2, 3];
 
-// ---- Trein, bus en eigen feeds: verzonnen antwoorden in dezelfde vorm als de echte ----
+// ---- Openbaar vervoer en eigen feeds: verzonnen antwoorden in dezelfde vorm als de echte ----
 
-/** Verzonnen haltes, in de vorm van onze Worker. "nergens" vindt niets, "campus" twee haltes. */
-function demoStops(query: string): string {
+/** Verzonnen plaatsen, in de vorm van onze Worker. "nergens" vindt niets, "campus" twee haltes. */
+function demoPlaces(query: string): string {
   const all = [
-    { nummer: "300125", naam: "Campus Noord", gemeente: "Voorbeeldstad" },
-    { nummer: "300126", naam: "Campus Zuid", gemeente: "Voorbeeldstad" },
-    { nummer: "300410", naam: "Station perron 2", gemeente: "Voorbeeldstad" },
+    { naam: "Campus Noord", gemeente: "Voorbeeldstad", soort: "halte", lat: 50.88, lon: 4.67 },
+    { naam: "Campus Zuid", gemeente: "Voorbeeldstad", soort: "halte", lat: 50.87, lon: 4.68 },
+    { naam: "Voorbeeldstad Station", gemeente: "Voorbeeldstad", soort: "halte", lat: 50.882, lon: 4.715 },
+    { naam: "Thuis", gemeente: "Hasselt", soort: "adres", lat: 50.93, lon: 5.33 },
   ];
   const words = query.trim().toLowerCase();
-  return JSON.stringify({ haltes: all.filter((stop) => stop.naam.toLowerCase().includes(words)) });
+  return JSON.stringify({ plaatsen: all.filter((place) => place.naam.toLowerCase().includes(words)) });
 }
 
-/** Vier bussen vanaf nu, de tweede met vertraging en een naar een andere bestemming. */
-/** Met `to` ook een aankomst: twaalf minuten later, behalve lijn 5 (die rijdt daar niet langs). */
-function demoBuses(stop: string, to: string | null = null): string {
-  if (stop === "999999") throw "halte niet gevonden. Kijk de naam of het nummer na";
-  const local = (date: Date) =>
-    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`;
-  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000);
-  const vertrek = [
-    { lijn: "2", bestemming: "Station", after: 4, late: 0 },
-    { lijn: "7", bestemming: "Station via Centrum", after: 11, late: 3 },
-    { lijn: "5", bestemming: "Ziekenhuis", after: 14, late: 0 },
-    { lijn: "2", bestemming: "Station", after: 19, late: 0 },
-  ].map((bus) => ({
-    lijn: bus.lijn,
-    bestemming: bus.bestemming,
-    gepland: local(at(bus.after)),
-    verwacht: local(at(bus.after + bus.late)),
+/** Vijf reizen per pagina, om de kwartier: te voet, bus, te voet, trein, te voet. De tweede
+ *  bus heeft vertraging, elke derde reis stapt over in een tweede trein. "verder" is de pagina. */
+function demoPlan(args: Args): string {
+  const to = args.to as number[];
+  if (to?.[0] === 0) throw "die plaats kent de routeplanner niet. Kies een andere";
+  const page = Number(args.cursor ?? 0) || 0;
+  const start = Math.ceil(Date.now() / 900_000) * 900_000 + page * 5 * 900_000;
+  const iso = (at: number) => new Date(at).toISOString();
+  const leg = (soort: string, lijn: string, from: number, minutes: number, extra: Record<string, unknown> = {}) => ({
+    soort,
+    lijn,
+    naam: soort === "trein" ? `${lijn} ${2600 + (from / 60_000) % 100}` : lijn,
+    richting: soort === "trein" ? "Hasselt" : soort === "bus" ? "Station" : "",
+    maatschappij: soort === "trein" ? "NMBS/SNCB" : soort === "bus" ? "De Lijn" : "",
+    van: "",
+    naar: "",
+    spoor: "",
+    vertrek: iso(from),
+    gepland: iso(from),
+    aankomst: iso(from + minutes * 60_000),
+    live: soort === "bus",
     geschrapt: false,
-    ...(to ? { aankomst: bus.lijn === "5" ? null : local(at(bus.after + bus.late + 12)) } : {}),
-  }));
-  return JSON.stringify({ vertrek });
-}
-
-/** Drie treinen vanaf het gevraagde uur, de tweede met vertraging. Zoals iRail: alles is tekst. */
-function demoTrains(args: Args): string {
-  const from = String(args.from).trim();
-  if (/^nergens$/i.test(from) || /^nergens$/i.test(String(args.to).trim())) throw "station niet gevonden. Kijk de naam na, bv. Leuven of Brussel-Centraal";
-  const date = String(args.date);
-  const time = String(args.time);
-  const start = new Date(2000 + Number(date.slice(4)), Number(date.slice(2, 4)) - 1, Number(date.slice(0, 2)), Number(time.slice(0, 2)), Number(time.slice(2)));
-  const connection = [7, 22, 37].map((after, index) => {
-    const leaves = start.getTime() / 1000 + after * 60;
+    minuten: minutes,
+    ...extra,
+  });
+  const reizen = [0, 1, 2, 3, 4].map((index) => {
+    const leaves = start + index * 900_000 - 4 * 60_000;
+    const late = page === 0 && index === 1 ? 3 : 0;
+    const bus = leaves + 4 * 60_000;
+    const train = bus + 22 * 60_000;
+    const change = index % 3 === 2;
+    const stukken = [
+      leg("wandelen", "", leaves, 4, { naar: "Campus Noord perron 1" }),
+      leg("bus", index % 2 ? "7" : "2", bus + late * 60_000, 12, { van: "Campus Noord", naar: "Voorbeeldstad Station perron 3", spoor: "1", gepland: iso(bus) }),
+      leg("wandelen", "", bus + (12 + late) * 60_000, 4, { naar: "Voorbeeldstad" }),
+      leg("trein", change ? "L" : "IC", train, change ? 18 : 34, { van: "Voorbeeldstad", naar: change ? "Aarschot" : "Hasselt", spoor: String(4 + index) }),
+      ...(change ? [leg("trein", "IC", train + 26 * 60_000, 24, { van: "Aarschot", naar: "Hasselt", spoor: "2" })] : []),
+      leg("wandelen", "", train + (change ? 50 : 34) * 60_000, 9, { naar: "Thuis" }),
+    ];
     return {
-      departure: {
-        time: String(leaves),
-        delay: index === 1 ? "480" : "0",
-        platform: String(4 + index * 2),
-        canceled: "0",
-        vehicleinfo: { shortname: index === 2 ? "L 2881" : `IC ${2600 + index * 8}` },
-      },
-      arrival: { time: String(leaves + (index === 2 ? 52 : 34) * 60), delay: index === 1 ? "300" : "0" },
-      vias: { number: index === 2 ? "1" : "0" },
+      vertrek: iso(leaves),
+      aankomst: stukken.at(-1)?.aankomst,
+      overstappen: change ? 2 : 1,
+      stukken,
     };
   });
-  return JSON.stringify({ connection });
+  return JSON.stringify({ reizen, later: page < 3 ? String(page + 1) : null });
 }
 
 function demoFeed(id: number, name: string, host: string): CardFeedView {

@@ -6,7 +6,6 @@
 pub mod activities;
 pub mod appearance;
 pub mod backup;
-pub mod bus;
 pub mod cardfeed;
 pub mod cards;
 pub mod colors;
@@ -27,6 +26,6 @@ pub mod store;
 pub mod sync;
 pub mod tasks;
 pub mod titles;
-pub mod train;
+pub mod travel;
 pub mod trash;
 pub mod week;
