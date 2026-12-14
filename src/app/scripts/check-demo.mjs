@@ -512,6 +512,44 @@ try {
     expect(await has(".card.travel .trip-foot", "Eerstvolgende"), "na omkeren niet terug op de eerstvolgende reis");
   });
 
+  await step("Openbaar vervoer: op de kleinste maat steekt niets uit de kaart", async () => {
+    const size = () => b.ev(`(() => { const r = document.querySelector(".card.travel").getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; })()`);
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(900);
+    const spot = await b.rect(".card.travel h2");
+    await b.click(spot.cx, spot.cy);
+    await sleep(400);
+    // Kleiner tot het niet meer kleiner kan, en onthouden hoeveel keer, om het daarna terug te zetten.
+    const shrink = async (name, code, side) => {
+      let presses = 0;
+      for (let at = 0; at < 6; at += 1) {
+        const before = (await size())[side];
+        await key(name, code, { modifiers: 8 });
+        await sleep(300);
+        if ((await size())[side] >= before) break;
+        presses += 1;
+      }
+      return presses;
+    };
+    const narrower = await shrink("ArrowLeft", 37, "w");
+    const lower = await shrink("ArrowUp", 38, "h");
+    await clickOn(".btn.primary", "Klaar", 900);
+    const out = await b.ev(`(() => { const card = document.querySelector(".card.travel"); const box = card.getBoundingClientRect(); return [...card.querySelectorAll("*")].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > box.right + 0.5 || r.bottom > box.bottom + 0.5); }).map((el) => String(el.className || el.tagName)); })()`);
+    expect(out.length === 0, "dit steekt uit de kaart: " + out.join(", "));
+    expect(await has(".card.travel .trip-meta .trip-in", ""), "op een smalle kaart staat 'over ... min' niet onder de uren");
+    expect(await has(".card.travel .trip-board", ""), "de lage kaart zegt niet waar je opstapt");
+    // Terug naar de maat van daarvoor, voor de stappen die volgen.
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(900);
+    const again = await b.rect(".card.travel h2");
+    await b.click(again.cx, again.cy);
+    await sleep(400);
+    for (let at = 0; at < narrower; at += 1) await key("ArrowRight", 39, { modifiers: 8 });
+    for (let at = 0; at < lower; at += 1) await key("ArrowDown", 40, { modifiers: 8 });
+    await sleep(300);
+    await clickOn(".btn.primary", "Klaar", 900);
+  });
+
   await step("Openbaar vervoer: plaats zoeken en kiezen in het venster", async () => {
     await b.ev(`document.querySelector("button.pencil").click()`);
     await sleep(1000);

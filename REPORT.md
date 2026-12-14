@@ -13,6 +13,18 @@ Format:
 
 ---
 
+## 2026-12-14: Openbaar vervoer card fits at its smallest size, card icons follow the theme
+- Why: Zjef saw the card at 3 by 2 cells in the installed app: the pill "over 21 min" stuck out of the card, texts were cut ("17:51 vanaf Ge...", "Eerstvolgend...") and the lines floated in an empty gap. He also did not like the coloured logo squares on the cards: they did not match the theme.
+- Card, 3 cells wide (`narrow` in `StartPage.svelte`): the pill sits under the hours next to the travel time, the words "1 overstap" and "Eerstvolgende reis" are left out (the line badges and the pill already say it), a track shows only its number in the frame (`shortTrack` in `travel.ts`, the full word in the tooltip).
+- Card, 2 rows high: the line badges get their own row and under it where you board, drawn like a row of the timeline (hour, stop, track in a frame). The arrows always sit at the bottom. At every width the pill wraps to its own line when it does not fit (a long "over 1 u 5 min").
+- The scroll bar of the timeline only shows under the mouse.
+- Icons: the small coloured square per card (blue, green, purple...) is gone. Every card head now has a line icon of the own set at 14 px in the accent colour, like the sidebar. On a Tint card the icon takes the colour of the card, on a Vol card the text colour. The tiles in "Kaart toevoegen" are a soft tint of the accent with the icon in the accent colour.
+- Checked: pictures at 3x2, 3x3, 3x4, 4x2 and 4x4 (nothing outside the card), Home and "Kaart toevoegen" in light with a photo and in dark, `npm test` 72 pass, `npm run check` 0 errors, `check:demo` 40 steps (a new step shrinks the card to its smallest size and looks for anything that sticks out).
+- Not checked: the installed app (it still has the build of 17:11, without this).
+- Files: `lib/StartPage.svelte`, `lib/travel.ts`, `scripts/test-grid.mjs`, `scripts/check-demo.mjs`.
+
+---
+
 ## 2026-12-14: Build of 17:11 installed and checked, with the numbers for the small window and the moving photo
 - What: `npm run tauri build` (5 min 57 s, setup 2.33 MiB, program 6.208.512 bytes) and `scripts\install-local.cmd` through the Verkenner. The log shows the program was replaced, no warning. The installed app now has dark mode, the Openbaar vervoer card, the Examens card with study blocks, the small window and the trial switch.
 - Checked in a test copy of the installed program (own browser folder, port 9335, the test database, stopped afterwards by its own process id): `scripts/check-app.mjs` all steps OK. Dark mode: the script in `app.html` runs under the real CSP (the theme is dark before the app loads, no CSP messages). Exam period: saved and read through Rust, "Studieblokken plannen" found with Ctrl K, 14 proposals, one added and undone, the Agenda says "Examenweek 1". Small window: opens at 300 by 380 on `/mini`, shows now, later and deadlines, a second request makes no second window, the cross closes it.

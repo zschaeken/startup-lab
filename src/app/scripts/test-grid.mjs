@@ -884,3 +884,14 @@ test("foto beweegt mee: niets in het midden, hoogstens tien pixels en nooit voor
   assert.deepEqual(shift(10, 10, 0, 0), { x: 0, y: 0 });
   assert.equal(MAX_SHIFT < BLEED, true);
 });
+
+// ---- Openbaar vervoer: smalle kaart ----
+import { shortTrack } from "../src/lib/travel.ts";
+
+test("openbaar vervoer: een smalle kaart toont alleen het nummer van het spoor of perron", () => {
+  assert.equal(shortTrack("spoor 4"), "4");
+  assert.equal(shortTrack("perron B2"), "B2");
+  // Zonder woord ervoor blijft staan wat er stond.
+  assert.equal(shortTrack("7"), "7");
+  assert.equal(shortTrack(""), "");
+});

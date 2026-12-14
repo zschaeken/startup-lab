@@ -227,6 +227,12 @@ export function heading(part: Part): string {
   return [where, `${part.minutes} min`].filter(Boolean).join(" · ");
 }
 
+/** Alleen het nummer van "spoor 4" of "perron B2", voor een smalle kaart. */
+export function shortTrack(label: string): string {
+  const rest = label.split(" ").slice(1).join(" ").trim();
+  return rest || label;
+}
+
 /** "rechtstreeks", "1 overstap", "2 overstappen", of "te voet" als er geen rit in zit. */
 export function transfersText(trip: Trip): string {
   const count = rides(trip).length;

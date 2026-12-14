@@ -118,6 +118,8 @@ un7.sh "<css>" nohover select` restarts it with a debug port and measures hover,
   - A deadline that is done uses the existing mark in `cancellations` (`isDone` in `format.ts`): for a deadline "cancelled" means done. No own table.
   - The photo behind the app is a picture that is blurred once when it loads (`blurPhoto`). Do not put `backdrop-filter` back on `.app` (it flickered in the installed app). The live blur only remains as a fallback (`.app.live-blur`).
   - Show the name of the start place through `HOME_NAME` from `brand.ts`, never typed out.
+  - The icon in a card head is `<span class="mini"><Icon name="..." size={14} /></span>`: a line icon in the accent colour, no coloured square per card (Zjef, 2026-12-14: those did not match the theme). The tiles in "Kaart toevoegen" are an accent tint. Not in the installed build of 17:11 yet.
+  - A card must fit at its smallest size (`minW` by `minH` in `SIZES`): nothing may stick out and the main text may not be cut. The Openbaar vervoer card has a `narrow` layout for 3 cells wide, and `check:demo` shrinks it to check.
   - A new card on Home gets a line in a group of `CHOICE_GROUPS` (a new group only when none fits), next to `CardKind`, `SINGLE_CARDS`, `SIZES`, `STYLES` and `KIND_LABELS`.
   - A site that sends its logo request to a login page gets a fixed logo in `favicon::KNOWN_ICONS`.
   - Glass with a photo can be checked in the demo with `&photo=soft` or `&photo=clear` behind `?demo=full`.

@@ -87,6 +87,8 @@
     heading,
     joinTrips,
     leavesIn,
+    shortTrack,
+    trackLabel,
     parseTravel,
     rideName,
     rides,
@@ -1446,7 +1448,7 @@
 
         {#if kind === "canvas"}
           {@const deadlines = allDeadlines.slice(0, deadlineRoom(card.h))}
-          <h2><span class="mini" data-color={kindInfo("canvas").color}><Icon name={kindInfo("canvas").icon} size={11} /></span> Canvas</h2>
+          <h2><span class="mini"><Icon name={kindInfo("canvas").icon} size={14} /></span> Canvas</h2>
           {#if missing("canvas")}
             <button class="btn small connect" onclick={() => onconnect("canvas")}>Canvas koppelen</button>
           {:else}
@@ -1469,7 +1471,7 @@
           {/if}
         {:else if kind === "outlook"}
           {@const lessons = lessonsFor(card.h)}
-          <h2><span class="mini" data-color="blue"><Icon name="calendar" size={11} /></span> Vandaag</h2>
+          <h2><span class="mini"><Icon name="calendar" size={14} /></span> Vandaag</h2>
           {#if missing("outlook") && allLessons.length === 0}
             <button class="btn small connect" onclick={() => onconnect("outlook")}>Outlook koppelen</button>
           {:else}
@@ -1572,7 +1574,7 @@
               {/if}
             </div>
           {:else}
-            <h2><span class="mini" data-color="orange"><Icon name="news" size={11} /></span> Nieuws</h2>
+            <h2><span class="mini"><Icon name="news" size={14} /></span> Nieuws</h2>
             {#if news && !news.active}
               <p class="quiet">Kies waarover je wil lezen. Daarna haalt de app de koppen op.</p>
               <button class="btn small connect" onclick={onnews}>Interesses kiezen</button>
@@ -1585,7 +1587,7 @@
           {@const tag = periodLabel(period, weeks[busyNext ? 1 : 0]?.start ?? "")}
           <div class="task-head">
             <h2>
-              <span class="mini" data-color="teal"><Icon name="bars" size={11} /></span>
+              <span class="mini"><Icon name="bars" size={14} /></span>
               {busyNext ? "Volgende week" : "Deze week"}{#if tag}<span class="h2-tag">{tag}</span>{/if}
             </h2>
             <span class="task-days">
@@ -1632,7 +1634,7 @@
               {/each}
             {/if}
           {:else}
-            <h2><span class="mini" data-color="purple"><Icon name="hourglass" size={11} /></span> Aftellen</h2>
+            <h2><span class="mini"><Icon name="hourglass" size={14} /></span> Aftellen</h2>
             {#if extras}
               <p class="quiet">Tel af naar een examen, een deadline of de vakantie.</p>
               <button class="btn small connect" onclick={oncountdown}>Dag kiezen</button>
@@ -1640,7 +1642,7 @@
           {/if}
         {:else if kind === "exams"}
           {@const tag = weeks[0] ? periodLabel(period, weeks[0].start) : null}
-          <h2><span class="mini" data-color="purple"><Icon name="cap" size={11} /></span> {tag ?? "Examens"}</h2>
+          <h2><span class="mini"><Icon name="cap" size={14} /></span> {tag ?? "Examens"}</h2>
           {#if !extras}
             <p class="quiet">Even laden.</p>
           {:else if !period || !examCount}
@@ -1679,7 +1681,7 @@
           {/if}
         {:else if kind === "hours"}
           {@const work = extras?.work}
-          <h2><span class="mini" data-color="green"><Icon name="briefcase" size={11} /></span> Werkuren</h2>
+          <h2><span class="mini"><Icon name="briefcase" size={14} /></span> Werkuren</h2>
           {#if work}
             <div class="hours-week">
               <span class="hours-big">{hoursText(work.week_done + work.week_planned)}</span>
@@ -1721,7 +1723,7 @@
           ></textarea>
         {:else if kind === "todo"}
           <div class="task-head">
-            <h2><span class="mini" data-color="green"><Icon name="checklist" size={11} /></span> Taken</h2>
+            <h2><span class="mini"><Icon name="checklist" size={14} /></span> Taken</h2>
             <span class="task-days">
               <button class="task-nav" aria-label="Vorige dag" title="Vorige dag" disabled={taskStep <= -TASK_DAYS_KEPT} onclick={() => (taskStep -= 1)}>
                 <Icon name="chevronLeft" size={12} />
@@ -1796,7 +1798,7 @@
             </div>
           {/if}
         {:else if kind === "savings"}
-          <h2><span class="mini" data-color="green"><Icon name="coin" size={11} /></span> {savings.name || "Spaardoel"}</h2>
+          <h2><span class="mini"><Icon name="coin" size={14} /></span> {savings.name || "Spaardoel"}</h2>
           {#if savings.goal > 0}
             <div class="hours-week">
               <span class="hours-big">{euroText(savings.saved)}</span>
@@ -1819,7 +1821,7 @@
             <button class="btn small connect" onclick={() => onsetup("savings")}>Doel kiezen</button>
           {/if}
         {:else if kind === "overview"}
-          <h2><span class="mini" data-color="indigo"><Icon name="summary" size={11} /></span> Je week</h2>
+          <h2><span class="mini"><Icon name="summary" size={14} /></span> Je week</h2>
           <div class="week-text">
             {#each sentences.slice(0, card.h >= 3 ? 3 : 2) as text (text)}
               <p>{text}</p>
@@ -1829,9 +1831,11 @@
           </div>
         {:else if kind === "travel"}
           {@const trip = trips[tripIndex]}
+          <!-- Drie vakjes breed is krap: dan staat "over 6 min" onder de uren en vallen woorden weg. -->
+          {@const narrow = card.w <= 3}
           <div class="task-head">
             <h2>
-              <span class="mini" data-color="blue"><Icon name="route" size={11} /></span>
+              <span class="mini"><Icon name="route" size={14} /></span>
               <span class="train-title">{travel ? `Naar ${travel.to.name}` : "Openbaar vervoer"}</span>
             </h2>
             {#if travel}
@@ -1849,24 +1853,37 @@
             {@const ride = firstRide(trip)}
             {@const late = Math.max(0, ...trip.parts.map((part) => part.delay))}
             {@const canceled = trip.parts.some((part) => part.canceled)}
+            {#snippet leavePill()}
+              <span class="trip-in" class:bad={canceled}>{canceled ? "geschrapt" : leavesIn(trip.leaves, now)}</span>
+            {/snippet}
             <div class="trip-hero">
               <span class="trip-times" class:trip-off={canceled}>
                 {hhmm(trip.leaves)}<span class="trip-arrow">→</span>{hhmm(trip.arrives)}
               </span>
-              <span class="trip-in" class:bad={canceled}>{canceled ? "geschrapt" : leavesIn(trip.leaves, now)}</span>
+              {#if !narrow}{@render leavePill()}{/if}
             </div>
-            <p class="quiet trip-meta">
-              {duration(trip)} · {transfersText(trip)}{#if late > 0 && !canceled}<span class="train-late trip-late">{late} min vertraging</span>{/if}
+            <p class="quiet trip-meta" class:narrow>
+              {#if narrow}{@render leavePill()}{/if}
+              <span class="trip-meta-text">
+                {duration(trip)}{#if !narrow}{" · "}{transfersText(trip)}{/if}{#if late > 0 && !canceled}<span class="train-late trip-late">{narrow ? `+${late} min` : `${late} min vertraging`}</span>{/if}
+              </span>
             </p>
             {#if card.h <= 2}
-              <!-- Een lage kaart: alleen de lijnen die je neemt en waar je opstapt. -->
+              <!-- Een lage kaart: de lijnen die je neemt, en eronder waar en wanneer je opstapt,
+                   getekend zoals een regel van de tijdlijn. -->
               <p class="trip-lines">
                 {#each rides(trip) as part, at (at)}
                   {#if at > 0}<span class="then">›</span>{/if}
                   <span class="line-no" data-line={part.kind} title={rideName(part)}>{badge(part)}</span>
                 {/each}
-                {#if ride.kind !== "wandelen"}<span class="quiet trip-from">{hhmm(ride.leaves)} vanaf {boarding(ride)}</span>{/if}
               </p>
+              {#if ride.kind !== "wandelen"}
+                <p class="trip-board" title="Opstappen: {boarding(ride)}">
+                  <span class="tl-time">{hhmm(ride.leaves)}</span>
+                  <span class="tl-name">{ride.from}</span>
+                  {#if ride.track}<span class="tl-track" title={trackLabel(ride)}>{narrow ? ride.track : trackLabel(ride)}</span>{/if}
+                </p>
+              {/if}
             {:else}
               <!-- De reis van boven naar beneden: waar je bent, wat je neemt, waar je uitstapt. -->
               <ol class="tl">
@@ -1880,7 +1897,7 @@
                         <span class="tl-dot"></span>
                       </span>
                       <span class="tl-name">{row.name}{#if row.delay > 0}<span class="train-late trip-late">+{row.delay} min</span>{/if}</span>
-                      {#if row.track}<span class="tl-track">{row.track}</span>{/if}
+                      {#if row.track}<span class="tl-track" title={row.track}>{narrow ? shortTrack(row.track) : row.track}</span>{/if}
                     </li>
                   {:else if row.type === "ride"}
                     <li class="tl-leg" class:tl-off={row.part.canceled} data-line={row.part.kind}>
@@ -1906,7 +1923,7 @@
               <button class="trip-nav" aria-label="Latere reis" title="Latere reis" disabled={loadingLater} onclick={laterTrip}>
                 <Icon name="chevronRight" size={13} />
               </button>
-              <span class="quiet grow">{loadingLater ? "Laden..." : (laterProblem ?? (tripIndex === 0 ? "Eerstvolgende reis" : `Reis ${tripIndex + 1}`))}</span>
+              <span class="quiet grow">{loadingLater ? "Laden..." : (laterProblem ?? (tripIndex > 0 ? `Reis ${tripIndex + 1}` : narrow ? "" : "Eerstvolgende reis"))}</span>
               <button class="maps source" title="Routeplanner Transitous: de bronnen" onclick={() => onread(SOURCES_URL)}>Transitous</button>
             </div>
 {:else if travelView?.problem && travelView.key === travelKey}
@@ -1918,7 +1935,7 @@
           {/if}
         {:else if kind === "feed"}
           {@const feed = findFeed(id)}
-          <h2><span class="mini" data-color="orange"><Icon name="rss" size={11} /></span> <span class="train-title">{feed?.name ?? "Feed"}</span></h2>
+          <h2><span class="mini"><Icon name="rss" size={14} /></span> <span class="train-title">{feed?.name ?? "Feed"}</span></h2>
           {#if feed}
             <div class="list">
               {#each feed.items.slice(0, feedRoom(card)) as item, index (index)}
@@ -2381,8 +2398,8 @@
     height: 30px;
     flex-shrink: 0;
     border-radius: 8px;
-    background: var(--solid);
-    color: #fff;
+    background: color-mix(in srgb, var(--accent) 13%, transparent);
+    color: var(--accent-text);
     font-weight: 700;
   }
 
@@ -2581,16 +2598,20 @@
     color: var(--label-2);
   }
 
+  /* Het icoon van een kaart: een lijntekening uit de eigen set in de accentkleur, zoals de rest
+     van de app. Geen gekleurd vakje per kaart: dat vloekte met het thema. */
   .mini {
     display: grid;
     place-items: center;
     width: 16px;
     height: 16px;
-    border-radius: 4px;
-    background: var(--solid);
-    color: #fff;
-    font-size: 10px;
-    font-weight: 700;
+    flex-shrink: 0;
+    color: var(--accent-text);
+  }
+
+  /* Op een getinte kaart volgt het icoon de kleur van de kaart zelf. */
+  .card[data-style="tint"] .mini {
+    color: color-mix(in srgb, var(--card-color) 62%, var(--label));
   }
 
   .list {
@@ -3121,11 +3142,14 @@
 
   /* Openbaar vervoer: een reis tegelijk. Bovenaan groot wanneer je vertrekt en aankomt,
      daaronder de reis als tijdlijn (zoals in de app van de NMBS), onderaan de pijlen. */
+  /* Past "over 1 u 5 min" niet naast de uren, dan zakt het naar een eigen regel in plaats van
+     uit de kaart te steken. */
   .trip-hero {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px 8px;
   }
 
   .trip-times {
@@ -3173,7 +3197,19 @@
   }
 
   .trip-meta {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
     margin-top: -5px;
+  }
+
+  .trip-meta.narrow {
+    margin-top: -3px;
+  }
+
+  .trip-meta-text {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -3238,24 +3274,30 @@
   /* Lage kaart: de bordjes op een rij en waar je opstapt. */
   .trip-lines {
     display: flex;
-    flex: 1;
     align-items: center;
     gap: 5px;
-    min-height: 0;
-    margin: 0;
+    min-width: 0;
+    margin: 2px 0 0;
+    overflow: hidden;
+  }
+
+  /* Waar en wanneer je opstapt: het uur, de halte, en het perron in een kader. */
+  .trip-board {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    margin: -2px 0 0;
+    font-size: 12px;
+  }
+
+  .trip-board .tl-name {
+    flex: 1;
   }
 
   .then {
     color: var(--label-2);
     font-size: 11px;
-  }
-
-  .trip-from {
-    min-width: 0;
-    margin-left: 3px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* De tijdlijn: uur, bolletje op de lijn, naam. Scrollt als de reis langer is dan de kaart. */
@@ -3267,10 +3309,15 @@
     padding: 0 2px 0 0;
     margin: 0;
     overflow-y: auto;
+    /* De schuifbalk toont zich pas onder de muis: in rust is de kaart rustig. */
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in srgb, var(--label) 22%, transparent) transparent;
+    scrollbar-color: transparent transparent;
     list-style: none;
     font-size: 12px;
+  }
+
+  .tl:hover {
+    scrollbar-color: color-mix(in srgb, var(--label) 22%, transparent) transparent;
   }
 
   /* De regels krimpen eerst een beetje als de reis lang is; pas daarna scrollt de lijst. */
@@ -3401,10 +3448,12 @@
     color: var(--status-failed);
   }
 
+  /* Altijd onderaan de kaart, ook als er weinig boven staat. */
   .trip-foot {
     display: flex;
     align-items: center;
     gap: 5px;
+    margin-top: auto;
   }
 
   .trip-foot .grow {
