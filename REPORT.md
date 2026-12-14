@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-14: Phone step 1 installed on the laptop and tried for real, end to end (Zjef said yes)
+- What: release build made (`npm run tauri build`, Zjef's yes) and installed with `scripts\install-local.cmd` (log clean, the program on disk is the new one, Zjef's own copy runs again, task "Onefold bijwerken" still points to the installed program). Build of 2026-12-14, 21:58.
+- Size: `hub-app.exe` 6.209.024 to 6.355.968 bytes (+147 kB, the crypto and QR crates and the phone code), the setup 2.447.441 to 2.503.316 bytes (+56 kB).
+- Real test, no demo: a test copy of the installed app (own browser folder, the test database in the hidden MSIX folder, so not Zjef's data) against the live Worker, with a headless Edge as the phone on the real page. Passed: the window makes a real QR code, the pairing reaches the server, the link pairs the phone page with one tap and the secret leaves the address, the window sees "Gekoppeld" by itself, "onefoldproef morgen 16u" is checked and added on the phone, within the minute it stands in the agenda of the PC with the bar "Van je gsm: ..., di 15 dec 16:00", the phone shows "Staat in je agenda" by itself and got the copy of the PC, unpairing on the PC makes the phone fall back to the pairing screen. Afterwards: 0 rows in the three tables on the server, no phone left in the test copy, the test activity trashed, the test copy stopped and port 9335 closed.
+- One red line in the test was the script itself: it waited for the phone before clicking "Ongedaan maken", and the bar is gone after 6 seconds. The activity was removed through `trash_item` instead. The undo click itself is only checked in the demo (`check:demo`).
+- Not checked: a real iPhone and Android (camera scan of the QR code, home screen, dictation, flight mode, the keyboard), Zjef's own pairing, memory and start time of this build.
+- Still open: the daily clean-up cron (needs the workers.dev subdomain, see the entry below).
+- Files: `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-14: Phone step 1 is live: D1 database made and the Worker deployed (Zjef said yes)
 - What: D1 database `onefold-gsm` made in western Europe (`npx wrangler@4 d1 create onefold-gsm --location weur`), its id put in `wrangler.jsonc` (binding `DB`, the id is not a secret), `worker/schema.sql` applied (tables `pairs`, `snapshots`, `commands` and the index), and the Worker deployed with `npx wrangler@4 deploy`. Live now on onefold.zschaeken.com: the phone app at `/gsm/` (service worker `onefold-gsm-4`), the paths under `/api/gsm/`, and the download page with the privacy text for the phone.
 - Live test with a throw-away pairing of random bytes (15 points, all pass): unknown pairing 404, the PC makes a pairing, the phone claims, a second device gets 409, a wrong PC token gets 401, a sealed command goes up, the PC fetches and opens it, the receipt and the copy go back and the phone opens them, unpairing, and after that 404. The database was empty again after the test (0 rows in the three tables).
