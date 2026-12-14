@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-14: Bus card through our own Worker (De Lijn)
+- What: new Home card "Bus" with the next buses of De Lijn at a stop the user picks (search by name or stop number), live delay, cancelled buses, an optional filter on destination ("Station"). The app asks our Worker on onefold.zschaeken.com (`worker/index.js`, `/api/bus/haltes` and `/api/bus/vertrek`), the Worker asks De Lijn with the key as a secret and returns a small own JSON. Files: `worker/index.js`, `wrangler.jsonc` (`main`), `hub-core/src/bus.rs`, `cards.rs` ("bus"), `src-tauri/src/lib.rs` (`search_bus_stops`, `load_buses`, `bus` in `StartExtras`), `lib/bus.ts`, `CardSetupDialog.svelte` (search and pick a stop), `StartPage.svelte`, `+page.svelte`, `start.ts`, `types.ts`, `icons.ts` (icon `bus`), `dev/mock.ts`, tests.
+- Why: Zjef asked for buses to the station and chose option C (key on the server, decision 0017). iRail only knows trains.
+- Checked: `npm run check` 0 errors, `npm test` 59 pass, `check:demo` all steps pass (new step: live departures, filter, search with two hits, pick, no hit). The Worker locally with `wrangler dev` and a fake key: the page still loads, bad input gives 400, De Lijn refuses the fake key and the Worker answers 503. Rust through the Mac build.
+- Not checked: the real De Lijn answer (field names come from the pydelijn source, the De Lijn docs pages gave 404), the card in the installed app.
+- `.wrangler/` (local state of `wrangler dev`, it holds the approximate location of the connection) is now in `.gitignore`.
+- Next: Zjef requests a key (Open Data Free on data.delijn.be) and sets it with `npx wrangler@4 secret put DELIJN_KEY`, then the Worker is deployed and tried with a real stop.
+
+---
+
 ## 2026-12-14: GitHub card removed
 - What: the GitHub card is gone from the app: `hub-core/src/github.rs`, `lib/github.ts`, the command `load_github`, the card in "Kaart toevoegen", the setup window, the demo and the tests. `CARD_NAMES` no longer has "github". A saved Home layout with that card simply drops it (`cleanLayout` skips unknown kinds), and the saved project name stays unused in `preferences`.
 - Why: Zjef does not want the card.

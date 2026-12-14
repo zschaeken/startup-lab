@@ -1,6 +1,6 @@
 <script lang="ts" module>
   /** De kaarten die met dit venster ingesteld worden. */
-  export type SetupKind = "train" | "savings" | "feed";
+  export type SetupKind = "train" | "bus" | "savings" | "feed";
 
   /** Wat de gebruiker invulde, per veld. Altijd tekst: bedragen mogen een komma hebben. */
   export type SetupValues = Record<string, string>;
@@ -13,22 +13,26 @@
   import { FAST, fade, pop } from "./motion.ts";
   import { parseSavings, parseWage } from "./cards.ts";
   import { parseStations } from "./train.ts";
+  import { parseBusStop, type StopChoice } from "./bus.ts";
   import type { StartExtras } from "./types.ts";
 
   // Een venster voor de kaarten die iets moeten weten voor ze iets tonen: twee stations,
-  // een spaardoel of de link van een feed. Een venster in plaats van
+  // een halte, een spaardoel of de link van een feed. Een venster in plaats van
   // velden in de kaart zelf: zo werkt het ook als de kaart klein is.
   let {
     kind,
     extras,
     onclose,
     onsave,
+    onsearch,
   }: {
     kind: SetupKind;
     extras: StartExtras | null;
     onclose: () => void;
     /** Bewaart. Geeft een foutzin terug als het niet lukte: dan blijft het venster open. */
     onsave: (values: SetupValues) => Promise<string | null>;
+    /** Zoekt haltes (kaart Bus). Geeft de gevonden haltes of een foutzin. */
+    onsearch?: (query: string) => Promise<{ stops: StopChoice[]; problem: string | null }>;
   } = $props();
 
   type Field = { name: string; label: string; placeholder: string; money?: boolean; hint?: string };
@@ -40,6 +44,14 @@
       fields: [
         { name: "from", label: "Van", placeholder: "Bv. Leuven" },
         { name: "to", label: "Naar", placeholder: "Bv. Hasselt" },
+      ],
+    },
+    bus: {
+      title: "Bus",
+      intro: "De volgende bussen aan je halte, live van De Lijn. Alleen de naam of het nummer van de halte gaat naar buiten, via de server van Onefold.",
+      fields: [
+        { name: "query", label: "Halte", placeholder: "Bv. Leuven Station", hint: "Een naam, of het nummer van het bordje aan de halte." },
+        { name: "to", label: "Richting", placeholder: "Leeg = alle bussen", hint: "Alleen bussen met dit woord in hun bestemming, bv. Station." },
       ],
     },
     savings: {
@@ -70,6 +82,10 @@
       const stations = parseStations(extras?.train ?? null);
       return { from: stations?.from ?? "", to: stations?.to ?? "" };
     }
+    if (kind === "bus") {
+      const saved = parseBusStop(extras?.bus ?? null);
+      return { query: saved?.name ?? "", stop: saved?.stop ?? "", name: saved?.name ?? "", to: saved?.to ?? "" };
+    }
     if (kind === "savings") {
       const savings = parseSavings(extras?.savings ?? null);
       const wage = parseWage(extras?.hours ?? null);
@@ -88,12 +104,51 @@
   let problem = $state<string | null>(null);
   let touched = false;
 
+  // Bus: eerst de halte zoeken. Een treffer wordt meteen gekozen, bij meer kiest de gebruiker.
+  let choices = $state<StopChoice[]>([]);
+
+  function pick(choice: StopChoice) {
+    values.stop = choice.stop;
+    values.name = choice.name;
+    values.query = choice.name;
+    choices = [];
+  }
+
+  /** Zoekt de getypte halte. Geeft true als er een halte gekozen is. */
+  async function findStop(): Promise<boolean> {
+    const query = values.query?.trim() ?? "";
+    if (/^\d{5,6}$/.test(query)) {
+      pick({ stop: query, name: `Halte ${query}`, town: "" });
+      return true;
+    }
+    if (!onsearch) return false;
+    const found = await onsearch(query);
+    problem = found.problem ?? (found.stops.length === 0 ? "Geen halte gevonden. Probeer een ander woord." : null);
+    if (found.stops.length === 1) pick(found.stops[0]);
+    else choices = found.stops;
+    return found.stops.length === 1;
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
     saving = true;
+    problem = null;
+    if (kind === "bus" && !values.stop && !(await findStop())) {
+      saving = false;
+      return;
+    }
     problem = await onsave(values);
     saving = false;
     if (problem === null) onclose();
+  }
+
+  // Wie de naam van de halte aanpast, moet opnieuw zoeken.
+  function typed(name: string) {
+    touched = true;
+    if (kind === "bus" && name === "query") {
+      values.stop = "";
+      choices = [];
+    }
   }
 </script>
 
@@ -105,7 +160,7 @@
   in:pop|global
   out:pop|global={{ duration: FAST }}
   use:modal={onclose}
-  oninput={() => (touched = true)}
+  oninput={(event) => typed((event.target as HTMLInputElement).name)}
   onsubmit={save}
 >
   <header class="dialog-head">
@@ -121,6 +176,7 @@
       <!-- svelte-ignore a11y_autofocus -->
       <input
         class="input"
+        name={field.name}
         inputmode={field.money ? "decimal" : undefined}
         bind:value={values[field.name]}
         placeholder={field.placeholder}
@@ -130,6 +186,16 @@
       />
     </label>
     {#if field.hint}<p class="hint">{field.hint}</p>{/if}
+    {#if field.name === "query" && choices.length > 0}
+      <div class="choices" role="listbox" aria-label="Kies je halte">
+        {#each choices as choice (choice.stop)}
+          <button type="button" class="choice" role="option" aria-selected="false" onclick={() => pick(choice)}>
+            <span>{choice.name}</span>
+            <span class="quiet">{choice.town} · {choice.stop}</span>
+          </button>
+        {/each}
+      </div>
+    {/if}
   {/each}
 
   {#if problem}<p class="problem">{problem}</p>{/if}
@@ -137,7 +203,9 @@
   <footer class="dialog-foot">
     <span class="grow"></span>
     <button type="button" class="btn" onclick={onclose}>Annuleren</button>
-    <button type="submit" class="btn primary" disabled={saving}>{saving ? "Bezig..." : "Bewaren"}</button>
+    <button type="submit" class="btn primary" disabled={saving}>
+      {saving ? "Bezig..." : kind === "bus" && !values.stop ? "Zoeken" : "Bewaren"}
+    </button>
   </footer>
 </form>
 
@@ -153,6 +221,41 @@
     margin: -4px 0 0;
     color: var(--label-2);
     font-size: 11px;
+  }
+
+  .choices {
+    display: flex;
+    flex-direction: column;
+    max-height: 180px;
+    overflow-y: auto;
+    border: 1px solid var(--separator);
+    border-radius: 8px;
+  }
+
+  .choice {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 7px 10px;
+    border: none;
+    background: none;
+    color: inherit;
+    font-size: 12.5px;
+    text-align: left;
+  }
+
+  .choice + .choice {
+    border-top: 1px solid var(--separator);
+  }
+
+  .choice:hover,
+  .choice:focus-visible {
+    background: var(--bg-control);
+  }
+
+  .quiet {
+    color: var(--label-2);
+    white-space: nowrap;
   }
 
   .problem {

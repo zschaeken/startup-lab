@@ -1,7 +1,10 @@
 // Cloudflare Worker die de Onefold-pagina serveert op onefold.zschaeken.com.
-// Alleen de map site/ gaat online, de rest van de repo niet.
+// Alleen de map site/ en worker/index.js gaan online, de rest van de repo niet.
+// worker/index.js draait alleen voor adressen zonder bestand: de vragen van de buskaart.
+// De sleutel van De Lijn is een geheim van de Worker (wrangler secret put DELIJN_KEY).
 {
   "name": "onefold",
+  "main": "./worker/index.js",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./site",

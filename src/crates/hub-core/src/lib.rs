@@ -6,6 +6,7 @@
 pub mod activities;
 pub mod appearance;
 pub mod backup;
+pub mod bus;
 pub mod cardfeed;
 pub mod cards;
 pub mod colors;

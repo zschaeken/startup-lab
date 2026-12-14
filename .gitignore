@@ -34,3 +34,6 @@ desktop.ini
 
 # Local Claude settings
 .claude/settings.local.json
+
+# Lokale staat van wrangler dev (bevat o.a. de geschatte locatie van de verbinding)
+.wrangler/

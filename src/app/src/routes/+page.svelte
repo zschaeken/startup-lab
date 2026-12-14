@@ -14,6 +14,7 @@
   import CardSetupDialog, { type SetupKind, type SetupValues } from "#lib/CardSetupDialog.svelte";
   import { hoursData, parseCountdowns, parseHourLimit, savingsJson, type Countdown } from "#lib/cards.ts";
   import { parseStations, stationsJson, trainMoment } from "#lib/train.ts";
+  import { busStopJson, parseBusStop, parseStops } from "#lib/bus.ts";
   import MonthGrid from "#lib/MonthGrid.svelte";
   import SettingsPage from "#lib/SettingsPage.svelte";
   import Sidebar from "#lib/Sidebar.svelte";
@@ -96,8 +97,9 @@
   // Gegevens van de kleine kaarten op Start (aftellen, kladblok, werkuren, fotorol).
   let extras = $state.raw<StartExtras | null>(null);
   let countdownEdit = $state(false);
-  // Kaarten met iets van buiten: treinen en eigen feeds.
+  // Kaarten met iets van buiten: treinen, bussen en eigen feeds.
   let trains = $state.raw<Fetched | null>(null);
+  let buses = $state.raw<Fetched | null>(null);
   let cardFeeds = $state.raw<CardFeedView[] | null>(null);
   // Het venster om zo'n kaart in te stellen (stations, project, spaardoel, nieuwe feed).
   let setupKind = $state<SetupKind | null>(null);
@@ -478,9 +480,11 @@
 
   // ---- Trein en eigen feeds ----
   // Alleen voor kaarten die op Home staan, en alleen als Home in beeld is: zo gaat er niets naar
-  // buiten voor een kaart die je niet ziet. Hoogstens om de 5 minuten voor treinen en om het
-  // half uur voor GitHub. Rust onthoudt de antwoorden ook nog even (lib.rs, `remembered`).
+  // buiten voor een kaart die je niet ziet. Hoogstens om de 5 minuten voor treinen.
+  // Rust onthoudt de antwoorden ook nog even (lib.rs, `remembered`).
   const TRAIN_EVERY_MS = 5 * 60_000;
+  // Bussen: live tijden, dus vaker. De Worker vraagt De Lijn hoogstens om de 30 seconden per halte.
+  const BUS_EVERY_MS = 2 * 60_000;
   const asking = new Set<string>();
 
   function stale(last: Fetched | null, key: string, every: number): boolean {
@@ -511,6 +515,20 @@
     asking.delete("train");
   }
 
+  async function loadBuses(force = false) {
+    const stop = parseBusStop(extras?.bus ?? null);
+    if (!stop || !onHome("bus") || asking.has("bus")) return;
+    if (!force && !stale(buses, stop.stop, BUS_EVERY_MS)) return;
+    asking.add("bus");
+    buses = await fetchOutside("load_buses", { stop: stop.stop }, stop.stop);
+    asking.delete("bus");
+  }
+
+  async function searchBusStops(query: string) {
+    const answer = await fetchOutside("search_bus_stops", { query }, query);
+    return { stops: answer.body ? parseStops(answer.body) : [], problem: answer.problem };
+  }
+
   async function loadCardFeeds() {
     cardFeeds = (await call<CardFeedView[]>("load_card_feeds")) ?? cardFeeds;
   }
@@ -526,6 +544,7 @@
 
   function loadOutside() {
     loadTrains();
+    loadBuses();
     refreshCardFeeds();
   }
 
@@ -556,6 +575,15 @@
       if (answer.problem?.includes("niet gevonden")) return answer.problem;
       saveCardData("train", stationsJson(from, to));
       trains = answer;
+      return null;
+    }
+    if (kind === "bus") {
+      const stop = values.stop?.trim() ?? "";
+      if (!stop) return "Kies eerst een halte.";
+      const answer = await fetchOutside("load_buses", { stop }, stop);
+      if (answer.problem?.includes("niet gevonden")) return answer.problem;
+      saveCardData("bus", busStopJson({ stop, name: values.name ?? "", to: values.to ?? "" }));
+      buses = answer;
       return null;
     }
     if (kind === "savings") {
@@ -594,6 +622,7 @@
   function needsSetup(cards: StartCard[]) {
     const added = cards.find((card) => !onHome(card.id));
     if (added?.id === "train" && !parseStations(extras?.train ?? null)) setupKind = "train";
+    else if (added?.id === "bus" && !parseBusStop(extras?.bus ?? null)) setupKind = "bus";
     else if (added?.id === "savings" && !extras?.savings) setupKind = "savings";
   }
 
@@ -1168,6 +1197,7 @@
             {extras}
             {cardFeeds}
             {trains}
+            {buses}
             onsetup={(kind) => (setupKind = kind)}
             onfeeddelete={deleteCardFeed}
             {rollUrls}
@@ -1337,7 +1367,7 @@
 
 {#if setupKind}
   {@const kind = setupKind}
-  <CardSetupDialog {kind} {extras} onclose={() => (setupKind = null)} onsave={(values) => saveSetup(kind, values)} />
+  <CardSetupDialog {kind} {extras} onclose={() => (setupKind = null)} onsave={(values) => saveSetup(kind, values)} onsearch={searchBusStops} />
 {/if}
 
 {#if newsEdit}

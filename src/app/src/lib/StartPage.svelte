@@ -78,6 +78,7 @@
   } from "./cards.ts";
   import { weekSentences } from "./overview.ts";
   import { parseStations, parseTrains, trainMoment } from "./train.ts";
+  import { minutesLeft, parseBuses, parseBusStop } from "./bus.ts";
   import type { SetupKind } from "./CardSetupDialog.svelte";
   import { FAST, MEDIUM, drop, ms, pop, reduced } from "./motion.ts";
   import { tick, untrack } from "svelte";
@@ -111,6 +112,7 @@
     extras,
     cardFeeds,
     trains,
+    buses,
     rollUrls,
     ready,
     onscreen,
@@ -151,8 +153,9 @@
     extras: StartExtras | null;
     /** De eigen feeds, ook die zonder kaart. Null zolang ze laden. */
     cardFeeds: CardFeedView[] | null;
-    /** Het laatste antwoord van iRail, of null als er nog niets gevraagd is. */
+    /** Het laatste antwoord voor de trein en de bus, of null als er nog niets gevraagd is. */
     trains: Fetched | null;
+    buses: Fetched | null;
     /** Geladen foto's van de fotorol, per nummer. */
     rollUrls: Record<number, string>;
     /** De indeling is geladen. Daarvoor tonen we geen "Start is leeg". */
@@ -186,7 +189,7 @@
     oncarddata: (name: CardDataName, data: string) => void;
     /** Venster om de dagen van de kaart Aftellen te kiezen. */
     oncountdown: () => void;
-    /** Venster om de kaart Trein of Spaardoel in te stellen, of een nieuwe feed. */
+    /** Venster om de kaart Trein, Bus of Spaardoel in te stellen, of een nieuwe feed. */
     onsetup: (kind: SetupKind) => void;
     /** Haalt een eigen feed helemaal weg, met zijn kaart. */
     onfeeddelete: (id: number) => void;
@@ -924,13 +927,15 @@
     if (files.length > 0) onrolladd(files);
   }
 
-  // ---- Spaardoel, Je week, Trein en eigen feeds ----
+  // ---- Spaardoel, Je week, Trein, Bus en eigen feeds ----
   const savings = $derived(parseSavings(extras?.savings ?? null));
   const savingsHours = $derived(hoursToGo(savings, wage));
   const sentences = $derived(weekSentences(weeks[0], today, extras?.work ?? null));
   const stations = $derived(parseStations(extras?.train ?? null));
   const trainList = $derived(trains?.body ? parseTrains(trains.body, now) : []);
   const afterLessons = $derived(trainMoment(weeks[0], today, now).afterLessons);
+  const busStop = $derived(parseBusStop(extras?.bus ?? null));
+  const busList = $derived(buses?.body ? parseBuses(buses.body, now, busStop?.to ?? "") : []);
 
   function findFeed(id: StartCardId): CardFeedView | undefined {
     return cardFeeds?.find((feed) => feed.id === feedId(id));
@@ -1045,6 +1050,7 @@
     savings: "Spaardoel",
     overview: "Je week",
     train: "Trein",
+    bus: "Bus",
     feed: "Feed",
     link: "Link",
     group: "Map",
@@ -1083,6 +1089,7 @@
         { kind: "countdown", label: "Aftellen", hint: "Dagen tot een examen", color: "purple", icon: "hourglass" },
         { kind: "overview", label: "Je week", hint: "Je week in drie zinnen", color: "indigo", icon: "summary" },
         { kind: "train", label: "Trein", hint: "Treinen na je laatste les", color: "blue", icon: "train" },
+        { kind: "bus", label: "Bus", hint: "Live vertrek aan je halte", color: "teal", icon: "bus" },
         { kind: "clock", label: "Klok", hint: "Uur en week", color: "indigo", icon: "clock" },
       ],
     },
@@ -1732,6 +1739,40 @@
           {:else}
             <p class="quiet">Treinen laden...</p>
           {/if}
+        {:else if kind === "bus"}
+          <h2>
+            <span class="mini" data-color="teal"><Icon name="bus" size={11} /></span>
+            <span class="train-title">{busStop ? busStop.name : "Bus"}</span>
+          </h2>
+          {#if !busStop}
+            {#if extras}
+              <p class="quiet">De volgende bussen aan je halte, live van De Lijn.</p>
+              <button class="btn small connect" onclick={() => onsetup("bus")}>Halte kiezen</button>
+            {/if}
+          {:else if buses?.problem && busList.length === 0}
+            <p class="quiet">{buses.problem}</p>
+          {:else if busList.length > 0}
+            <div class="train-list">
+              {#each busList.slice(0, card.h >= 3 ? 3 : 2) as ride (ride.line + ride.departure + ride.destination)}
+                {@const left = minutesLeft(ride, now)}
+                <p class="ride" class:canceled={ride.canceled}>
+                  <span class="line-no">{ride.line}</span>
+                  <span class="train-time">{left === null ? ride.departure : left === 0 ? "nu" : `${left} min`}</span>
+                  {#if ride.canceled}
+                    <span class="train-late">geschrapt</span>
+                  {:else if ride.delay > 0}
+                    <span class="train-late">+{ride.delay}</span>
+                  {/if}
+                  <span class="train-info quiet">{ride.destination}</span>
+                </p>
+              {/each}
+            </div>
+            <p class="quiet foot">{busStop.to ? `Richting ${busStop.to}` : "Alle richtingen"} · De Lijn</p>
+          {:else if buses?.body}
+            <p class="quiet">{busStop.to ? `Geen bussen richting ${busStop.to} meer gevonden.` : "Geen bussen meer gevonden."}</p>
+          {:else}
+            <p class="quiet">Bussen laden...</p>
+          {/if}
         {:else if kind === "feed"}
           {@const feed = findFeed(id)}
           <h2><span class="mini" data-color="orange"><Icon name="rss" size={11} /></span> <span class="train-title">{feed?.name ?? "Feed"}</span></h2>
@@ -1853,6 +1894,7 @@
             {#if kind === "news"}<button class="btn small" onclick={onnews}>Nieuws aanpassen</button>{/if}
             {#if kind === "countdown"}<button class="btn small" onclick={oncountdown}>Dagen aanpassen</button>{/if}
             {#if kind === "train"}<button class="btn small" onclick={() => onsetup("train")}>Stations aanpassen</button>{/if}
+            {#if kind === "bus"}<button class="btn small" onclick={() => onsetup("bus")}>Halte aanpassen</button>{/if}
             {#if kind === "savings"}<button class="btn small" onclick={() => onsetup("savings")}>Spaardoel aanpassen</button>{/if}
             {#if kind === "feed"}
               {@const id = feedId(selectedCard.id)}
@@ -2947,6 +2989,18 @@
 
   .train-arrive {
     flex-shrink: 0;
+  }
+
+  /* Het lijnnummer als een klein bordje, zoals voorop de bus. */
+  .line-no {
+    flex-shrink: 0;
+    min-width: 22px;
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: var(--bg-control);
+    font-size: 11.5px;
+    font-weight: 700;
+    text-align: center;
   }
 
   .foot {

@@ -454,6 +454,7 @@ import { halfHours, hoursToGo, parseSavings, savedShare, savingsJson } from "../
 import { weekSentences } from "../src/lib/overview.ts";
 import { parseStations, parseTrains, stationsJson, trainMoment } from "../src/lib/train.ts";
 import { cardKind, cleanLayout, feedId } from "../src/lib/start.ts";
+import { busStopJson, minutesLeft, parseBusStop, parseBuses, parseStops } from "../src/lib/bus.ts";
 
 test("spaardoel: wat bewaard is komt terug, rare waarden worden 0", () => {
   const saved = parseSavings(savingsJson({ name: " Fiets ", goal: 400, saved: 120.555 }));
@@ -558,4 +559,58 @@ test("snel toevoegen: het woord voor de soort kiest het enige sjabloon van die s
   const work = parseQuickAdd("werk morgen 9-17", "2026-12-14", list);
   assert.equal(work.templateId, null);
   assert.equal(work.title, "werk");
+});
+
+// ---- Bus ----
+
+test("bus: de halte wordt nagekeken en ingekort bewaard", () => {
+  assert.deepEqual(parseBusStop(busStopJson({ stop: "200552", name: " Leuven Station ", to: "Station" })), {
+    stop: "200552",
+    name: "Leuven Station",
+    to: "Station",
+  });
+  assert.equal(parseBusStop(JSON.stringify({ stop: "12ab", name: "x" })), null);
+  assert.equal(parseBusStop("geen json"), null);
+  assert.equal(parseBusStop(JSON.stringify({ stop: "300125" })).name, "Halte 300125");
+});
+
+test("bus: haltes uit het zoekantwoord, zonder rare nummers", () => {
+  const body = JSON.stringify({
+    haltes: [
+      { nummer: "300125", naam: "Campus Noord", gemeente: "Voorbeeldstad" },
+      { nummer: "x", naam: "Kapot" },
+      { nummer: "300126", naam: "" },
+    ],
+  });
+  assert.deepEqual(parseStops(body), [{ stop: "300125", name: "Campus Noord", town: "Voorbeeldstad" }]);
+  assert.deepEqual(parseStops("{}"), []);
+});
+
+test("bus: vertrekken gesorteerd op het echte vertrek, weg is weg, met filter op richting", () => {
+  const now = new Date(2026, 11, 14, 17, 0);
+  const body = JSON.stringify({
+    vertrek: [
+      { lijn: "7", bestemming: "Station via Centrum", gepland: "2026-12-14T17:05:00", verwacht: "2026-12-14T17:12:00", geschrapt: false },
+      { lijn: "2", bestemming: "Station", gepland: "2026-12-14T17:08:00", verwacht: "2026-12-14T17:08:00", geschrapt: false },
+      { lijn: "5", bestemming: "Ziekenhuis", gepland: "2026-12-14T17:09:00", verwacht: null, geschrapt: false },
+      { lijn: "3", bestemming: "Station", gepland: "2026-12-14T16:50:00", verwacht: "2026-12-14T16:52:00", geschrapt: false },
+      { lijn: "9", bestemming: "Gare", gepland: "kapot" },
+    ],
+  });
+  const all = parseBuses(body, now, "", 5);
+  assert.deepEqual(all.map((bus) => bus.line), ["2", "5", "7"]);
+  assert.equal(all[2].delay, 7);
+  assert.equal(all[1].live, false);
+  const toStation = parseBuses(body, now, "STATION");
+  assert.deepEqual(toStation.map((bus) => bus.destination), ["Station", "Station via Centrum"]);
+  assert.deepEqual(parseBuses("{}", now), []);
+});
+
+test("bus: minuten tot vertrek alleen voor wat binnen het kwartier vertrekt", () => {
+  const now = new Date(2026, 11, 14, 17, 0);
+  const bus = (departure, delay = 0) => ({ line: "2", destination: "x", departure, delay, live: true, canceled: false });
+  assert.equal(minutesLeft(bus("17:04"), now), 4);
+  assert.equal(minutesLeft(bus("17:04", 3), now), 7);
+  assert.equal(minutesLeft(bus("17:30"), now), null);
+  assert.equal(minutesLeft(bus("00:05"), new Date(2026, 11, 14, 23, 58)), 7);
 });

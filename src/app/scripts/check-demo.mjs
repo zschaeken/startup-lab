@@ -403,6 +403,35 @@ try {
     expect(await has(".card.feed", "Uitslagen van het weekend"), "feed toont geen titels");
   });
 
+  await step("Bus: live vertrek, filter op richting, halte zoeken en kiezen", async () => {
+    await b.go(URL + "&cards=bus");
+    await sleep(1600);
+    expect((await count(".card.bus .ride")) >= 2, "geen bussen: " + (await b.ev(`document.querySelector(".card.bus")?.textContent`)));
+    expect(!(await has(".card.bus", "Ziekenhuis")), "het filter op richting werkt niet");
+    expect(await has(".card.bus .line-no", "2"), "geen lijnnummer");
+    await b.ev(`document.querySelector("button.pencil").click()`);
+    await sleep(1000);
+    await b.ev(`document.querySelector(".card.bus").click()`);
+    await sleep(400);
+    await clickOn(".dock button", "Halte aanpassen", 700);
+    await fill(".dialog label:nth-of-type(1) input", "campus");
+    await clickOn(".dialog button", "Zoeken", 900);
+    expect((await count(".dialog .choice")) === 2, "geen keuze uit twee haltes");
+    await clickOn(".dialog .choice", "Campus Zuid", 400);
+    await clickOn(".dialog button", "Bewaren", 900);
+    expect((await count(".dialog")) === 0, "het venster bleef open na kiezen");
+    expect(await has(".card.bus", "Campus Zuid"), "de nieuwe halte staat niet op de kaart");
+    await clickOn(".dock button", "Halte aanpassen", 700);
+    await fill(".dialog label:nth-of-type(1) input", "nergens");
+    await clickOn(".dialog button", "Zoeken", 900);
+    expect(await has(".dialog .problem", "Geen halte gevonden"), "geen foutzin als er niets gevonden is");
+    await key("Escape", 27);
+    await sleep(500);
+    // Terug naar de kaarten van de stap ervoor: de stappen hierna gaan daarvan uit.
+    await b.go(URL + "&cards=savings,overview,train,feed:1");
+    await sleep(1800);
+  });
+
   await step("Trein: een onbekend station blijft in het venster staan", async () => {
     await b.ev(`document.querySelector("button.pencil").click()`);
     await sleep(1000);

@@ -38,6 +38,8 @@ export const ICONS = {
   bars: ["M4 20h16", "M7 16v-5", "M12 16V6", "M17 16V9"],
   // Trein: een bak met een raam en twee wielen, en de rails eronder.
   train: ["M8 3h8a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z", "M5 10h14", "M9 13.5h.01M15 13.5h.01", "m8 21 2-4m6 4-2-4"],
+  // Bus: langer en hoger dan de trein, met een ruit over de hele breedte en twee wielen recht onder.
+  bus: ["M6 3h12a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z", "M4 11h16", "M8 14.5h.01M16 14.5h.01", "M7 18v3m10-3v3"],
   // Spaardoel: een munt met een vlag erboven.
   coin: ["M12 9a6 6 0 1 0 0 12a6 6 0 1 0 0-12", "M12 12.5v5", "M12 9V3h5l-1.5 2 1.5 2h-5"],
   // Eigen feed: het bekende teken van RSS, twee bogen en een punt.

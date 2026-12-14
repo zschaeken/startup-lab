@@ -568,6 +568,7 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
         todo: cardData.todo,
         savings: cardData.savings,
         train: cardData.train,
+        bus: cardData.bus,
         work: { week_done: 270, week_planned: 480, month_done: 1110, month_planned: 960, year_done: 12480, year_planned: 960 },
         roll: [...rollPhotos],
       };
@@ -605,6 +606,10 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return buildFeeds();
     case "load_trains":
       return demoTrains(args);
+    case "search_bus_stops":
+      return demoStops(String(args.query));
+    case "load_buses":
+      return demoBuses(String(args.stop));
     case "load_card_feeds":
       return demoCardFeeds.map((feed) => ({ ...feed }));
     case "add_card_feed": {
@@ -718,10 +723,11 @@ function dayFromNow(days: number): string {
 }
 
 const cardData: Record<string, string | null> = isEmpty()
-  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, train: null }
+  ? { countdown: null, notes: null, hours: null, todo: null, savings: null, train: null, bus: null }
   : {
       savings: JSON.stringify({ name: "Nieuwe fiets", goal: 400, saved: 120 }),
       train: JSON.stringify({ from: "Leuven", to: "Hasselt" }),
+      bus: JSON.stringify({ stop: "300125", name: "Campus Noord", to: "Station" }),
       countdown: JSON.stringify([
         { title: "Examen Data Science", date: dayFromNow(5) },
         { title: "Kerstvakantie", date: dayFromNow(10) },
@@ -746,7 +752,39 @@ const cardData: Record<string, string | null> = isEmpty()
 
 let rollPhotos: number[] = isEmpty() ? [] : [1, 2, 3];
 
-// ---- Trein en eigen feeds: verzonnen antwoorden in dezelfde vorm als de echte ----
+// ---- Trein, bus en eigen feeds: verzonnen antwoorden in dezelfde vorm als de echte ----
+
+/** Verzonnen haltes, in de vorm van onze Worker. "nergens" vindt niets, "campus" twee haltes. */
+function demoStops(query: string): string {
+  const all = [
+    { nummer: "300125", naam: "Campus Noord", gemeente: "Voorbeeldstad" },
+    { nummer: "300126", naam: "Campus Zuid", gemeente: "Voorbeeldstad" },
+    { nummer: "300410", naam: "Station perron 2", gemeente: "Voorbeeldstad" },
+  ];
+  const words = query.trim().toLowerCase();
+  return JSON.stringify({ haltes: all.filter((stop) => stop.naam.toLowerCase().includes(words)) });
+}
+
+/** Vier bussen vanaf nu, de tweede met vertraging en een naar een andere bestemming. */
+function demoBuses(stop: string): string {
+  if (stop === "999999") throw "halte niet gevonden. Kijk de naam of het nummer na";
+  const local = (date: Date) =>
+    `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:00`;
+  const at = (minutes: number) => new Date(Date.now() + minutes * 60_000);
+  const vertrek = [
+    { lijn: "2", bestemming: "Station", after: 4, late: 0 },
+    { lijn: "7", bestemming: "Station via Centrum", after: 11, late: 3 },
+    { lijn: "5", bestemming: "Ziekenhuis", after: 14, late: 0 },
+    { lijn: "2", bestemming: "Station", after: 19, late: 0 },
+  ].map((bus) => ({
+    lijn: bus.lijn,
+    bestemming: bus.bestemming,
+    gepland: local(at(bus.after)),
+    verwacht: local(at(bus.after + bus.late)),
+    geschrapt: false,
+  }));
+  return JSON.stringify({ vertrek });
+}
 
 /** Drie treinen vanaf het gevraagde uur, de tweede met vertraging. Zoals iRail: alles is tekst. */
 function demoTrains(args: Args): string {
