@@ -1,9 +1,10 @@
 <script lang="ts">
   import { hasWhen, parseQuickAdd, type QuickAdd, type QuickTemplate } from "../lib/quickadd.ts";
-  import { dateText, parseDate } from "../lib/format.ts";
+  import { dateText, longDay, parseDate } from "../lib/format.ts";
 
-  // Het invoerveld onderaan. Typen of dicteren (de microfoon van het toetsenbord) en dan Verder.
-  // Hier gaat nog niets de gsm uit: Verder opent alleen het blad om na te kijken.
+  // Het invoerveld: het enige wat je op het beginscherm echt moet zien. Typen of dicteren (de
+  // microfoon van het toetsenbord) en dan Verder. Hier gaat nog niets de gsm uit: Verder opent
+  // alleen het blad om na te kijken.
   let {
     text = $bindable(),
     today,
@@ -16,10 +17,30 @@
     onready: (quick: QuickAdd, text: string) => void;
   } = $props();
 
+  let field = $state<HTMLTextAreaElement>();
   let problem = $state<string | null>(null);
   // Geen dag en geen uur ("movie"): eerst vragen wanneer, nooit raden.
   let askWhen = $state(false);
   let otherDay = $state("");
+
+  // Voorbeelden met je eigen sjablonen, zodat je ziet dat hun naam genoeg is.
+  const examples = $derived.by(() => {
+    const own = templates.slice(0, 2).map((item, index) => `${item.name.toLowerCase()} ${index === 0 ? "za 9-17" : "morgen 19u"}`);
+    const fixed = ["werk za 9-17", "training morgen 19u"];
+    // Twee: die passen naast elkaar op een rij, ook op een smalle gsm.
+    return [...own, ...fixed.filter((line) => !own.includes(line))].slice(0, 2);
+  });
+
+  /** Het blad sluit met "Aanpassen": terug in het veld, met het toetsenbord. */
+  export function focus() {
+    field?.focus();
+  }
+
+  /** Het blad komt van onder: het toetsenbord moet weg, anders staat het erover. */
+  function ready(quick: QuickAdd, typed: string) {
+    field?.blur();
+    onready(quick, typed);
+  }
 
   function next() {
     const typed = text.trim();
@@ -32,7 +53,7 @@
     }
     if (quick) {
       problem = null;
-      onready(quick, typed);
+      ready(quick, typed);
       return;
     }
     if (hasWhen(typed, today)) {
@@ -53,7 +74,15 @@
       problem = quick.problem;
       return;
     }
-    onready({ ...quick, date }, typed);
+    ready({ ...quick, date }, typed);
+  }
+
+  /** Een voorbeeld vult alleen het veld. Je tikt zelf nog op Verder. */
+  function useExample(line: string) {
+    text = line;
+    problem = null;
+    askWhen = false;
+    field?.focus();
   }
 
   function tomorrow(): string {
@@ -63,31 +92,24 @@
   }
 </script>
 
-<div class="compose">
-  {#if askWhen}
-    <div class="when" role="group" aria-label="Wanneer?">
-      <span>Wanneer?</span>
-      <button class="chip" onclick={() => pickDay(today)}>Vandaag</button>
-      <button class="chip" onclick={() => pickDay(tomorrow())}>Morgen</button>
-      <label class="chip pick">
-        Kies een dag
-        <input type="date" min={today} bind:value={otherDay} onchange={() => pickDay(otherDay)} />
-      </label>
-    </div>
-  {/if}
-  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+<section class="compose">
+  <p class="date">{longDay(parseDate(today))}</p>
+  <h1>Wat wil je toevoegen?</h1>
+
   <form
+    class="card"
     onsubmit={(event) => {
       event.preventDefault();
       next();
     }}
   >
     <textarea
+      bind:this={field}
       bind:value={text}
-      rows="2"
+      rows="3"
       maxlength="300"
       enterkeyhint="send"
-      placeholder="Wat wil je toevoegen?"
+      placeholder="Typ het zoals je het zegt"
       aria-label="Wat wil je toevoegen?"
       oninput={() => {
         problem = null;
@@ -100,80 +122,183 @@
         }
       }}
     ></textarea>
-    <button class="send" type="submit" aria-label="Verder" disabled={!text.trim()}>
-      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
-    </button>
+    <div class="bar">
+      <span class="mic">
+        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"
+          ><path d="M12 4a3 3 0 0 0-3 3v4a3 3 0 0 0 6 0V7a3 3 0 0 0-3-3M6 11a6 6 0 0 0 12 0M12 17v3" /></svg
+        >
+        Dicteren kan via je toetsenbord
+      </span>
+      <button class="send" type="submit" aria-label="Verder" disabled={!text.trim()}>
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg>
+      </button>
+    </div>
   </form>
-</div>
+
+  <!-- Onder het veld staat altijd maar een ding: de fout, de vraag Wanneer?, of de voorbeelden. -->
+  {#if problem}
+    <p class="problem" role="alert">{problem}</p>
+  {:else if askWhen}
+    <div class="when" role="group" aria-label="Wanneer?">
+      <span>Wanneer?</span>
+      <button class="chip strong" onclick={() => pickDay(today)}>Vandaag</button>
+      <button class="chip strong" onclick={() => pickDay(tomorrow())}>Morgen</button>
+      <label class="chip strong pick">
+        Kies een dag
+        <input type="date" min={today} bind:value={otherDay} onchange={() => pickDay(otherDay)} />
+      </label>
+    </div>
+  {:else if !text.trim()}
+    <div class="examples" role="group" aria-label="Voorbeelden">
+      {#each examples as line (line)}
+        <button class="chip" onclick={() => useExample(line)}>{line}</button>
+      {/each}
+    </div>
+  {/if}
+</section>
 
 <style>
   .compose {
-    position: sticky;
-    bottom: 0;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    margin: 0 -16px;
-    padding: 10px 16px calc(env(safe-area-inset-bottom) + 10px);
-    background: var(--bg-window);
+    align-items: center;
+    width: 100%;
   }
 
-  form {
+  .date {
+    margin: 0;
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 650;
+  }
+
+  h1 {
+    margin: 6px 0 22px;
+    font-size: 30px;
+    font-weight: 750;
+    line-height: 1.15;
+    letter-spacing: -0.025em;
+    text-align: center;
+    text-wrap: balance;
+  }
+
+  .card {
     display: flex;
-    align-items: flex-end;
-    gap: 8px;
+    flex-direction: column;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 6px 8px 8px 6px;
+    border: 1px solid var(--separator);
+    border-radius: 24px;
+    background: var(--bg-card);
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.04),
+      0 10px 30px rgb(0 0 0 / 0.07);
+    transition:
+      border-color var(--dur-fast),
+      box-shadow var(--dur-fast);
+  }
+
+  /* De rand toont waar je typt, niet een kader rond het veld zelf. */
+  .card:focus-within {
+    border-color: var(--accent);
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--accent) 16%, transparent),
+      0 10px 30px rgb(0 0 0 / 0.07);
   }
 
   textarea {
-    flex: 1;
-    min-height: 48px;
-    max-height: 140px;
+    min-height: 84px;
+    max-height: 180px;
     box-sizing: border-box;
-    padding: 12px 14px;
-    border: 1px solid var(--separator);
-    border-radius: 22px;
-    background: var(--bg-card);
+    padding: 14px 14px 6px;
+    border: 0;
+    outline: none;
+    background: none;
     color: var(--label);
     font: inherit;
-    /* 16 px: kleiner en iOS zoomt in zodra je in het veld tikt. */
-    font-size: 16px;
+    /* Groter dan 16 px: het is het hoofdveld, en iOS zoomt dan ook niet in. */
+    font-size: 19px;
     line-height: 1.35;
     resize: none;
+    /* Groeit mee met wat je typt, waar de browser dat kan. */
+    field-sizing: content;
   }
 
   textarea::placeholder {
     color: var(--placeholder);
   }
 
-  .send {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: 48px;
-    height: 48px;
-    border: 0;
-    border-radius: 50%;
-    background: var(--accent);
-    color: #fff;
+  .bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-left: 14px;
   }
 
-  .send:disabled {
-    opacity: 0.4;
+  .mic {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--label-2);
+    font-size: 13px;
   }
 
+  .mic svg,
   .send svg {
+    flex: none;
     fill: none;
     stroke: currentColor;
-    stroke-width: 2.2;
     stroke-linecap: round;
     stroke-linejoin: round;
   }
 
+  .mic svg {
+    stroke-width: 1.75;
+  }
+
+  .send {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    transition:
+      background-color var(--dur-fast),
+      transform var(--dur-fast);
+  }
+
+  .send:active {
+    transform: scale(0.94);
+  }
+
+  /* Leeg veld: een rustige grijze knop, geen bleek oranje. */
+  .send:disabled {
+    background: var(--bg-control);
+    color: var(--label-3);
+  }
+
+  .send svg {
+    stroke-width: 2.2;
+  }
+
+  .examples,
   .when {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: center;
     gap: 8px;
+    margin-top: 16px;
+  }
+
+  .when {
     font-size: 15px;
     font-weight: 600;
   }
@@ -181,9 +306,14 @@
   .chip {
     position: relative;
     padding: 8px 14px;
-    border: 0;
-    border-radius: 18px;
+    border: 1px solid var(--separator);
+    border-radius: 999px;
     background: var(--bg-card);
+    color: var(--label-2);
+    font-size: 14px;
+  }
+
+  .chip.strong {
     color: var(--accent-text);
     font-size: 15px;
     font-weight: 600;
@@ -196,8 +326,9 @@
   }
 
   .problem {
-    margin: 0;
+    margin: 16px 0 0;
     color: var(--status-failed);
-    font-size: 14px;
+    font-size: 15px;
+    text-align: center;
   }
 </style>

@@ -4,6 +4,7 @@
   import Compose from "./Compose.svelte";
   import Confirm from "./Confirm.svelte";
   import Settings from "./Settings.svelte";
+  import History, { type Row } from "./History.svelte";
   import * as api from "./api.ts";
   import { ApiError } from "./api.ts";
   import { load, save, wipe, type OutboxItem, type Saved, type StoredPairing } from "./store.ts";
@@ -32,6 +33,8 @@
   let pairing = $state(false);
   let sheet = $state<{ quick: QuickAdd; text: string } | null>(null);
   let settingsOpen = $state(false);
+  let historyOpen = $state(false);
+  let composer = $state<{ focus: () => void }>();
   let pcDay = $state<string | null>(null);
   let lastSent = 0;
   let pollTimer: number | undefined;
@@ -61,7 +64,17 @@
 
   const today = $derived(dateText(now));
   const templates = $derived(saved.snapshot?.templates ?? []);
-  const shown = $derived(saved.outbox.slice(0, 8));
+  // Wat je toevoegde, de nieuwste eerst. Het beginscherm toont alleen de eerste, het blad alles.
+  const rows = $derived<Row[]>(
+    saved.outbox.map((entry) => ({
+      id: entry.id,
+      state: entry.state,
+      name: sheetName(entry.quick, templates),
+      when: `${sheetDay(entry.quick, today)} · ${sheetHours(entry.quick, now)}`,
+      status: statusText(entry),
+    })),
+  );
+  const latest = $derived(rows[0]);
 
   // ---- Koppelen ----
 
@@ -111,6 +124,7 @@
     await wipe();
     saved = { pairing: null, snapshot: null, outbox: [], receiptSeq: 0 };
     settingsOpen = false;
+    historyOpen = false;
     pairProblem = message;
   }
 
@@ -290,9 +304,9 @@
 {:else}
   <main class="phone">
     <header class="top">
-      <div>
-        <p class="eyebrow">Onefold</p>
-        <h1>Toevoegen</h1>
+      <div class="brand">
+        <img src="icon-256.png" alt="" width="28" height="28" />
+        <span>Onefold</span>
       </div>
       <button class="round" aria-label="Instellingen" onclick={() => (settingsOpen = true)}>
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"
@@ -302,36 +316,52 @@
     </header>
 
     {#if !online}
-      <p class="banner">Geen internet. Wat je toevoegt, wacht op je gsm en gaat vanzelf weg zodra je verbinding hebt.</p>
-    {/if}
-    {#if !saved.snapshot}
-      <p class="banner soft">Je pc stuurde nog niets. Open Onefold op je pc, dan komen je sjablonen hier.</p>
+      <p class="banner" data-kind="offline"><span class="dot" aria-hidden="true"></span>Geen internet. Wat je toevoegt, wacht op je gsm.</p>
+    {:else if !saved.snapshot}
+      <p class="banner">Je pc stuurde nog niets. Open Onefold op je pc, dan komen je sjablonen hier.</p>
     {/if}
 
-    <section class="list" aria-label="Wat je toevoegde">
-      {#each shown as entry (entry.id)}
-        <article class="item" data-state={entry.state}>
+    <!-- Het invoerveld is de hoofdzaak: het staat in het midden, iets boven het midden zodat het
+         boven het toetsenbord blijft. -->
+    <div class="stage">
+      <Compose bind:this={composer} bind:text={draft} {today} {templates} onready={(quick, text) => (sheet = { quick, text })} />
+    </div>
+
+    <!-- Alleen het laatste. De rest zit in het blad Toegevoegd. -->
+    {#if latest}
+      <button class="recent" data-state={latest.state} onclick={() => (historyOpen = true)}>
+        <span class="caption">
+          Laatst toegevoegd
+          <span class="all">{rows.length > 1 ? `Alle ${rows.length}` : "Bekijk"}</span>
+        </span>
+        <span class="row">
           <span class="mark" aria-hidden="true"></span>
-          <div class="what">
-            <strong>{sheetName(entry.quick, templates)}</strong>
-            <span>{sheetDay(entry.quick, today)} · {sheetHours(entry.quick, now)}</span>
-            <span class="status">{statusText(entry)}</span>
-          </div>
-        </article>
-      {:else}
-        <div class="empty">
-          <p>Typ of spreek in wat je wil toevoegen.</p>
-          <p class="examples">"werk za 9-17"<br />"training morgen 19u"<br />"wednesday movie 4pm"</p>
-          <p class="tip">Tip: de microfoon op je toetsenbord werkt ook.</p>
-        </div>
-      {/each}
-    </section>
-
-    <Compose bind:text={draft} {today} {templates} onready={(quick, text) => (sheet = { quick, text })} />
+          <span class="what">
+            <strong>{latest.name}</strong>
+            <span class="status">{latest.status}</span>
+          </span>
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
+        </span>
+      </button>
+    {/if}
   </main>
 
   {#if sheet}
-    <Confirm quick={sheet.quick} text={sheet.text} {templates} {now} onadd={add} onedit={() => (sheet = null)} />
+    <Confirm
+      quick={sheet.quick}
+      text={sheet.text}
+      {templates}
+      {now}
+      onadd={add}
+      onedit={() => {
+        sheet = null;
+        composer?.focus();
+      }}
+    />
+  {/if}
+
+  {#if historyOpen}
+    <History {rows} onclose={() => (historyOpen = false)} />
   {/if}
 
   {#if settingsOpen}
@@ -349,32 +379,33 @@
 
 <style>
   .phone {
+    position: relative;
     display: flex;
     flex-direction: column;
+    max-width: 520px;
     min-height: 100dvh;
     box-sizing: border-box;
-    padding: calc(env(safe-area-inset-top) + 14px) 16px 0;
+    margin: 0 auto;
+    padding: calc(env(safe-area-inset-top) + 12px) 20px calc(env(safe-area-inset-bottom) + 16px);
   }
 
   .top {
     display: flex;
-    align-items: flex-end;
+    align-items: center;
     justify-content: space-between;
-    margin-bottom: 12px;
   }
 
-  .eyebrow {
-    margin: 0;
-    color: var(--accent-text);
-    font-size: 13px;
-    font-weight: 650;
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
   }
 
-  h1 {
-    margin: 2px 0 0;
-    font-size: 28px;
-    font-weight: 750;
-    letter-spacing: -0.02em;
+  .brand img {
+    border-radius: 7px;
   }
 
   .round {
@@ -388,110 +419,146 @@
     color: var(--label);
   }
 
-  .round svg {
+  .round svg,
+  .recent svg {
     fill: none;
     stroke: currentColor;
     stroke-width: 1.75;
     stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
+  /* Een smalle melding onder de balk. Ze ligt los in de ruimte boven het veld, zodat het veld
+     niet verspringt als het internet wegvalt terwijl je typt. */
   .banner {
-    margin: 0 0 10px;
-    padding: 10px 12px;
+    position: absolute;
+    top: calc(env(safe-area-inset-top) + 66px);
+    right: 20px;
+    left: 20px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin: 0;
+    padding: 9px 14px;
     border-radius: 12px;
-    background: color-mix(in srgb, var(--status-failed) 14%, transparent);
-    font-size: 14px;
-    line-height: 1.4;
-  }
-
-  .banner.soft {
     background: var(--bg-card);
     color: var(--label-2);
+    font-size: 13px;
+    line-height: 1.4;
+    text-align: center;
   }
 
-  .list {
+  .banner[data-kind="offline"] {
+    background: color-mix(in srgb, var(--status-failed) 12%, var(--bg-card));
+    color: var(--label);
+  }
+
+  .dot {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--status-failed);
+  }
+
+  .stage {
     display: flex;
     flex: 1;
     flex-direction: column;
-    gap: 8px;
-    padding-bottom: 12px;
+    /* Een vaste afstand van boven, niet gecentreerd op wat eronder staat: het veld mag niet
+       verspringen als de voorbeelden verdwijnen terwijl je typt. Het staat op ooghoogte en
+       blijft boven het toetsenbord. */
+    padding: clamp(84px, 17dvh, 170px) 0 24px;
   }
 
-  .item {
+  .recent {
     display: flex;
-    gap: 10px;
-    padding: 12px 14px;
-    border-radius: 14px;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    padding: 12px 14px 14px;
+    border: 1px solid var(--separator);
+    border-radius: 18px;
     background: var(--bg-card);
+    color: var(--label);
+    font: inherit;
+    text-align: left;
+  }
+
+  .caption {
+    display: flex;
+    justify-content: space-between;
+    color: var(--label-2);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  .all {
+    color: var(--accent-text);
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 13px;
+  }
+
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .row svg {
+    flex: none;
+    color: var(--label-3);
   }
 
   .mark {
     flex: none;
+    align-self: flex-start;
     width: 10px;
     height: 10px;
-    margin-top: 5px;
+    margin-top: 6px;
     border-radius: 50%;
     background: var(--label-3);
   }
 
-  .item[data-state="waiting"] .mark {
+  .recent[data-state="waiting"] .mark {
     background: var(--accent);
   }
 
-  .item[data-state="done"] .mark {
+  .recent[data-state="done"] .mark {
     background: var(--status-ok);
   }
 
-  .item[data-state="failed"] .mark {
+  .recent[data-state="failed"] .mark {
     background: var(--status-failed);
   }
 
   .what {
     display: flex;
+    flex: 1;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
     min-width: 0;
-    font-size: 14px;
   }
 
   .what strong {
-    overflow-wrap: anywhere;
+    overflow: hidden;
     font-size: 16px;
     font-weight: 650;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
-  .what span {
+  .status {
     color: var(--label-2);
+    font-size: 14px;
+    line-height: 1.35;
   }
 
-  .what .status {
-    color: var(--label);
-    font-size: 13px;
-  }
-
-  .item[data-state="failed"] .status {
+  .recent[data-state="failed"] .status {
     color: var(--status-failed);
-  }
-
-  .empty {
-    margin: auto 0;
-    padding: 24px 8px;
-    color: var(--label-2);
-    font-size: 15px;
-    line-height: 1.45;
-    text-align: center;
-  }
-
-  .empty p {
-    margin: 0 0 12px;
-  }
-
-  .examples {
-    color: var(--label);
-    font-weight: 600;
-  }
-
-  .tip {
-    font-size: 13px;
   }
 </style>

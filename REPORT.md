@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-14: Phone app: new home screen, the input field is the main thing (not deployed)
+- Why: Zjef found the first screen wrong: the input sat small at the bottom and the list of added things took the page. He asked for the input in the middle as the main thing, and the list as a dropdown or tab.
+- What: the home screen of the phone app is rebuilt. A small bar with the logo and the settings button. In the upper middle: today's date, the question "Wat wil je toevoegen?" and one big card with the text field (19 px), a line "Dicteren kan via je toetsenbord" and the round button. Under the card two example chips (with your own sjablonen when the PC sent them): a tap only fills the field. The list is gone from the page: at the bottom one row "Laatst toegevoegd" shows the last thing with its status and "Alle 2". A tap opens the sheet "Toegevoegd" (`History.svelte`) with everything of the last seven days.
+- Details: the field has a fixed distance from the top, so it does not jump when the chips disappear while typing or when the "Geen internet" notice shows (the notice floats in the space above). The empty send button is plain grey (it was a dim orange in dark). The check sheet comes from the bottom, so the field lets go of the keyboard first, and "Aanpassen" puts the cursor back in the field. Under the field there is only one thing at a time: the error, the question "Wanneer?", or the examples.
+- Check: `npm run check:phone` has 12 steps now, all pass. New: the field stays in the upper half (also with the notice), it does not move while typing, an example fills the field without opening the sheet, the home screen shows only the last thing and the sheet shows all, and opening the sheet sends nothing. `npm run check` 0 errors, `npm test` 86 and 10 pass. 12 screenshots light and dark.
+- Not checked: a real phone. Above all where the field sits when the keyboard is open (measured for a screen of 844 and 667 px high, not seen), and whether the keyboard closes when the check sheet opens.
+- Service worker `VERSION` is `onefold-gsm-2`.
+- Files: `src/app/src/phone/App.svelte`, `Compose.svelte`, `History.svelte` (new), `public/sw.js`, `src/app/scripts/check-phone.mjs`, `site/gsm/`, `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-14: Phone step 1, part 6: privacy text on the download page (not deployed)
 - What: the privacy section of `site/index.html` follows plan section 7. "Gaat naar buiten" got the line about the Openbaar vervoer card (departure and destination go through our server to the route planner). New card "Alleen als je je gsm koppelt": what you type and a copy of your agenda go encrypted to our server at Cloudflare, only your PC and phone have the key; feed links and notes never go along; unpairing removes everything on the server at once, and 90 days without use does it by itself; a lost phone: unpair on the PC. "Bestaat niet" now says "Een server die je agenda kan lezen" instead of "Een server van Onefold" (that was no longer true). The AI line of section 7 is left out: AI is step 3. The cards are now two by two (`site/style.css`).
 - Note: the text says "een kopie van je agenda". In step 1 the copy only holds the templates, the agenda comes in step 2. The text says more than leaves now, never less.

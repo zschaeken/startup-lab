@@ -199,21 +199,35 @@ try {
     await go("/gsm/", ".phone .top");
     await sleep(800);
     expect(!(await has(".banner", "stuurde nog niets")), "de kopie kwam niet aan");
-    await shot("gsm-3-leeg-licht");
+    expect(!(await b.ev(`!!document.querySelector(".recent")`)), "een leeg begin toont toch iets onder het veld");
+    // Het veld is de hoofdzaak: het staat in de bovenste helft, ook met een toetsenbord eronder.
+    const card = await b.rect(".compose .card");
+    expect(card.y > 150 && card.y + card.h < 520, `het veld staat niet in het midden: ${Math.round(card.y)} tot ${Math.round(card.y + card.h)}`);
+    await shot("gsm-3-begin-leeg-licht");
+    await tap(".examples .chip", "za 9-17", 300);
+    expect((await b.ev(`document.querySelector("textarea").value`)) === "werk za 9-17", "een voorbeeld vult het veld niet");
+    expect(!(await b.ev(`!!document.querySelector(".sheet")`)), "een voorbeeld opende meteen het blad");
+    await type("");
   });
 
   await step('"werk za 9-17": typen en het blad openen versturen niets, Toevoegen wel', async () => {
     const before = calls.length;
+    const empty = await b.rect(".compose .card");
     await type("werk za 9-17");
+    await sleep(200);
+    const typed = await b.rect(".compose .card");
+    expect(Math.abs(empty.y - typed.y) < 1, `het veld verspringt als je typt: ${Math.round(empty.y)} naar ${Math.round(typed.y)}`);
+    await shot("gsm-4-typen-licht");
     await tap("button.send", "Verder", 700);
     expect(await has(".sheet h2", "Werk"), "het blad toont geen Werk: " + (await text(".sheet")));
     expect(await has(".sheet dd", "09:00 tot 17:00"), "het blad toont de uren niet: " + (await text(".sheet")));
     expect(await has(".sheet dd", "Zaterdag"), "het blad toont geen zaterdag: " + (await text(".sheet")));
     expect(calls.length === before, "typen of het blad openen stuurde iets: " + calls.slice(before).join(", "));
-    await shot("gsm-4-nakijken-licht");
+    await shot("gsm-5-nakijken-licht");
     await tap(".sheet .btn.primary", "Toevoegen", 1000);
     expect(sent() === 1, "Toevoegen stuurde geen opdracht");
-    expect(await has(".item .status", "Wacht op je pc"), "geen status Wacht op je pc");
+    expect(await has(".recent .status", "Wacht op je pc"), "geen status Wacht op je pc");
+    expect((await b.ev(`document.querySelector("textarea").value`)) === "", "het veld is niet leeg na Toevoegen");
     const stored = env.DB.sqlite.prepare("SELECT blob FROM commands").all();
     expect(!stored.some((row) => Buffer.from(row.blob).toString("latin1").includes("Werk")), "de server kan de opdracht lezen");
   });
@@ -225,7 +239,7 @@ try {
     expect(add.template_id === 1 && add.start_time === "09:00" && add.end_time === "17:00", "de opdracht klopt niet: " + JSON.stringify(add));
     await go("/gsm/", ".phone .top");
     await sleep(1000);
-    expect(await has(".item .status", "Staat in je agenda"), "geen Staat in je agenda: " + (await text(".list")));
+    expect(await has(".recent .status", "Staat in je agenda"), "geen Staat in je agenda: " + (await text(".recent")));
   });
 
   await step('"wednesday doomsdag movie 16h" en "movie" (Wanneer?) openen het juiste blad', async () => {
@@ -250,17 +264,35 @@ try {
     await tap("button.send", "Verder", 700);
     expect(await has(".sheet h2", "Training"), "het blad toont geen Training: " + (await text(".sheet")));
     await tap(".sheet .btn.primary", "Toevoegen", 1500);
-    expect(await has(".item .status", "Bewaard op je gsm"), "geen status Bewaard: " + (await text(".list")));
+    expect(await has(".recent .status", "Bewaard op je gsm"), "geen status Bewaard: " + (await text(".recent")));
     expect(await has(".banner", "Geen internet"), "geen melding Geen internet");
-    await shot("gsm-5-zonder-internet-licht");
+    const offline = await b.rect(".compose .card");
+    expect(offline.y > 150 && offline.y + offline.h < 520, `de melding duwt het veld weg: ${Math.round(offline.y)}`);
+    await shot("gsm-6-zonder-internet-licht");
     expect(sent() === 1, "zonder internet kwam er toch iets bij de server");
     await network(true);
     const before = sent();
     await b.ev(`dispatchEvent(new Event("online"))`);
     await sleep(1500);
     expect(sent() === before + 1, "de bewaarde opdracht ging niet weg na het internet");
-    expect(!(await has(".item .status", "Bewaard op je gsm")), "de status bleef op Bewaard");
+    expect(!(await has(".recent .status", "Bewaard op je gsm")), "de status bleef op Bewaard");
     await pcRound();
+  });
+
+  await step("Het blad Toegevoegd: het begin toont alleen het laatste, het blad alles", async () => {
+    await go("/gsm/", ".phone .top");
+    await sleep(1000);
+    expect(await has(".recent", "Training") && !(await has(".recent", "Werk")), "het begin toont niet alleen het laatste: " + (await text(".recent")));
+    expect(await has(".recent .all", "Alle 2"), "geen teller op het begin: " + (await text(".recent")));
+    const before = calls.length;
+    await tap("button.recent", "", 500);
+    expect((await b.ev(`document.querySelectorAll(".sheet .item").length`)) === 2, "het blad toont niet alle twee: " + (await text(".sheet")));
+    expect(await has(".sheet .item", "Werk") && (await has(".sheet .item", "Zaterdag")), "Werk met zijn dag staat niet in het blad");
+    expect(await has(".sheet .item .status", "Staat in je agenda"), "geen status in het blad: " + (await text(".sheet")));
+    expect(calls.length === before, "het blad openen stuurde iets");
+    await shot("gsm-7-toegevoegd-licht");
+    await tap(".sheet .done", "Klaar", 400);
+    expect(!(await b.ev(`!!document.querySelector(".sheet")`)), "Klaar sluit het blad niet");
   });
 
   await step("Donker: volgt het toestel", async () => {
@@ -268,13 +300,17 @@ try {
     await go("/gsm/", ".phone .top");
     await sleep(800);
     expect((await b.ev("document.documentElement.dataset.theme")) === "dark", "de app volgt donker niet");
-    await shot("gsm-6-lijst-donker");
+    await shot("gsm-8-begin-donker");
     await type("werk za 9-17");
     await tap("button.send", "Verder", 700);
-    await shot("gsm-7-nakijken-donker");
+    await shot("gsm-9-nakijken-donker");
     await tap(".sheet .btn", "Aanpassen", 400);
+    await type("");
+    await tap("button.recent", "", 500);
+    await shot("gsm-10-toegevoegd-donker");
+    await tap(".sheet .done", "Klaar", 400);
     await tap("button.round", "Instellingen", 600);
-    await shot("gsm-8-instellingen-donker");
+    await shot("gsm-11-instellingen-donker");
     await tap(".sheet .seg button", "Licht", 400);
     expect((await b.ev("document.documentElement.dataset.theme")) === "light", "de schakelaar Licht werkt niet");
     await tap(".sheet .seg button", "Automatisch", 400);
@@ -288,7 +324,7 @@ try {
     expect(left.every((n) => n === 0), "er bleef iets op de server: " + left.join(", "));
     await scheme("dark");
     await go("/gsm/", ".pair");
-    await shot("gsm-9-koppelen-donker");
+    await shot("gsm-12-koppelen-donker");
   });
 
   await step("Elke opdracht kwam van een tik op Toevoegen, en geen enkele ging dubbel", async () => {
