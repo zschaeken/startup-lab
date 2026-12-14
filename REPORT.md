@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-14: Phone step 1 is live: D1 database made and the Worker deployed (Zjef said yes)
+- What: D1 database `onefold-gsm` made in western Europe (`npx wrangler@4 d1 create onefold-gsm --location weur`), its id put in `wrangler.jsonc` (binding `DB`, the id is not a secret), `worker/schema.sql` applied (tables `pairs`, `snapshots`, `commands` and the index), and the Worker deployed with `npx wrangler@4 deploy`. Live now on onefold.zschaeken.com: the phone app at `/gsm/` (service worker `onefold-gsm-4`), the paths under `/api/gsm/`, and the download page with the privacy text for the phone.
+- Live test with a throw-away pairing of random bytes (15 points, all pass): unknown pairing 404, the PC makes a pairing, the phone claims, a second device gets 409, a wrong PC token gets 401, a sealed command goes up, the PC fetches and opens it, the receipt and the copy go back and the phone opens them, unpairing, and after that 404. The database was empty again after the test (0 rows in the three tables).
+- Not working: the daily clean-up (Cron Trigger at 03:17 UTC). Cloudflare refuses a cron while the account has no workers.dev subdomain (error 10063). The rest of the deploy went through. Until then nothing removes pairings that were never claimed, pairings of 90 days without use, or old commands. Unpairing still removes everything at once. Fix: Zjef opens the Workers page in the Cloudflare dashboard once (that makes the free subdomain), then one more deploy. Every deploy prints this error until then.
+- Note: the download page now talks about the phone and the Openbaar vervoer card, while release v0.1.0 has neither.
+- Not done: the heavy build (the installed PC app has no pairing window yet, so no real phone can pair), a test on a real iPhone and Android.
+- Files: `wrangler.jsonc`, `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-14: Phone app: headline "What's up?" (not deployed)
 - Why: Zjef found "Hey, wat komt eraan?" cringe. It had to be more chill, and English was fine.
 - What: the headline above the input on the phone is "What's up?". The rest of the app stays Dutch. Service worker `VERSION` is `onefold-gsm-4`.
