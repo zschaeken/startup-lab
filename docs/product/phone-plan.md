@@ -29,6 +29,7 @@ Drie regels gelden overal in dit plan:
 |---|---|---|
 | Mogen agendagegevens naar de server? | Ja, van begin tot einde versleuteld | Vragen werken dan ook als de pc uit staat, en een lek van de database toont niets leesbaars |
 | Regels of AI? | Eerst regels, AI pas in stap 3 en alleen als de gebruiker ze aanzet | Regels zijn gratis, werken zonder internet en sturen niets naar buiten |
+| Mag het geld kosten? | Nee, alles moet gratis blijven | Dus geen betaalde API: het AI-model wordt een klein gratis model van Cloudflare zelf (zie 4.4) |
 | Hoe snel pakt de pc een opdracht op? | Elke minuut terwijl het venster open is, plus de taak van elk uur | Dat rijdt mee op de minuuttik die er al is, dus geen nieuwe timer |
 
 ## 1. Architectuur
@@ -84,7 +85,7 @@ bij.
 | `POST /api/gsm/pc` | pc | In één keer: ontvangstbewijzen, opdrachten die weg mogen, en een nieuwe agendakopie als die veranderd is |
 | `GET /api/gsm/toestel?versie=<n>&na=<nummer>` | gsm | De agendakopie als er een nieuwere is, en nieuwe ontvangstbewijzen |
 | `POST /api/gsm/opdracht` | gsm | Eén versleutelde opdracht. Twee keer hetzelfde id geeft één rij |
-| `POST /api/gsm/ai` | gsm | Alleen stap 3: één zin naar het AI-model, zie 4.4 |
+| `POST /api/gsm/ai` | gsm | Alleen stap 3: één zin naar het AI-model in de Worker zelf, zie 4.4 |
 | `DELETE /api/gsm/koppeling` | pc of gsm | Wist de koppeling en alles wat erbij hoort |
 
 Grenzen die de Worker zelf bewaakt: een opdracht is hoogstens 4 kB, een agendakopie hoogstens
@@ -466,49 +467,76 @@ Dezelfde lijst dient in stap 3 om het AI-model te meten.
 Alleen voor zinnen die de regels niet begrijpen, en alleen als de schakelaar "AI gebruiken" op die
 gsm aan staat. Standaard staat ze uit.
 
+**Zjefs regel (2026-12-14): alles moet gratis blijven.** De Claude API valt daardoor af. Die heeft
+geen gratis laag en de kleinste aankoop is 5 dollar tegoed. In de plaats komt **Workers AI**: kleine
+open modellen die Cloudflare zelf draait, in dezelfde Worker die we al hebben. Daar is geen sleutel
+en geen secret voor nodig, alleen een binding `AI` in `wrangler.jsonc`. Er komt ook geen ander
+bedrijf bij.
+
+Hoe het loopt:
+
 - De gsm stuurt naar `POST /api/gsm/ai`: de zin, de datum van vandaag, de weekdag en de taal.
-- De Worker vraagt het aan de Claude API (sleutel als Worker-secret `ANTHROPIC_API_KEY`, door Zjef
-  zelf getypt met `npx wrangler@4 secret put`). Het antwoord moet in een vast JSON-schema passen
-  (gestructureerde uitvoer): soort, titelwoorden, dag, uren, zoekwoorden.
-- De gsm behandelt dat antwoord precies zoals dat van de regels: hij zoekt zelf het blok in zijn
+- De Worker vraagt het aan het model en vraagt een antwoord als JSON: soort, titelwoorden, dag, uren,
+  zoekwoorden.
+- De Worker en de gsm kijken dat antwoord altijd na met dezelfde regels als een opdracht
+  (`lib/phone/command.ts`). Klopt het niet, dan zegt de gsm "Dat begrijp ik niet". Een klein model
+  maakt meer fouten dan een groot, dus dit nakijken is geen detail.
+- De gsm behandelt een goed antwoord precies zoals dat van de regels: hij zoekt zelf het blok in zijn
   kopie, toont het bevestigingsblad (met de vermelding "begrepen door AI") en wacht op je tik.
 
-**Wat naar Anthropic gaat:** de zin die je typte, de datum en de weekdag. **Wat niet gaat:** je
-agenda, je sjablonen, het id van je koppeling. Anthropic ziet het adres van de Worker, niet dat van
-je gsm. Let op: in een zin kan een naam staan ("koffie met Emma vrijdag"). Die gaat dan mee, naar
-een bedrijf in de Verenigde Staten.
+**Wat naar het model gaat:** de zin die je typte, de datum en de weekdag. **Wat niet gaat:** je
+agenda, je sjablonen, het id van je koppeling. Let op: in een zin kan een naam staan ("koffie met
+Emma vrijdag"). Die gaat dan mee.
 
 Dit is de ene plaats waar de Worker iets leesbaars ziet. Hij bewaart het niet en logt het niet.
+Cloudflare zegt op zijn pagina over Workers AI (gelezen op 2026-12-14) dat het niet traint op wat
+klanten sturen en dat het invoer en uitvoer van een gewone aanvraag niet bewaart nadat het antwoord
+gegeven is. We zetten geen AI Gateway en geen logboek aan, want die bewaren wel.
 
-**Bewaren bij Anthropic** (hun privacypagina, gelezen op 2026-12-14): in- en uitvoer van de API wordt
-binnen 30 dagen gewist. Wat hun veiligheidsfilters markeren kan tot 2 jaar blijven. Hun voorwaarden
-voor bedrijven zeggen dat ze niet trainen op wat klanten via de API sturen. Dat laatste las ik via
-een zoekresultaat, niet in de voorwaarden zelf: lees die na voor stap 3.
+**Wat gratis is** (prijspagina van Workers AI, gelezen op 2026-12-14): 10.000 Neurons per dag, ook op
+de gratis laag van Workers, per account. Is dat op, dan geeft Cloudflare een fout tot 00:00 UTC.
+Een rekening kan niet: betalen bestaat alleen op het betaalde plan.
 
-**Kosten.** Prijzen per miljoen tokens van de officiële prijspagina (2026-12-14). Het aantal tokens
-is een schatting, niet gemeten: ongeveer 1.100 erin (uitleg, schema, voorbeelden, de zin) en 120 tot
-300 eruit.
+Wat een zin kost hangt af van het model. Schatting, niet gemeten: 800 tokens erin en 100 eruit.
 
-| Model | Erin | Eruit | Per zin (schatting) | Per 1.000 zinnen |
-|---|---|---|---|---|
-| Claude Haiku 5.5 | $0,10 | $0,50 | ongeveer $0,0002 | ongeveer $0,20 |
-| Claude Sonnet 5.5 | $2 | $10 | ongeveer $0,005 | ongeveer $5 |
-| Claude Opus 5.5 | $4 | $20 | ongeveer $0,01 | ongeveer $10 |
+| Model | Neurons per miljoen tokens (erin, eruit) | Per zin (schatting) | Zinnen per dag, gratis |
+|---|---|---|---|
+| `@cf/ibm-granite/granite-4.0-h-micro` | 1.542 en 10.158 | ongeveer 2 | ongeveer 4.000 |
+| `@cf/meta/llama-3.2-3b-instruct` | 4.625 en 30.475 | ongeveer 7 | ongeveer 1.500 |
+| `@cf/meta/llama-3.1-8b-instruct-awq` | 11.161 en 24.215 | ongeveer 11 | ongeveer 900 |
+| `@cf/meta/llama-3.1-8b-instruct` | 25.608 en 75.147 | ongeveer 28 | ongeveer 350 |
 
-De API heeft geen gratis laag. De kleinste aankoop is 5 dollar tegoed.
+Die 10.000 Neurons zijn voor alle gebruikers samen.
 
-Welk model: dat meten we in stap 3 op de zinnen uit `sentences.json` die de regels niet halen, met
-`scripts/eval-ai.mjs`. Anthropic raadt zelf aan om met Opus 5.5 te beginnen en dan goedkopere
-modellen te vergelijken. Het goedkoopste model dat de lijst haalt, wint. Zjef kiest met de cijfers
-erbij. Die meting kost echt geld (enkele centen), dus eerst vragen.
+**JSON.** Workers AI heeft een JSON-stand (`response_format` met een `json_schema`). Van de vier
+modellen hierboven staat alleen `llama-3.1-8b-instruct` op de lijst van modellen die ze kennen.
+Cloudflare zegt er zelf bij dat het niet kan beloven dat het model het schema volgt: dan komt de fout
+"JSON Mode couldn't be met" en die moeten we opvangen. Bij de andere modellen vragen we JSON in de
+opdracht zelf. In beide gevallen kijken we het antwoord na.
 
-**Rem op de kosten:** hoogstens 20 AI-zinnen per gsm per dag en 500 per dag in totaal, geteld in D1.
-In het slechtste geval is dat 500 zinnen per dag: ongeveer $0,10 met Haiku of $5 met Opus. Daarboven
-zegt de gsm "AI is op voor vandaag" en werken de regels gewoon verder. Zet daarnaast in de Claude
-Console een maandlimiet (waar die instelling precies staat, heb ik niet nagekeken).
+**Welk model:** dat meten we in stap 3 op de zinnen uit `sentences.json` die de regels niet halen,
+met `scripts/eval-ai.mjs`. Het kleinste model dat de lijst haalt, wint. De meting zelf is ook
+gratis, zolang ze binnen de Neurons van die dag blijft. **Niet nagekeken:** hoe goed zulke kleine
+modellen Nederlandse zinnen begrijpen. Haalt geen enkel de lijst, dan komt er geen AI en blijven het
+de regels. Dat is dan geen ramp: de regels doen het gewone werk.
 
-De Worker praat met de API via gewone `fetch`, omdat er in de Worker geen pakketten zitten. Het
-alternatief is de officiële SDK `@anthropic-ai/sdk`. Dat is een nieuw pakket en vraagt dus Zjefs ja.
+**Rem:** hoogstens 20 AI-zinnen per gsm per dag en 300 per dag in totaal, geteld in D1. Dat past ook
+bij het grootste model uit de tabel. Daarboven zegt de gsm "AI is op voor vandaag" en werken de
+regels gewoon verder.
+
+**Andere manieren om "zelf een AI te maken", en waarom niet:**
+
+- *Een eigen model trainen.* Dat vraagt duizenden voorbeeldzinnen en rekentijd op een grafische
+  kaart, en het resultaat zou slechter zijn dan een bestaand klein model. De regels in `quickadd.ts`
+  zijn eigenlijk al ons eigen kleine "model", en dat is gratis en te testen.
+- *Een model in de browser van de gsm.* Dan gaat er echt niets naar buiten. Maar het is een download
+  van honderden MB, het vraagt een nieuw pakket, en of het op een iPhone draait heb ik niet nagekeken.
+- *Een model op de pc.* Zwaar voor een app die licht moet blijven, en de gsm zou dan pas weten wat hij
+  begreep als de pc aan staat.
+
+**Betaald alternatief voor later, alleen als Zjef dat ooit wil:** Claude Haiku 5.5 via de Claude API
+kost ongeveer $0,20 per 1.000 zinnen (schatting, prijzen van 2026-12-14). Nu niet, want het is niet
+gratis.
 
 ## 5. Spraak
 
@@ -545,6 +573,7 @@ account, niet per domein.
 | D1 rijen schrijven | 100.000 |
 | D1 opslag | 500 MB per database, 5 GB in totaal, een rij hoogstens 2 MB |
 | Cron Triggers | 5 per account |
+| Workers AI (alleen stap 3) | 10.000 Neurons, daarna een fout tot 00:00 UTC |
 
 De bestanden van de gsm-app zelf zijn gewone bestanden en kosten geen aanvragen.
 
@@ -578,8 +607,9 @@ tot middernacht UTC (01:00 bij ons in de winter).
 - Zit de database vol of zijn er 1.500 koppelingen: nieuwe koppelingen krijgen "Er is nu geen plaats
   voor nieuwe koppelingen". Bestaande blijven werken.
 
-De betaalde laag begint bij 5 dollar per maand. Dat is pas een vraag als er echt honderden
-gebruikers zijn.
+De betaalde laag begint bij 5 dollar per maand. Zjefs regel is dat alles gratis blijft, dus die laag
+is geen deel van dit plan. Raken de limieten echt op, dan is de eerste stap de pc om de vijf minuten
+laten vragen, en de tweede een maximum op het aantal koppelingen.
 
 ## 7. Privacytekst voor de downloadpagina
 
@@ -605,9 +635,9 @@ de drie kaarten in `site/index.html`, plus één nieuwe:
 - De links van je agenda's en je notities gaan nooit mee
 - Ontkoppel je, dan is alles op de server meteen weg. Na 90 dagen zonder gebruik gebeurt dat vanzelf
 - Raak je je gsm kwijt: ontkoppel op je pc. Wat al op de gsm stond, blijft daar tot de app zich wist
-- Zet je op je gsm "AI gebruiken" aan, dan gaat een zin die de app niet begrijpt leesbaar via onze
-  server naar Anthropic (Verenigde Staten). Alleen die zin en de datum, nooit je agenda. Dat staat
-  standaard uit
+- Zet je op je gsm "AI gebruiken" aan, dan leest een AI-model op onze server bij Cloudflare een zin
+  die de app niet begrijpt. Alleen die zin en de datum, nooit je agenda. De zin wordt niet bewaard
+  en er wordt niet op getraind. Dat staat standaard uit
 
 **Bestaat niet** (aangepast)
 - Een account of een wachtwoord
@@ -696,12 +726,15 @@ Nieuw in `check:phone`: een vraag stellen en tellen dat er geen aanvraag naar de
 
 **Bestanden:** `lib/intent.ts` (verplaatsen, verwijderen, gaat niet door), `hub-core/src/phone.rs`
 (uitvoeren met controle van het doel, ongedaan maken), `worker/ai.js` (nieuw) en `worker/gsm.js`,
-`worker/test.mjs`, `src/phone/Settings.svelte` (schakelaar AI met de uitleg), `Confirm.svelte`,
+`worker/test.mjs`, `wrangler.jsonc` (binding `AI`, geen secret), `src/phone/Settings.svelte`
+(schakelaar AI met de uitleg), `Confirm.svelte`,
 `scripts/eval-ai.mjs` (nieuw), `scripts/sentences.json`, `site/index.html` (de regel over AI).
 
 **Controles:** dezelfde vijf. Nieuw in de Worker-tests: het dagmaximum, een antwoord van het model dat
-niet in het schema past, een weigering van het model. De Claude API wordt in de tests nagebootst.
-De echte meting met `eval-ai.mjs` kost geld en gebeurt alleen na Zjefs ja.
+niet in het schema past, de fout "JSON Mode couldn't be met", een dag waarop de Neurons op zijn. Het
+model wordt in de tests nagebootst. De echte meting met `eval-ai.mjs` is gratis binnen de Neurons
+van die dag. Ze heeft wel een gedeployde Worker nodig of een Cloudflare-token in `.env` (niet in de
+repo): dat kiezen we in stap 3.
 
 **Klaar betekent**
 
@@ -710,18 +743,23 @@ De echte meting met `eval-ai.mjs` kost geld en gebeurt alleen na Zjefs ja.
 - Is het blok op de pc intussen veranderd, dan gebeurt er niets en zegt de gsm waarom.
 - Met AI uit gaat er nooit een zin naar `/api/gsm/ai` (geteld).
 - Met AI aan gaat alleen de zin en de datum mee (de test kijkt naar wat de Worker doorstuurt).
-- Het gekozen model haalt de afgesproken lijst, en de cijfers en de kost staan in `REPORT.md`.
+- Het gekozen model haalt de afgesproken lijst, en de cijfers en de Neurons per zin staan in
+  `REPORT.md`. Haalt geen model de lijst, dan is "klaar" dat AI er niet in zit en dat dat zo in het
+  plan staat.
+- Er is niets betaald en er is geen betaald plan aangezet.
 - Het dagmaximum houdt een gsm tegen, en de regels werken dan verder.
 
 ## 9. Wat verboden blijft
 
 - De links van agenda's (Canvas, Outlook, Google, iCloud) verlaten de laptop nooit. Niet in een
   opdracht, niet in de kopie, niet in een foutmelding.
-- Geen geheimen in de repo: geen API-sleutel, geen koppelgeheim, geen token. De sleutel van de Claude
-  API is alleen een Worker-secret die Zjef zelf typt. Testwaarden zijn verzonnen.
+- Geen geheimen in de repo: geen API-sleutel, geen koppelgeheim, geen token. Testwaarden zijn verzonnen.
+- Niets wat geld kost (Zjef, 2026-12-14): geen betaald plan bij Cloudflare, geen betaalde API, geen
+  tegoed kopen. Is een gratis limiet op, dan valt dat deel uit tot de volgende dag.
 - De identifier `be.zschaeken.studenthub` verandert nooit.
 - Geen account, geen e-mailadres, geen naam van de gebruiker op de server.
-- Niets naar de Worker zolang er geen gsm gekoppeld is. Niets naar Anthropic zolang AI niet aan staat.
+- Niets naar de Worker zolang er geen gsm gekoppeld is. Geen zin naar het AI-model zolang AI op die
+  gsm niet aan staat.
 - Niets wordt bewaard op de pc zonder tik op de gsm. Geen instelling om dat over te slaan.
 - De Worker logt niets en bewaart nooit iets leesbaars van een gebruiker.
 - Het venster van de app krijgt het koppelgeheim alleen bij het koppelen, als QR-code.
@@ -731,15 +769,25 @@ De echte meting met `eval-ai.mjs` kost geld en gebeurt alleen na Zjefs ja.
 
 ## 10. Open punten
 
-**Waar Zjef nog ja op moet zeggen voor stap 1 begint**
+**Beantwoord door Zjef (2026-12-14)**
 
-1. Crate `aes-gcm` op de pc. Zonder kan de pc niet versleutelen zoals de browser dat doet.
-2. HKDF: de crates `hkdf` en `hmac`, of eigen code met de officiële testwaarden.
-3. QR-code: crate `qrcodegen` (mijn voorstel), of een eigen `lib/qr.ts`.
-4. De D1-database `onefold-gsm` maken en de Worker deployen (jij of ik, maar pas na je ja).
-5. De gsm volgt het thema van het toestel (mijn voorstel), of altijd licht zoals de pc.
-6. Het gebouwde resultaat van de gsm-app meecommitten in `site/gsm/` (mijn voorstel), of bouwen bij
-   het deployen.
+| Punt | Antwoord |
+|---|---|
+| Crate `aes-gcm` op de pc | ja |
+| HKDF | de crates `hkdf` en `hmac` |
+| QR-code | de crate `qrcodegen` |
+| Thema van de gsm-app | volgt het toestel, met een schakelaar |
+| Het gebouwde resultaat in `site/gsm/` | wordt meegecommit |
+| Mag het geld kosten? | nee, alles blijft gratis |
+
+De versies van de crates en hoeveel groter de exe wordt, kijken we na bij het bouwen van stap 1.
+
+**Nog te vragen op het moment zelf**
+
+1. De D1-database `onefold-gsm` maken (gratis, maar het is de eerste database met gegevens van
+   gebruikers).
+2. Elke deploy van de Worker.
+3. De zware build en de installatie op de laptop.
 
 **Niet nagekeken, dus niet als feit gebruiken**
 
@@ -752,7 +800,8 @@ De echte meting met `eval-ai.mjs` kost geld en gebeurt alleen na Zjefs ja.
   kan iemand veel lege koppelingen maken. Het maximum van 1.500 en het opruimen na een uur houden
   dat klein.
 - Of gewone bestanden nog geserveerd worden als de 100.000 aanvragen op zijn.
-- De aantallen tokens en dus de kost per AI-zin (schatting).
+- De aantallen tokens en dus de Neurons per AI-zin (schatting).
+- Hoe goed de kleine modellen van Workers AI Nederlandse zinnen begrijpen.
 - De rekentijd van de Worker per aanvraag (grens 10 ms). Verwacht ruim genoeg, te meten in stap 1.
 - Wat de AVG van mij vraagt.
 
@@ -760,9 +809,10 @@ De echte meting met `eval-ai.mjs` kost geld en gebeurt alleen na Zjefs ja.
 
 - Cloudflare Workers, limieten: https://developers.cloudflare.com/workers/platform/limits/
 - Cloudflare D1, limieten: https://developers.cloudflare.com/d1/platform/limits/
-- Claude API, prijzen: https://platform.claude.com/docs/en/about-claude/pricing
-- Anthropic, hoe lang gegevens bewaard worden: https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data
-- Anthropic, voorwaarden voor bedrijven (alleen via een zoekresultaat gelezen): https://www.anthropic.com/legal/commercial-terms
+- Workers AI, prijzen en gratis Neurons: https://developers.cloudflare.com/workers-ai/platform/pricing/
+- Workers AI, JSON-stand: https://developers.cloudflare.com/workers-ai/features/json-mode/
+- Workers AI, wat er met gegevens gebeurt: https://developers.cloudflare.com/workers-ai/platform/data-usage/
+- Claude API, prijzen (alleen voor het betaalde alternatief): https://platform.claude.com/docs/en/about-claude/pricing
 - WebKit-bug 225298, spraakherkenning in web-apps op het beginscherm: https://bugs.webkit.org/show_bug.cgi?id=225298
 - WebKit-bug 181849, eigen opslag van web-apps op het beginscherm: https://bugs.webkit.org/show_bug.cgi?id=181849
 - MDN, SpeechRecognition: https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition

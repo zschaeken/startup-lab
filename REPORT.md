@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-14: Phone plan: everything stays free, so the AI becomes Workers AI
+- Why: Zjef agreed with the plan and the proposals, but said everything must stay free, and asked whether a small AI of our own is possible.
+- Answer: training an own model is not worth it (thousands of example sentences and GPU time for a worse result), a model in the phone's browser is a download of hundreds of MB plus a new package, a model on the PC is heavy. The free route that fits is Workers AI: small open models that Cloudflare runs, called from the Worker we already have through a binding, without a key.
+- Checked on the Cloudflare pages today: 10.000 Neurons a day for free, also on the Workers Free plan, an error (not a bill) when they are used up, reset at 00:00 UTC. Neurons per million tokens for four small models (granite-4.0-h-micro, llama-3.2-3b, llama-3.1-8b-awq, llama-3.1-8b). JSON mode exists but Cloudflare says it cannot guarantee the schema, and of the four only llama-3.1-8b-instruct is on its list. No training on customer content and no retention for a plain request.
+- Estimated, not measured: 2 to 28 Neurons per sentence, so about 350 to 4.000 sentences a day for all users together. Not known: how well these small models read Dutch. Step 3 measures that on the sentence list, and if none passes there is no AI.
+- What changed in the plan: section 4.4 rewritten (Workers AI in place of the Claude API, the answer of the model is always checked like a command, cap of 20 per phone and 300 in total per day), the privacy text (no Anthropic anymore), step 3 (binding instead of a secret), "nothing that costs money" under what stays forbidden, and section 10 now lists Zjef's answers: yes to the crates `aes-gcm`, `hkdf`, `hmac` and `qrcodegen`, the phone follows the theme of the device, the built phone app is committed in `site/gsm/`. Still to ask when step 1 gets there: creating the D1 database, every deploy, the heavy build.
+- Files: `docs/product/phone-plan.md`, `docs/decisions/0019-phone-app.md`, `CLAUDE.md`, `REPORT.md`.
+- Next: step 1 (pairing and adding by text), in a new session.
+
+---
+
 ## 2026-12-14: Plan for Onefold on the phone (decision 0019, nothing built)
 - Why: Zjef wants a phone web app (PWA on the home screen) in which he types or dictates "wednesday doomsdag movie 16h" and it lands in the agenda on the PC, later also questions and changes. This session was the plan and the design only: no app code, no deploy, no secret, no D1 database.
 - Zjef's choices (asked first, all three as advised): agenda data may go to the server end-to-end encrypted, rules first with AI as an opt-in in step 3, pick-up every minute while the window is on screen plus the hourly `--sync` task.
