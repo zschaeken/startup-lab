@@ -96,7 +96,7 @@
   <p class="date">{longDay(parseDate(today))}</p>
   <!-- Losjes, zoals een vriend het vraagt (Zjef, 2026-12-14). Het veld zelf houdt zijn
        duidelijke naam voor een schermlezer. -->
-  <h1>Hey, wat komt eraan?</h1>
+  <h1>What's up?</h1>
 
   <form
     class="card"

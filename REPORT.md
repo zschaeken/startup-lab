@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-14: Phone app: headline "What's up?" (not deployed)
+- Why: Zjef found "Hey, wat komt eraan?" cringe. It had to be more chill, and English was fine.
+- What: the headline above the input on the phone is "What's up?". The rest of the app stays Dutch. Service worker `VERSION` is `onefold-gsm-4`.
+- Check: `npm run check:phone` 12 steps pass, `npm run check` 0 errors. Not seen on a real phone.
+- Files: `src/app/src/phone/Compose.svelte`, `public/sw.js`, `site/gsm/`, `REPORT.md`.
+
+---
+
 ## 2026-12-14: Phone app: a casual headline on the home screen (not deployed)
 - Why: Zjef did not want "Wat wil je toevoegen?" as the headline, but something loose like "what's up".
 - What: the headline above the input is now "Hey, wat komt eraan?". The field keeps its plain name "Wat wil je toevoegen?" for a screen reader. Service worker `VERSION` is `onefold-gsm-3`.
