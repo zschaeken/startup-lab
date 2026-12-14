@@ -36,6 +36,7 @@ use hub_core::store::Store;
 use hub_core::sync;
 use hub_core::trash::{self, TrashItem};
 use hub_core::week::{self, MonthView, WeekView};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
 /// Alles wat de statusbalk nodig heeft.
 #[derive(Serialize)]
@@ -788,6 +789,47 @@ fn shift_months(first: NaiveDate, offset_months: i64) -> Option<NaiveDate> {
     if offset_months >= 0 { first.checked_add_months(months) } else { first.checked_sub_months(months) }
 }
 
+/// Het hoofdvenster (de naam die Tauri een venster uit `tauri.conf.json` geeft).
+const MAIN_WINDOW: &str = "main";
+/// Het kleine venster "Vandaag" dat boven andere programma's blijft staan.
+const MINI_WINDOW: &str = "mini";
+
+/// Opent het kleine venster, of haalt het naar voren als het al open is. Het bestaat pas als
+/// de gebruiker erom vraagt: zo kost het geen geheugen voor wie het niet gebruikt.
+/// `async fn`: op Windows loopt het maken van een venster vast in een gewoon commando.
+#[tauri::command]
+async fn open_mini(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(MINI_WINDOW) {
+        window.show().map_err(|err| format!("het kleine venster tonen lukte niet: {err}"))?;
+        return window.set_focus().map_err(|err| format!("het kleine venster tonen lukte niet: {err}"));
+    }
+    WebviewWindowBuilder::new(&app, MINI_WINDOW, WebviewUrl::App("mini".into()))
+        .title("Vandaag")
+        .inner_size(300.0, 380.0)
+        .resizable(false)
+        .maximizable(false)
+        .minimizable(false)
+        // Geen balk van Windows of macOS: het venster tekent zelf een kleine kop om te slepen.
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .build()
+        .map(|_| ())
+        .map_err(|err| format!("het kleine venster openen lukte niet: {err}"))
+}
+
+/// Het hoofdvenster is dicht: dan ook het kleine venster. Anders blijft de app draaien met
+/// alleen dat venster, en dat is niet wat "de app sluiten" belooft.
+fn close_mini_with_main(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if window.label() != MAIN_WINDOW || !matches!(event, tauri::WindowEvent::Destroyed) {
+        return;
+    }
+    if let Some(mini) = window.app_handle().get_webview_window(MINI_WINDOW) {
+        // Lukt het sluiten niet, dan is het venster al weg: niets meer te doen.
+        let _ = mini.close();
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Apart, zodat een trage Taakplanner het openen van het venster niet ophoudt.
@@ -802,6 +844,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .on_window_event(close_mini_with_main)
         .invoke_handler(tauri::generate_handler![
             load_week,
             load_month,
@@ -865,7 +908,8 @@ pub fn run() {
             add_card_feed,
             delete_card_feed,
             refresh_card_feeds,
-            export_calendar
+            export_calendar,
+            open_mini
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

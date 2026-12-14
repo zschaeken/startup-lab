@@ -737,6 +737,10 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return null;
     case "load_trash":
       return buildTrash();
+    case "open_mini":
+      // In de browser is het kleine venster een gewoon tweede venster met dezelfde demo.
+      window.open(`/mini${location.search}`, "onefold-mini", "popup,width=300,height=380");
+      return null;
     case "add_activities":
       if (scenario() === "savefail") throw "het einduur moet na het beginuur liggen";
       return addActivities(args.input as Args);

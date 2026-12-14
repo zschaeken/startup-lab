@@ -1104,6 +1104,7 @@
     else if (id === "news") newsEdit = true;
     else if (id === "exams") examEdit = true;
     else if (id === "study") openStudy();
+    else if (id === "mini") call("open_mini");
     else if (id === "settings") openSettings();
   }
 

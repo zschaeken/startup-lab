@@ -460,6 +460,21 @@ try {
     expect((await count(".card.exams .count-big")) === 1, "de kaart telt niet af na het bewaren: " + (await b.ev(`document.querySelector(".card.exams")?.textContent`)));
   });
 
+  await step("Klein venster Vandaag: te vinden met Ctrl K, toont nu, straks en deadlines", async () => {
+    await b.go(URL);
+    await sleep(1500);
+    await fill(".search input", "klein venster");
+    await sleep(500);
+    expect(await has(".results .result", "Klein venster Vandaag"), "de actie staat niet in de zoekbalk");
+    await b.go("http://localhost:1420/mini?demo=full");
+    await sleep(1500);
+    expect(await has(".mini h1", "Vandaag"), "het kleine venster laadt niet");
+    const shown = await b.ev(`document.querySelectorAll(".mini .now, .mini .row, .mini .rest").length`);
+    expect(shown >= 1, "het kleine venster is leeg: " + (await b.ev(`document.querySelector(".mini")?.innerText`)));
+    expect(await b.ev(`document.querySelector(".mini main").scrollWidth <= document.querySelector(".mini main").clientWidth`), "de inhoud is te breed voor het venster");
+    expect((await count(".sidebar, .start, .calendar")) === 0, "het kleine venster laadt de hele app");
+  });
+
   await step("Nieuwe kaarten: spaardoel, je week, openbaar vervoer en feed", async () => {
     await b.go(URL + "&cards=savings,overview,travel,feed:1");
     await sleep(1800);

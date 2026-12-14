@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-14: Small window "Vandaag" that stays on top (ideas round 3, idea 15)
+- What: Ctrl K > "Klein venster Vandaag" opens a second window of 300 by 380 that stays above other programs. It shows what is busy now ("nog 35 min"), what still comes today (at most three) and today's open deadlines. A cross closes it, and you drag it by its head.
+- How: the window is made on request by the command `open_mini` (a second call brings it to the front), so it costs nothing for someone who never opens it. It has no system bar, no taskbar button, and closes together with the main window (`close_mini_with_main`). Its page is the own route `/mini` (`routes/mini/+page.svelte`): it only loads this week and the theme, nothing of Home or the Agenda. Logic in `lib/mini.ts` with a test. Permissions in `capabilities/mini.json`: only dragging and closing.
+- One timer, only while the small window is open: once a minute for the clock, and the week is asked again every five minutes and when you click the window. The lightweight rule asks Zjef's OK for a timer that keeps running: this one is needed for a window that must stay right, say so if it should go.
+- Checked: `npm test` 70 pass, `npm run check` 0 errors, `check:demo` 38 steps (the route in a browser, light and dark).
+- Not checked: the real second window. Rust was not compiled here (the Mac build after the push does it), and the extra memory of the second WebView is not measured yet: that needs the installed build. Not remembered: the place of the window on the screen.
+- Files: `src-tauri/src/lib.rs`, `src-tauri/capabilities/mini.json`, `routes/mini/+page.svelte`, `lib/mini.ts`, `lib/start.ts`, `routes/+page.svelte`, `dev/mock.ts`, `scripts/test-grid.mjs`, `scripts/check-demo.mjs`.
+
+---
+
 ## 2026-12-14: Exam period and study blocks (ideas round 3, ideas 12 and 13)
 - What: a card "Examens" on Home and two windows. In "Examenperiode" you fill in once the first and last exam day, optionally the first day of the blok, and between which hours you want to study. The card counts down to the next exam and says how many of those days are without work. The Agenda shows "Blokweek 2" or "Examenweek 1" next to the week number, the Drukte card shows the same name, and Je week gets a sentence about it in the last three weeks before the exams. "Studieblokken plannen" proposes study blocks in the free gaps of the week before each exam or deadline. You tick what you want, only that lands in the agenda, and an undo bar takes it back.
 - Choices where the ideas list said to ask Zjef (he said to finish in this chat, so I chose and say it here): exams are found by the word "examen" in the title or in the Type of the lesson, only inside the period. An accepted block becomes a plain own activity "Studeren: <vak>" without a sjabloon. Proposals: at most 7 days before the exam, at most 2 blocks a day (blocks already in the agenda count), 15 minutes of room around lessons and shifts, never on the exam day itself, today only from now. Both are easy to change in `exams.ts` and `study.ts`.

@@ -838,3 +838,35 @@ test("studieblokken: de titel, de invoer voor de agenda en deadlines als doel", 
   assert.deepEqual(deadlineTargets(weeks, "2026-12-14"), []);
   assert.deepEqual(deadlineTargets(weeks, "2027-01-07"), []);
 });
+
+// ---- Klein venster Vandaag ----
+import { leftText, miniView, soonText } from "../src/lib/mini.ts";
+
+test("klein venster: nu, straks en de open deadlines van vandaag", () => {
+  const week = periodWeek("2026-12-14");
+  const day = periodDay([week], "2026-12-14");
+  day.timed.push(
+    keyed(lessonItem("Data Science", 510, 630)),
+    keyed(lessonItem("Cloud", 645, 765)),
+    keyed(lessonItem("Vervallen les", 780, 840, { cancelled: true })),
+    keyed(lessonItem("IT Project", 825, 1065)),
+    keyed(lessonItem("Training", 1140, 1230)),
+    keyed(lessonItem("Film", 1260, 1380)),
+    keyed(lessonItem("Nog iets", 1385, 1400)),
+  );
+  day.top.push(keyed(deadlineItem("Verslag")), keyed(deadlineItem("Quiz", { cancelled: true })));
+  const morning = miniView(week, "2026-12-14", 600);
+  assert.deepEqual(morning.now.map((item) => item.title), ["Data Science"]);
+  assert.deepEqual(morning.next.map((item) => item.title), ["Cloud", "IT Project", "Training"]);
+  assert.equal(morning.more, 2);
+  assert.deepEqual([morning.deadlines.map((item) => item.title), morning.done], [["Verslag"], 1]);
+  // Tussen twee lessen: niets bezig, de volgende staat bij straks.
+  const between = miniView(week, "2026-12-14", 635);
+  assert.deepEqual([between.now.length, between.next[0].title], [0, "Cloud"]);
+  assert.equal(leftText(morning.now[0], 600), "nog 30 min");
+  assert.equal(soonText(between.next[0], 635), "over 10 min");
+  assert.equal(soonText(morning.next[1], 600), "");
+  // Een dag die niet in de week zit, of nog geen week: leeg, geen fout.
+  assert.deepEqual(miniView(week, "2027-03-01", 600).next, []);
+  assert.deepEqual(miniView(null, "2026-12-14", 600).now, []);
+});

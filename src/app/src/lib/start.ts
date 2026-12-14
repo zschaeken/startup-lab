@@ -269,7 +269,7 @@ export function nextUp(weeks: WeekView[], today: string, minute: number): NextUp
 // ---- Zoeken ----
 
 /** Dingen die je vanuit de zoekbalk kan doen. De pagina voert ze uit. */
-export type ActionId = "new" | "link" | "edit" | "agenda" | "sync" | "calendars" | "photo" | "templates" | "news" | "exams" | "study" | "settings";
+export type ActionId = "new" | "link" | "edit" | "agenda" | "sync" | "calendars" | "photo" | "templates" | "news" | "exams" | "study" | "mini" | "settings";
 export type StartAction = { id: ActionId; label: string; /** Extra woorden waarop je het ook vindt. */ words: string };
 
 export const ACTIONS: StartAction[] = [
@@ -284,6 +284,7 @@ export const ACTIONS: StartAction[] = [
   { id: "news", label: "Nieuws aanpassen", words: "interesses onderwerpen bronnen rss krant" },
   { id: "exams", label: "Examenperiode instellen", words: "blok blokken examens periode aftellen" },
   { id: "study", label: "Studieblokken plannen", words: "studeren leren blokken examen deadline" },
+  { id: "mini", label: "Klein venster Vandaag", words: "mini bovenop vastzetten altijd zichtbaar nu straks" },
   { id: "settings", label: "Instellingen", words: "opties voorkeuren" },
 ];
 
