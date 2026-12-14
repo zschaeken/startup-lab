@@ -162,7 +162,7 @@ fn resolve(href: &str, page: &str) -> Option<String> {
     } else if href.starts_with('/') {
         format!("{}{href}", &page[..host_end])
     } else {
-        let folder_end = page.rfind('/').filter(|at| *at >= host_end).map_or(page.len(), |at| at);
+        let folder_end = page.rfind('/').filter(|at| *at >= host_end).unwrap_or(page.len());
         format!("{}/{href}", &page[..folder_end])
     };
     links::normalize_url(&full).ok()
