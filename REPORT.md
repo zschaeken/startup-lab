@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-14: Build of 17:40 installed (small travel card and theme icons)
+- What: `npm run tauri build` (setup 2.34 MiB, program 6.209.024 bytes) and `scripts\install-local.cmd` through the Verkenner. The log shows the program was replaced, no warning. Zjef's app runs the new build.
+- Checked in a test copy of the installed program (own browser folder, port 9335, test database, stopped by its own process id afterwards): a travel card of 3 by 2 with a real trip from the Worker (made-up places, four buses) fits, nothing sticks out, the pill sits under the hours. All five card heads have the line icon in the accent colour, none has a coloured square. The test layout and the empty trip were put back afterwards.
+- Seen: a long stop name is still cut on a card of 3 wide ("Geel Weg naar Thomas M..."). The full name is in the tooltip.
+- Files: `REPORT.md`, `CLAUDE.md`.
+
+---
+
 ## 2026-12-14: Openbaar vervoer card fits at its smallest size, card icons follow the theme
 - Why: Zjef saw the card at 3 by 2 cells in the installed app: the pill "over 21 min" stuck out of the card, texts were cut ("17:51 vanaf Ge...", "Eerstvolgend...") and the lines floated in an empty gap. He also did not like the coloured logo squares on the cards: they did not match the theme.
 - Card, 3 cells wide (`narrow` in `StartPage.svelte`): the pill sits under the hours next to the travel time, the words "1 overstap" and "Eerstvolgende reis" are left out (the line badges and the pill already say it), a track shows only its number in the frame (`shortTrack` in `travel.ts`, the full word in the tooltip).
