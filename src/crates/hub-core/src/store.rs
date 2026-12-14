@@ -17,11 +17,12 @@ use crate::cards;
 use crate::links::{self, Link};
 use crate::model::{Event, EventTime};
 use crate::news::{NewsItem, NewsSource};
+use crate::phone::{PhoneRow, RecentCommand};
 use crate::feeds::{self, Feed};
 use crate::settings::{FeedKind, FeedSettings};
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-pub const SCHEMA_VERSION: i32 = 13;
+pub const SCHEMA_VERSION: i32 = 14;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -226,6 +227,35 @@ CREATE TABLE IF NOT EXISTS card_feed_items (
 );
 ";
 
+/// Versie 14: Onefold op je gsm (decision 0019). `phones` houdt per gsm het koppelgeheim en het
+/// pc-token: die verlaten Rust nooit, ook niet naar het venster. `phone_commands` onthoudt elke
+/// opdracht met haar ontvangstbewijs, zodat geen opdracht twee keer wordt uitgevoerd.
+const SCHEMA_V14: &str = "
+CREATE TABLE IF NOT EXISTS phones (
+    id               TEXT PRIMARY KEY,
+    name             TEXT NOT NULL,
+    secret           TEXT NOT NULL,
+    pc_token         TEXT NOT NULL,
+    paired_at        TEXT NOT NULL,
+    claimed          INTEGER NOT NULL DEFAULT 0,
+    last_seen        TEXT,
+    last_seq         INTEGER NOT NULL DEFAULT 0,
+    snapshot_hash    TEXT,
+    snapshot_version INTEGER NOT NULL DEFAULT 0,
+    retry_after      TEXT
+);
+CREATE TABLE IF NOT EXISTS phone_commands (
+    phone       TEXT NOT NULL REFERENCES phones(id) ON DELETE CASCADE,
+    id          TEXT NOT NULL,
+    received_at TEXT NOT NULL,
+    receipt     TEXT NOT NULL,
+    sent        INTEGER NOT NULL DEFAULT 0,
+    ok          INTEGER NOT NULL DEFAULT 0,
+    summary     TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (phone, id)
+);
+";
+
 /// Zo lang blijft iets in de prullenbak staan.
 pub const TRASH_DAYS: u64 = 30;
 
@@ -401,6 +431,9 @@ impl Store {
         }
         if version < 13 {
             self.conn.execute_batch(SCHEMA_V13).map_err(db_error)?;
+        }
+        if version < 14 {
+            self.conn.execute_batch(SCHEMA_V14).map_err(db_error)?;
         }
         // Alleen schrijven als er iets veranderde. Het venster opent de database bij elke vraag:
         // zonder deze test was elke vraag ook een kleine schrijfactie, die moest wachten als
@@ -1834,6 +1867,170 @@ fn set_preference(conn: &Connection, key: &str, value: &str) -> Result<(), Strin
     )
     .map(|_| ())
     .map_err(db_error)
+}
+
+// ---- Onefold op je gsm (phone.rs) ----
+
+const PHONE_COLUMNS: &str =
+    "id, name, secret, pc_token, paired_at, claimed, last_seen, last_seq, snapshot_hash, snapshot_version, retry_after";
+
+fn phone_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PhoneRow> {
+    Ok(PhoneRow {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        secret: row.get(2)?,
+        pc_token: row.get(3)?,
+        paired_at: row.get(4)?,
+        claimed: row.get(5)?,
+        last_seen: row.get(6)?,
+        last_seq: row.get(7)?,
+        snapshot_hash: row.get(8)?,
+        snapshot_version: row.get(9)?,
+        retry_after: row.get(10)?,
+    })
+}
+
+impl Store {
+    pub fn phones(&self) -> Result<Vec<PhoneRow>, String> {
+        let mut statement = self
+            .conn
+            .prepare(&format!("SELECT {PHONE_COLUMNS} FROM phones ORDER BY paired_at, id"))
+            .map_err(db_error)?;
+        let rows = statement.query_map([], phone_row).map_err(db_error)?;
+        rows.collect::<Result<_, _>>().map_err(db_error)
+    }
+
+    pub fn phone(&self, id: &str) -> Result<Option<PhoneRow>, String> {
+        self.conn
+            .query_row(&format!("SELECT {PHONE_COLUMNS} FROM phones WHERE id = ?1"), params![id], phone_row)
+            .optional()
+            .map_err(db_error)
+    }
+
+    pub fn add_phone(&self, row: &PhoneRow) -> Result<(), String> {
+        self.conn
+            .execute(
+                "INSERT INTO phones (id, name, secret, pc_token, paired_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![row.id, row.name, row.secret, row.pc_token, row.paired_at],
+            )
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    pub fn rename_phone(&self, id: &str, name: &str) -> Result<(), String> {
+        let changed = self.conn.execute("UPDATE phones SET name = ?2 WHERE id = ?1", params![id, name]).map_err(db_error)?;
+        if changed == 0 {
+            return Err("die gsm is niet meer gekoppeld".to_string());
+        }
+        Ok(())
+    }
+
+    /// Weg met de gsm en zijn opdrachten (cascade).
+    pub fn delete_phone(&self, id: &str) -> Result<(), String> {
+        self.conn.execute("DELETE FROM phones WHERE id = ?1", params![id]).map(|_| ()).map_err(db_error)
+    }
+
+    /// Na een back-up terugzetten, en in elke back-up: alle koppelingen vergeten. Anders zouden
+    /// twee pc's met dezelfde koppeling elke opdracht elk een keer uitvoeren. Geeft terug wat er
+    /// was, zodat de app ze ook bij de Worker kan wissen.
+    pub fn forget_phones(&self) -> Result<Vec<PhoneRow>, String> {
+        let rows = self.phones()?;
+        // secure_delete: SQLite overschrijft de gewiste rijen met nullen. Anders kon het geheim
+        // nog in de vrije ruimte van een back-upbestand staan.
+        self.conn
+            .execute_batch("PRAGMA secure_delete = ON; DELETE FROM phone_commands; DELETE FROM phones;")
+            .map_err(db_error)?;
+        Ok(rows)
+    }
+
+    pub fn set_phone_seen(&self, id: &str, claimed: bool, last_seen: Option<&str>) -> Result<(), String> {
+        self.conn
+            .execute("UPDATE phones SET claimed = ?2, last_seen = ?3 WHERE id = ?1", params![id, claimed, last_seen])
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    pub fn set_phone_retry(&self, id: &str, after: Option<&str>) -> Result<(), String> {
+        self.conn
+            .execute("UPDATE phones SET retry_after = ?2 WHERE id = ?1", params![id, after])
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    pub fn set_phone_seq(&self, id: &str, last_seq: i64) -> Result<(), String> {
+        self.conn
+            .execute("UPDATE phones SET last_seq = ?2 WHERE id = ?1", params![id, last_seq])
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    pub fn set_phone_snapshot(&self, id: &str, hash: &str, version: i64) -> Result<(), String> {
+        self.conn
+            .execute("UPDATE phones SET snapshot_hash = ?2, snapshot_version = ?3 WHERE id = ?1", params![id, hash, version])
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    /// Neemt een opdracht in behandeling. False als ze al gekend was: dan niet opnieuw uitvoeren.
+    pub fn claim_phone_command(&self, phone: &str, id: &str, received_at: &str, receipt: &str) -> Result<bool, String> {
+        let added = self
+            .conn
+            .execute(
+                "INSERT INTO phone_commands (phone, id, received_at, receipt) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (phone, id) DO NOTHING",
+                params![phone, id, received_at, receipt],
+            )
+            .map_err(db_error)?;
+        Ok(added == 1)
+    }
+
+    pub fn finish_phone_command(&self, phone: &str, id: &str, receipt: &str, ok: bool, summary: &str) -> Result<(), String> {
+        self.conn
+            .execute(
+                "UPDATE phone_commands SET receipt = ?3, ok = ?4, summary = ?5 WHERE phone = ?1 AND id = ?2",
+                params![phone, id, receipt, ok, summary],
+            )
+            .map(|_| ())
+            .map_err(db_error)
+    }
+
+    /// Ontvangstbewijzen die nog niet bij de Worker zijn, de oudste eerst.
+    pub fn unsent_receipts(&self, phone: &str, limit: usize) -> Result<Vec<(String, String)>, String> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT id, receipt FROM phone_commands WHERE phone = ?1 AND sent = 0 ORDER BY received_at, id LIMIT ?2")
+            .map_err(db_error)?;
+        let rows = statement.query_map(params![phone, limit as i64], |row| Ok((row.get(0)?, row.get(1)?))).map_err(db_error)?;
+        rows.collect::<Result<_, _>>().map_err(db_error)
+    }
+
+    pub fn mark_receipts_sent(&self, phone: &str, ids: &[&str]) -> Result<(), String> {
+        for id in ids {
+            self.conn
+                .execute("UPDATE phone_commands SET sent = 1 WHERE phone = ?1 AND id = ?2", params![phone, id])
+                .map_err(db_error)?;
+        }
+        Ok(())
+    }
+
+    pub fn recent_phone_commands(&self, phone: &str, limit: usize) -> Result<Vec<RecentCommand>, String> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT received_at, ok, summary FROM phone_commands WHERE phone = ?1 ORDER BY received_at DESC, rowid DESC LIMIT ?2")
+            .map_err(db_error)?;
+        let rows = statement
+            .query_map(params![phone, limit as i64], |row| Ok(RecentCommand { at: row.get(0)?, ok: row.get(1)?, summary: row.get(2)? }))
+            .map_err(db_error)?;
+        rows.collect::<Result<_, _>>().map_err(db_error)
+    }
+
+    /// Oude opdrachten vergeten, maar alleen als hun bewijs al weg is.
+    pub fn prune_phone_commands(&self, before: &str) -> Result<(), String> {
+        self.conn
+            .execute("DELETE FROM phone_commands WHERE sent = 1 AND received_at < ?1", params![before])
+            .map(|_| ())
+            .map_err(db_error)
+    }
 }
 
 fn now_text() -> String {

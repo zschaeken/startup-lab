@@ -29,6 +29,7 @@ use hub_core::links::Link;
 use hub_core::login;
 use hub_core::news::{self, NewsFeed, NewsSettings};
 use hub_core::paths;
+use hub_core::phone::{self, NewPairing, PhoneSync, PhoneView};
 use hub_core::schedule;
 use hub_core::settings::{self, FeedKind};
 use hub_core::status::{self, StatusSummary, StatusView};
@@ -504,7 +505,12 @@ fn refresh_background_sync() -> Result<(), String> {
 /// Voor `hub-app --sync`: ophalen zonder venster en dan stoppen.
 /// Exitcode 1 bij een fout, zodat de Taakplanner "mislukt" toont bij het laatste resultaat.
 pub fn sync_in_background() -> i32 {
-    match run_sync() {
+    let result = run_sync();
+    // Daarna de gsm. Een fout daar laat het bijwerken van de agenda's niet mislukken.
+    if let Err(reason) = phone_round() {
+        eprintln!("gsm bijwerken mislukt: {reason}");
+    }
+    match result {
         Ok(()) => 0,
         Err(reason) => {
             eprintln!("bijwerken mislukt: {reason}");
@@ -752,9 +758,77 @@ fn make_backup() -> Result<String, String> {
 }
 
 /// Zet een back-up terug. Het venster laadt daarna alles opnieuw.
+/// Gekoppelde gsm's zijn daarna vergeten (backup.rs). Ook bij de Worker wissen we ze, zodat de
+/// gsm meteen weet dat hij opnieuw moet koppelen.
 #[tauri::command(async)]
 fn restore_backup(name: String) -> Result<String, String> {
-    backup::restore_backup(&name, &data_dir()?, &documents()?, Local::now().naive_local())
+    let paired = open_store()?.phones()?;
+    let safety = backup::restore_backup(&name, &data_dir()?, &documents()?, Local::now().naive_local())?;
+    if !paired.is_empty() {
+        let _guard = phone_guard();
+        phone::unpair_remote(&phone::Http::new(), &paired);
+    }
+    Ok(safety)
+}
+
+// ---- Onefold op je gsm (hub-core/src/phone.rs, decision 0019) ----
+
+/// Eén ronde met de Worker tegelijk: de minuuttik, het venster bij het koppelen en de taak van
+/// elk uur (een ander proces, daarom ook `phone_commands` als slot) mogen niet door elkaar lopen.
+static PHONE_LOCK: Mutex<()> = Mutex::new(());
+
+fn phone_guard() -> std::sync::MutexGuard<'static, ()> {
+    PHONE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Eén ronde voor alle gsm's. Zonder gekoppelde gsm: niets, ook geen aanvraag.
+fn phone_round() -> Result<PhoneSync, String> {
+    let _guard = phone_guard();
+    let mut store = open_store()?;
+    if store.phones()?.is_empty() {
+        return Ok(PhoneSync::default());
+    }
+    // Local: een opdracht van de gsm heeft uren in de tijdzone van deze computer.
+    phone::sync_all(&mut store, &phone::Http::new(), Local::now().naive_local(), &Local)
+}
+
+/// De gekoppelde gsm's, zonder geheim of token.
+#[tauri::command(async)]
+fn load_phones() -> Result<Vec<PhoneView>, String> {
+    phone::load_phones(&open_store()?)
+}
+
+/// Nieuwe koppeling. De QR-code is de enige keer dat het geheim het venster bereikt.
+#[tauri::command(async)]
+fn pair_phone() -> Result<NewPairing, String> {
+    let _guard = phone_guard();
+    phone::pair_phone(&open_store()?, &phone::Http::new(), Local::now().naive_local())
+}
+
+/// Het venster vraagt dit om de drie seconden zolang de QR-code openstaat: heeft de gsm geclaimd?
+#[tauri::command(async)]
+fn phone_status(id: String) -> Result<Option<PhoneView>, String> {
+    let _guard = phone_guard();
+    let mut store = open_store()?;
+    Ok(phone::sync_phone(&mut store, &phone::Http::new(), &id, Local::now().naive_local(), &Local)?.0)
+}
+
+#[tauri::command(async)]
+fn rename_phone(id: String, name: String) -> Result<(), String> {
+    phone::rename_phone(&open_store()?, &id, &name)
+}
+
+#[tauri::command(async)]
+fn unpair_phone(id: String) -> Result<(), String> {
+    let _guard = phone_guard();
+    phone::unpair_phone(&open_store()?, &phone::Http::new(), &id)
+}
+
+/// Elke minuut vanuit het venster: opdrachten ophalen en uitvoeren. Geeft terug wat er bijkwam,
+/// voor de balk "Van je gsm: ...".
+#[tauri::command(async)]
+fn phone_sync() -> Result<PhoneSync, String> {
+    phone_round()
 }
 
 /// Dezelfde map als de database: de foto hoort bij deze computer en hoeft niet te "roamen".
@@ -902,6 +976,12 @@ pub fn run() {
             load_backups,
             make_backup,
             restore_backup,
+            load_phones,
+            pair_phone,
+            phone_status,
+            rename_phone,
+            unpair_phone,
+            phone_sync,
             search_places,
             plan_trip,
             load_card_feeds,

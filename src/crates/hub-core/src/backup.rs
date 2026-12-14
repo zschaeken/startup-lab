@@ -4,6 +4,10 @@
 //! "2026-12-14 15.30". Daarin staan de database (`hub.db`), de achtergrondfoto en de fotorol.
 //! Gewone mappen en bestanden: de gebruiker kan ze zelf bekijken, kopieren of op een stick zetten.
 //! Geen extra crate: SQLite maakt de kopie zelf met `VACUUM INTO`.
+//!
+//! Een gekoppelde gsm (phone.rs) gaat nooit mee: een back-up bewaart geen koppelgeheim, en na het
+//! terugzetten zijn alle koppelingen weg. Anders zouden twee pc's met dezelfde koppeling elke
+//! opdracht van de gsm elk een keer uitvoeren.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -75,6 +79,7 @@ pub fn make_backup(store: &Store, data: &Path, documents: &Path, now: NaiveDateT
     let folder = free_folder(&root, &folder_name(now, suffix));
     fs::create_dir_all(&folder).map_err(|err| format!("map voor de back-up maken mislukt: {err}"))?;
     store.copy_to(&folder.join(DB_FILE))?;
+    Store::open(&folder.join(DB_FILE))?.forget_phones()?;
     copy_photos(data, &folder)?;
     Ok(folder.file_name().and_then(|name| name.to_str()).unwrap_or_default().to_string())
 }
@@ -142,6 +147,8 @@ pub fn restore_backup(name: &str, data: &Path, documents: &Path, now: NaiveDateT
         let _ = fs::remove_file(&temp);
         return Err(format!("de database is even bezet, wellicht werkt de app net bij. Probeer het zo opnieuw ({err})"));
     }
+    // Ook een oudere back-up kan koppelingen hebben: hier altijd vergeten.
+    Store::open(&db_path)?.forget_phones()?;
     remove_photos(data)?;
     copy_photos(&source, data)?;
     Ok(safety)
@@ -268,6 +275,36 @@ mod tests {
         // De veiligheidskopie heeft de tweede versie, dus ook het terugzetten kan terug.
         let kept = Store::open(&docs.join(BACKUP_FOLDER).join(&safety).join(DB_FILE)).unwrap();
         assert_eq!(kept.card_data("notes").unwrap().as_deref(), Some("tweede versie"));
+    }
+
+    #[test]
+    fn a_backup_never_holds_a_phone_pairing_and_a_restore_forgets_them() {
+        let docs = temp_dir("phones-docs");
+        let data = temp_dir("phones-data");
+        let phone = crate::phone::PhoneRow {
+            id: "pair-id-made-up-0001".to_string(),
+            name: "Gsm".to_string(),
+            secret: "GEHEIM-VERZONNEN-GEHEIM-VERZONNEN-GEHEIM-0".to_string(),
+            pc_token: "TOKEN-VERZONNEN".to_string(),
+            paired_at: "2026-12-14T15:00:00".to_string(),
+            claimed: true,
+            last_seen: None,
+            last_seq: 0,
+            snapshot_hash: None,
+            snapshot_version: 0,
+            retry_after: None,
+        };
+        Store::open(&data.join(DB_FILE)).unwrap().add_phone(&phone).unwrap();
+        let name = make_backup(&Store::open(&data.join(DB_FILE)).unwrap(), &data, &docs, at(15, 30), "").unwrap();
+        let copy = docs.join(BACKUP_FOLDER).join(&name).join(DB_FILE);
+        assert!(Store::open(&copy).unwrap().phones().unwrap().is_empty());
+        // Ook niet meer ergens in het bestand zelf.
+        let bytes = fs::read(&copy).unwrap();
+        assert!(!bytes.windows(phone.secret.len()).any(|window| window == phone.secret.as_bytes()));
+        // De pc zelf houdt zijn koppeling tot je terugzet.
+        assert_eq!(Store::open(&data.join(DB_FILE)).unwrap().phones().unwrap().len(), 1);
+        restore_backup(&name, &data, &docs, at(16, 0)).unwrap();
+        assert!(Store::open(&data.join(DB_FILE)).unwrap().phones().unwrap().is_empty());
     }
 
     #[test]
