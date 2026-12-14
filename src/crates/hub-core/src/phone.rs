@@ -513,7 +513,7 @@ fn valid_command_id(id: &str) -> bool {
     (8..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
-fn text_field<'a>(value: &'a Value, max: usize) -> Option<&'a str> {
+fn text_field(value: &Value, max: usize) -> Option<&str> {
     value.as_str().filter(|text| text.chars().count() <= max)
 }
 

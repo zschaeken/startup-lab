@@ -19,7 +19,7 @@ Format:
 - Schema version 14: `phones` (secret and pc token never leave Rust, also not to the window) and `phone_commands` (receipt, sent, ok, a short summary for the window). Backups never hold a pairing: the copy forgets them (with `secure_delete`, so the secret is not left in free pages), and a restore forgets them too. The Tauri restore also asks the Worker to remove the old pairs (best effort).
 - Tauri commands `load_phones`, `pair_phone`, `phone_status`, `rename_phone`, `unpair_phone`, `phone_sync`, all async and behind one lock. `hub-app --sync` does a phone round after the agenda update; a phone error never makes that update fail. Without a paired phone nothing at all goes out (a test guards it).
 - Crates: `aes-gcm` (without its default features, so no `rand_core`), `hkdf` (brings `hmac`), `qrcodegen`, all approved. `sha2`, `getrandom` and `serde_json` became direct dependencies of hub-core: they were already in the app through Tauri.
-- Checked: rustfmt parses every changed file. Not compiled on the laptop (heavy): the Mac build on GitHub runs the tests and clippy.
+- Checked: the Mac build on GitHub (run 49359739121): 249 tests pass, also the new crypto vectors and phone tests. Clippy found one needless lifetime in `phone.rs`, fixed in the next commit. Not compiled on the laptop (heavy).
 - Files: `src/crates/hub-core/Cargo.toml`, `src/Cargo.lock`, `src/crates/hub-core/src/{crypto,phone,store,backup,lib}.rs`, `src/app/src-tauri/src/lib.rs`, `CLAUDE.md`, `REPORT.md`.
 - Next: part 4, the window.
 
