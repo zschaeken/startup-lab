@@ -1,6 +1,8 @@
 // Worker van onefold.zschaeken.com.
-// De pagina zelf (map site/) serveert Cloudflare rechtstreeks: deze code draait alleen voor
-// adressen zonder bestand, en dat zijn hier enkel de vragen van de kaart Openbaar vervoer.
+// De pagina zelf (map site/, ook de gsm-app in site/gsm/) serveert Cloudflare rechtstreeks: deze
+// code draait alleen voor adressen zonder bestand. Dat zijn twee soorten vragen:
+// - /api/reis/... van de kaart Openbaar vervoer (hieronder);
+// - /api/gsm/... van Onefold op je gsm (worker/gsm.js). Die bewaart versleutelde blobs in D1.
 //
 // De kaart plant een reis met bus, tram, metro en trein samen. Dat doet Transitous
 // (transitous.org), een gratis routeplanner van vrijwilligers voor heel Europa, met de
@@ -11,7 +13,9 @@
 //
 // Waarom via deze Worker: Transitous ziet dan het IP-adres van de Worker en niet dat van de
 // gebruiker, de antwoorden blijven kort in de cache, en een andere planner kiezen kan hier
-// zonder de app te vervangen. De Worker bewaart niets (geen logboek, geen database).
+// zonder de app te vervangen. Voor reizen bewaart de Worker niets (geen logboek, geen database).
+
+import { cleanUp, handleGsm } from "./gsm.js";
 
 const API = "https://api.transitous.org/api";
 const USER_AGENT = "Onefold/0.1 (https://onefold.zschaeken.com)";
@@ -26,6 +30,7 @@ const ITINERARIES = 5;
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/gsm/")) return handleGsm(request, env);
     if (!url.pathname.startsWith("/api/reis/")) return new Response("Niet gevonden", { status: 404 });
     if (request.method !== "GET") return reply({ fout: "alleen GET" }, 405);
     try {
@@ -36,6 +41,11 @@ export default {
       const status = err instanceof UpstreamError ? err.status : 502;
       return reply({ fout: "de routeplanner gaf geen antwoord" }, status);
     }
+  },
+
+  // Eén keer per dag (Cron Trigger in wrangler.jsonc): oude koppelingen en opdrachten opruimen.
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(cleanUp(env));
   },
 };
 

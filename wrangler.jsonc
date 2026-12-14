@@ -1,6 +1,7 @@
 // Cloudflare Worker die de Onefold-pagina serveert op onefold.zschaeken.com.
 // Alleen de map site/ en worker/index.js gaan online, de rest van de repo niet.
-// worker/index.js draait alleen voor adressen zonder bestand: de vragen van de kaart Openbaar vervoer.
+// worker/index.js draait alleen voor adressen zonder bestand: de vragen van de kaart Openbaar vervoer
+// (/api/reis/) en van Onefold op je gsm (/api/gsm/, worker/gsm.js).
 {
   "name": "onefold",
   "main": "./worker/index.js",
@@ -13,5 +14,16 @@
   "routes": [
     { "pattern": "onefold.zschaeken.com", "custom_domain": true }
   ],
-  "workers_dev": false
+  "workers_dev": false,
+  // Eén keer per dag om 03:17 UTC: oude koppelingen en opdrachten van Onefold op je gsm opruimen.
+  // Gratis: 5 Cron Triggers per account. Zonder database doet hij niets.
+  "triggers": { "crons": ["17 3 * * *"] }
+  // De database van Onefold op je gsm (decision 0019). Nog niet gemaakt: dat vraagt Zjefs ja.
+  // Maken: npx wrangler@4 d1 create onefold-gsm
+  // Schema: npx wrangler@4 d1 execute onefold-gsm --remote --file=worker/schema.sql
+  // Zet daarna het id hieronder en haal de // weg. Met een verzonnen id mislukt elke deploy,
+  // ook die van de downloadpagina. Tot dan antwoordt /api/gsm/ met 503.
+  // ,"d1_databases": [
+  //   { "binding": "DB", "database_name": "onefold-gsm", "database_id": "<id van wrangler d1 create>" }
+  // ]
 }
