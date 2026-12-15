@@ -13,6 +13,14 @@ Format:
 
 ---
 
+## 2026-12-15: Version 0.2.0 (Zjef said yes to a new public release)
+- What: the version goes from 0.1.0 to 0.2.0 in `src/Cargo.toml` (workspace, so hub-core, hub-sync and hub-app), `src/Cargo.lock`, `src/app/package.json` and `tauri.conf.json`. `scripts/install-local.cmd` takes the version from one line (`VERSION`) now, because the setup carries it in its name.
+- Why 0.2.0 and not 0.1.1: a lot is new since 0.1.0 of 2026-12-09 (feedback rounds, ideas rounds 1 to 3, Openbaar vervoer, Examens, the small window, dark mode, the phone), so it is more than a fix.
+- Next: the Windows and Mac installers, GitHub release v0.2.0 from `main`, the download page.
+- Files: `src/Cargo.toml`, `src/Cargo.lock`, `src/app/package.json`, `src/app/src-tauri/tauri.conf.json`, `scripts/install-local.cmd`, `REPORT.md`.
+
+---
+
 ## 2026-12-14: Phone step 1 installed on the laptop and tried for real, end to end (Zjef said yes)
 - What: release build made (`npm run tauri build`, Zjef's yes) and installed with `scripts\install-local.cmd` (log clean, the program on disk is the new one, Zjef's own copy runs again, task "Onefold bijwerken" still points to the installed program). Build of 2026-12-14, 21:58.
 - Size: `hub-app.exe` 6.209.024 to 6.355.968 bytes (+147 kB, the crypto and QR crates and the phone code), the setup 2.447.441 to 2.503.316 bytes (+56 kB).

@@ -11,7 +11,9 @@ rem in Documenten en blijven staan. Het logboek komt in src\target\install-log.t
 setlocal
 set ROOT=%~dp0..
 set LOG=%ROOT%\src\target\install-log.txt
-set SETUP=%ROOT%\src\target\release\bundle\nsis\Onefold_0.1.0_x64-setup.exe
+rem Het versienummer staat ook in src\Cargo.toml, tauri.conf.json en package.json: samen aanpassen.
+set VERSION=0.2.0
+set SETUP=%ROOT%\src\target\release\bundle\nsis\Onefold_%VERSION%_x64-setup.exe
 set ID=be.zschaeken.studenthub
 set BACKUP=%USERPROFILE%\Documents\Onefold-backup
 
