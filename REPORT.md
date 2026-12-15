@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-15: Release v0.2.0 published (Zjef said yes)
+- What: `main` moved forward to the release commit 1b80890 (fast-forward of `feat/ideas-1-2`, nothing rewritten), which started the Mac build (run 49502481300: Rust tests, clippy and the universal .dmg all pass). Windows installer built here. GitHub release v0.2.0 "Onefold 0.2.0" from `main`, marked Latest, with Dutch notes (what is new since 0.1.0, how to install, unsigned warning) and the fixed asset names: `Onefold-Windows-setup.exe` 2.504.216 bytes, `Onefold-Mac.dmg` 6.208.340 bytes.
+- Download page: version 0.2 and 0.2.0, sizes 2,4 MB (Windows) and 5,9 MB (Mac), "Jouw Start" and "Bouw je Start" are now "Home" like the app. Deployed (the known cron error 10063 again, the rest went through).
+- GitHub's short link `releases/latest/download/<name>` still pointed to v0.1.0 for some minutes after publishing (a cache on GitHub's side). The API and the direct v0.2.0 links were right at once.
+- 0.2.0 installed on Zjef's laptop with `scripts\install-local.cmd` (product version 0.2.0, task "Onefold bijwerken" points to the installed program).
+- Not changed: the pictures on the download page (still the Home of 0.1.0), no card on the page that presents the phone (only the privacy text). Not tested by a human on a Mac.
+- Files: `site/index.html`, `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-15: Version 0.2.0 (Zjef said yes to a new public release)
 - What: the version goes from 0.1.0 to 0.2.0 in `src/Cargo.toml` (workspace, so hub-core, hub-sync and hub-app), `src/Cargo.lock`, `src/app/package.json` and `tauri.conf.json`. `scripts/install-local.cmd` takes the version from one line (`VERSION`) now, because the setup carries it in its name.
 - Why 0.2.0 and not 0.1.1: a lot is new since 0.1.0 of 2026-12-09 (feedback rounds, ideas rounds 1 to 3, Openbaar vervoer, Examens, the small window, dark mode, the phone), so it is more than a fix.
