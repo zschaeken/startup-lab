@@ -13,6 +13,13 @@ Format:
 
 ---
 
+## 2026-12-15: Version 0.2.1 (phone step 2 and the question fix), Zjef said "Yes, all of it"
+- What: version 0.2.1 in `src/Cargo.toml`, `src/Cargo.lock` (hub-app, hub-core, hub-sync), `src/app/package.json`, `tauri.conf.json` and `scripts/install-local.cmd`. `main` fast-forwarded to this commit (starts the Mac build).
+- Next: deploy, Windows build, install, release v0.2.1, download page.
+- Files: the five version files, `REPORT.md`.
+
+---
+
 ## 2026-12-15: Phone step 2: the phone answers questions about your agenda (Zjef said "Yes, build step 2")
 - What: the PC now puts your agenda in the encrypted copy for the phone, and the phone answers questions from that copy by itself. The question never leaves the phone, not even to our server, so it also works without internet.
 - PC (Rust, `hub-core/src/phone.rs`): `snapshot_core` adds `from`, `until` and `blocks`: every block and deadline from one week back to seven weeks ahead, built with `week::build_week` like the Agenda shows them (moved lessons, nothing from the trash, clean titles). Per block: key, title, date, start, end, kind, own, deadline, course, lesson type, place, off (cancelled, or done for a deadline). Never the description (notes), the link or the teacher. At most 200 kB: a fuller agenda drops the farthest weeks and `until` says how far the copy goes. The copy is still only sent when its hash changes. New test `the_copy_holds_blocks_and_deadlines_but_no_notes_teachers_or_links`.
