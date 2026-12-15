@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-15: Release v0.2.1 published, installed and the phone app deployed (Zjef: "Yes, all of it")
+- Phone app deployed: live service worker `onefold-gsm-6` (the known cron error 10063 again, the rest went through).
+- Mac build of `main` 4098a7d (run 49511839496): tests, clippy and the dmg pass. Windows build here: exe 6.360.064 bytes, setup 2.505.462 bytes (2,39 MB).
+- Installed with `scripts\install-local.cmd` through Explorer: log clean, product version 0.2.1, app running, task "Onefold bijwerken" points to `%LOCALAPPDATA%\Onefold\hub-app.exe`.
+- GitHub release v0.2.1 "Onefold 0.2.1" from `main`, Latest, Dutch notes (questions on the phone, the copy, the overlap warning, the question fix, update the PC). Assets `Onefold-Windows-setup.exe` 2.505.462 and `Onefold-Mac.dmg` 6.210.219 bytes. `releases/latest/download/` gave the new files right away this time.
+- Download page: "versie 0.2.1" in the Windows card (sizes stay 2,4 and 5,9 MB), deployed and seen live.
+- Not checked: a real question on Zjef's own phone with his own agenda (the first copy with the agenda goes out at the next phone round of the installed app, within a minute while the window is open).
+- Files: `site/index.html`, `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-15: Version 0.2.1 (phone step 2 and the question fix), Zjef said "Yes, all of it"
 - What: version 0.2.1 in `src/Cargo.toml`, `src/Cargo.lock` (hub-app, hub-core, hub-sync), `src/app/package.json`, `tauri.conf.json` and `scripts/install-local.cmd`. `main` fast-forwarded to this commit (starts the Mac build).
 - Next: deploy, Windows build, install, release v0.2.1, download page.
