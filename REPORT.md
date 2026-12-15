@@ -13,6 +13,19 @@ Format:
 
 ---
 
+## 2026-12-15: Phone questions: defects from Zjef's real test, plus a hunt with 90 sentences
+- Zjef's test on his iPhone: "whats next" worked (he wants it as a quick option), "wat is mijn volgende activiteit" searched for "activiteit", and "verwijder data engineering van morgen" was offered as a new activity (he did not add it).
+- Fixed:
+  - Quick question chips under the input when the phone has an agenda: "Wat is het volgende?", "Morgen?", "Deze week?". A tap answers right away, nothing is sent.
+  - Changing or removing (`isChange`, words in `CHANGE_WORDS`, `CHANGE_FIRST`, `CHANGE_PHRASES`): never an activity and never a question. The phone says it cannot change things yet (step 3) and to do it on the PC. Ctrl K on the PC also stops offering it (with the next build).
+  - Generic words (activiteit, afspraak, event, ...) are no search words.
+- Found with a list of 90 Dutch and English sentences against a made-up agenda, and fixed: "bij" and "how many hours" broke the search ("Je werkt niet"); "any deadlines this week", "deadlines deze week", "vrij zaterdag", "mijn planning", "agenda morgen", "morgen" alone and "volgende les" were not seen as questions; "gaat X morgen door" was an activity (now yes or no, without the deadline of that course); "vanavond", "vanmiddag", "vanochtend", "morgenavond" and "this afternoon" now show only that part of the day (and also work when adding: "tandarts vanmiddag 15u"); "de komende dagen" is 7 days; "ingediend" points to deadlines; "what's happening now" shows what is on now. New answers: "wat heb ik nu" (what is on, or what comes next), "nog" (only what is still coming), "hoe laat begin ik morgen" and "wanneer ben ik klaar", "wanneer ben ik vrij" (free days in two weeks). Titles say "Volgende les", "Volgend examen" instead of "Volgende: lessen".
+- Check: `npm test` 96 and 10 pass (24 real-life sentences with their exact answer, change versus add), `npm run check` 0 errors, `check:phone` 13 steps pass (quick chips, "verwijder" gives the message and no sheet). Service worker `onefold-gsm-7`.
+- Not yet: deploy (asked Zjef). The Ctrl K part is in the code, not in the installed 0.2.1.
+- Files: `src/app/src/lib/quickadd.ts`, `quickwords.ts`, `lib/phone/answer.ts`, `src/app/src/phone/Compose.svelte`, `public/sw.js`, `scripts/test-grid.mjs`, `scripts/check-phone.mjs`, `site/gsm/`, `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-15: Release v0.2.1 published, installed and the phone app deployed (Zjef: "Yes, all of it")
 - Phone app deployed: live service worker `onefold-gsm-6` (the known cron error 10063 again, the rest went through).
 - Mac build of `main` 4098a7d (run 49511839496): tests, clippy and the dmg pass. Windows build here: exe 6.360.064 bytes, setup 2.505.462 bytes (2,39 MB).

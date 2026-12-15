@@ -8,8 +8,15 @@
 import { dateText, longDay, mondayOf, parseDate, weekdayIndex } from "./format.ts";
 import {
   AGAINST,
+  ASK_FIRST,
+  ASK_RANGES,
   ASKING_PAIRS,
   ASKING_PERSONS,
+  CHANGE_FIRST,
+  CHANGE_PHRASES,
+  CHANGE_WORDS,
+  LOOKUP_FIRST,
+  MY_WORDS,
   DAY_PHRASES,
   DAY_WORDS,
   END_WORDS,
@@ -345,16 +352,48 @@ function findTemplate(rest: string[], templates: QuickTemplate[]): { template: Q
  * Een vraag wordt nooit een activiteit. "Morgen werk ik" is geen vraag: daar staat een dag vooraan.
  */
 export function isQuestion(text: string, today: string): boolean {
+  if (isChange(text)) return false;
   if (/\?\s*$/.test(text)) return true;
   const lower = tidyWords(text).map((word) => word.toLowerCase());
   const [first, second] = lower;
   if (!first) return false;
-  if (QUESTION_WORDS.has(first)) return true;
+  if (QUESTION_WORDS.has(first) || LOOKUP_FIRST.has(first)) return true;
+  if (MY_WORDS.has(first) && second !== undefined && LOOKUP_FIRST.has(second)) return true;
+  // "Gaat data engineering morgen door?": of iets doorgaat.
+  if ((first === "gaat" || first === "gaan") && lower.includes("door")) return true;
+  // "Volgende les", "next class". Maar "volgende week vrijdag training" is toevoegen.
+  if (ASK_FIRST.has(first) && second !== "week" && second !== "weekend") return true;
+  if (onlyWhen(lower, today)) return true;
   if (first === "wat" && second !== undefined && WAT_VERBS.has(second)) return true;
   if (ASKING_PAIRS.some((pair) => phraseAt(lower, 0, pair))) return true;
   // "Heb ik", "werk ik": een werkwoord met de persoon erachter. Een dag of uur vooraan
   // ("zaterdag werk ik 9-17") is gewoon een zin om toe te voegen.
   return second !== undefined && ASKING_PERSONS.has(second) && !hasWhen(first, today);
+}
+
+/**
+ * Alleen een dag of periode, zonder iets om toe te voegen: "morgen", "deze week", "vrijdag?".
+ * Dat is een vraag. Met een uur erbij ("morgen 9u") vraagt de gsm wat je doet.
+ */
+function onlyWhen(lower: string[], today: string): boolean {
+  const used = lower.map(() => false);
+  for (let index = 0; index < lower.length; index += 1) {
+    const range = ASK_RANGES.find((entry) => phraseAt(lower, index, entry.words));
+    if (range) range.words.forEach((_, offset) => (used[index + offset] = true));
+  }
+  const hadRange = used.some(Boolean);
+  const rest = lower.filter((_, index) => !used[index]);
+  if (rest.length === 0) return hadRange;
+  const found = scan(rest, parseDate(today));
+  return (hadRange || found.date !== null) && found.start === null && found.rest.length === 0;
+}
+
+/** Iets aanpassen of weghalen ("verwijder data engineering van morgen"). Nooit iets om toe te voegen. */
+export function isChange(text: string): boolean {
+  const lower = tidyWords(text).map((word) => word.toLowerCase());
+  if (lower.length === 0) return false;
+  if (CHANGE_FIRST.has(lower[0])) return true;
+  return lower.some((word, index) => CHANGE_WORDS.has(word) || CHANGE_PHRASES.some((phrase) => phraseAt(lower, index, phrase)));
 }
 
 /** Staat er een dag of een uur in de tekst? Zo weet de gsm of hij "Wanneer?" moet vragen. */
@@ -384,7 +423,7 @@ const ASKING_PERSONS_EN = new Set(["i", "we", "you"]);
 export function parseQuickAdd(text: string, today: string, templates: QuickTemplate[]): QuickAdd | null {
   const words = tidyWords(text);
   if (words.length < 2) return null;
-  if (isQuestion(text, today)) return null;
+  if (isChange(text) || isQuestion(text, today)) return null;
   const found = scan(words, parseDate(today));
   if (found.date === null && found.start === null) return null;
 

@@ -3,7 +3,7 @@
 // Service worker van Onefold op je gsm. Bewaart de bestanden van de app zodat ze ook zonder
 // internet opent. Vraagt nooit iets aan /api/ uit de cache: dat gaat altijd naar de server.
 // Bij een nieuwe versie van de app: VERSION ophogen, dan ruimt hij de oude bestanden op.
-const VERSION = "onefold-gsm-6";
+const VERSION = "onefold-gsm-7";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll(["./", "manifest.webmanifest", "icon-256.png"])));

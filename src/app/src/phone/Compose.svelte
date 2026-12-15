@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { hasWhen, isQuestion, parseQuickAdd, type QuickAdd, type QuickTemplate } from "../lib/quickadd.ts";
+  import { hasWhen, isChange, isQuestion, parseQuickAdd, type QuickAdd, type QuickTemplate } from "../lib/quickadd.ts";
   import { dateText, longDay, parseDate } from "../lib/format.ts";
   import { answerQuestion, copyAge, type Answer } from "../lib/phone/answer.ts";
   import type { Snapshot } from "../lib/phone/command.ts";
@@ -42,10 +42,13 @@
     const own = templates.slice(0, 2).map((item, index) => `${item.name.toLowerCase()} ${index === 0 ? "za 9-17" : "morgen 19u"}`);
     const fixed = ["werk za 9-17", "training morgen 19u"];
     const lines = [...own, ...fixed.filter((line) => !own.includes(line))];
-    // Twee: die passen naast elkaar op een rij, ook op een smalle gsm. Met een agenda op de gsm
-    // is de tweede een vraag, zodat je ziet dat dat ook kan.
-    return snapshot?.agenda ? [lines[0], "wat heb ik morgen?"] : lines.slice(0, 2);
+    // Twee: die passen naast elkaar op een rij, ook op een smalle gsm.
+    return lines.slice(0, 2);
   });
+
+  // Snelle vragen (Zjef, 2026-12-15: "whats next should be a quick option"). Alleen met een
+  // agenda op de gsm. Een tik beantwoordt meteen: er gaat niets weg.
+  const QUICK = ["Wat is het volgende?", "Morgen?", "Deze week?"];
 
   /** Het blad sluit met "Aanpassen": terug in het veld, met het toetsenbord. */
   export function focus() {
@@ -64,6 +67,11 @@
     askWhen = false;
     asked = null;
     answer = null;
+    if (isChange(typed)) {
+      problem = null;
+      asked = "Aanpassen of verwijderen kan nog niet vanaf je gsm. Doe dat op je pc, in de agenda.";
+      return;
+    }
     if (isQuestion(typed, today)) {
       problem = null;
       ask(typed);
@@ -205,6 +213,13 @@
       </label>
     </div>
   {:else if !text.trim()}
+    {#if snapshot?.agenda}
+      <div class="examples" role="group" aria-label="Snelle vragen">
+        {#each QUICK as line (line)}
+          <button class="chip strong" onclick={() => useExample(line)}>{line}</button>
+        {/each}
+      </div>
+    {/if}
     <div class="examples" role="group" aria-label="Voorbeelden">
       {#each examples as line (line)}
         <button class="chip" onclick={() => useExample(line)}>{line}</button>
@@ -352,6 +367,11 @@
     justify-content: center;
     gap: 8px;
     margin-top: 16px;
+  }
+
+  /* De voorbeelden om toe te voegen staan vlak onder de snelle vragen. */
+  .examples + .examples {
+    margin-top: 10px;
   }
 
   .when {

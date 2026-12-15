@@ -1065,6 +1065,7 @@ test("openbaar vervoer: een smalle kaart toont alleen het nummer van het spoor o
 
 // ---- Gsm stap 2: vragen beantwoorden uit de kopie ----
 import { answerQuestion, clashText, clashes, readQuestion } from "../src/lib/phone/answer.ts";
+import { isChange, isQuestion as asksQuestion, parseQuickAdd as quickParse } from "../src/lib/quickadd.ts";
 
 
 // Verzonnen agenda rond dinsdag 15 december 2026, 10:00.
@@ -1179,4 +1180,72 @@ test("toevoegen: waarschuwen als het samenvalt met een blok met uren", () => {
   assert.deepEqual(clashes("2026-12-16", "", "", askAgenda), []);
   assert.deepEqual(clashes("2026-12-16", "16:00", "18:00", null), []);
   assert.equal(clashText(clashes("2026-12-15", "08:00", "14:00", askAgenda)), "Valt samen met Voorbeeldvak (08:30-10:30) en 1 ander blok.");
+});
+
+// Gevonden bij het testen op Zjefs gsm en in een lange lijst zinnen (2026-12-15). Verzonnen agenda.
+const huntNow = new Date(2026, 11, 15, 11, 0);
+const huntAgenda = {
+  from: "2026-12-07",
+  until: "2027-02-07",
+  blocks: [
+    block("2026-12-15", "08:30", "10:30", "Web Development", { type: "Les" }),
+    block("2026-12-15", "10:45", "12:15", "Databases", { type: "Les" }),
+    block("2026-12-15", "12:30", "14:00", "Data Engineering", { type: "Les", place: "G E119" }),
+    block("2026-12-15", "19:00", "21:00", "Training", { kind: "training", own: true }),
+    block("2026-12-16", "08:30", "10:30", "Data Engineering", { type: "Les" }),
+    block("2026-12-16", "13:00", "17:00", "Werk", { kind: "work", own: true, course: "Colruyt" }),
+    block("2026-12-16", "23:59", "", "Portfolio", { kind: "canvas", deadline: true, course: "Data Engineering" }),
+    block("2026-12-17", "", "", "Verjaardag mama", { kind: "free", own: true }),
+    block("2026-12-18", "09:00", "17:00", "Werk", { kind: "work", own: true, course: "Colruyt" }),
+    block("2026-12-19", "14:00", "16:00", "Match tegen Lierse", { kind: "match", own: true }),
+    block("2027-01-12", "09:00", "12:00", "Data Engineering", { type: "Examen" }),
+  ],
+};
+
+test("vraag: zinnen uit de praktijk geven het juiste antwoord", () => {
+  const cases = [
+    ["whats next", "Hierna", "Over 1 u 30 min"],
+    ["wat is mijn volgende activiteit", "Hierna", "Over 1 u 30 min"],
+    ["wat heb ik nu", "Nu", "Databases, tot 12:15."],
+    ["what's happening now", "Nu", "Databases, tot 12:15."],
+    ["wat moet ik vandaag nog doen", "Vandaag, di 15 dec", "2 dingen gepland."],
+    ["hoe laat begin ik morgen", "Morgen, wo 16 dec", "Je begint om 08:30 (Data Engineering)."],
+    ["wanneer ben ik morgen klaar", "Morgen, wo 16 dec", "Je bent klaar om 17:00 (Werk)."],
+    ["wanneer werk ik bij colruyt", "Werk", "2 shifts, 12 uur samen."],
+    ["how many hours do I work this week", "Werk, deze week", "2 shifts, 12 uur samen."],
+    ["any deadlines this week", "Deadlines, deze week", "1 deadline nog te doen."],
+    ["deadlines deze week", "Deadlines, deze week", "1 deadline nog te doen."],
+    ["wanneer moet portfolio ingediend worden", "Deadlines", "Morgen om 23:59"],
+    ["gaat data engineering morgen door", '"data engineering", morgen, wo 16 dec', "Ja, dat staat gewoon in je agenda."],
+    ["vrij zaterdag", "Zaterdag 19 december", "1 ding gepland."],
+    ["mijn planning", "Vandaag, di 15 dec", "4 dingen gepland."],
+    ["agenda morgen", "Morgen, wo 16 dec", "2 dingen gepland, en 1 deadline."],
+    ["morgen", "Morgen, wo 16 dec", "2 dingen gepland, en 1 deadline."],
+    ["heb ik vanavond iets", "Vanavond", "1 ding gepland."],
+    ["what do I have this afternoon", "Vanmiddag", "2 dingen gepland."],
+    ["wat heb ik morgenavond", "Morgen, wo 16 dec, 's avonds", "Niets gepland. Je bent vrij."],
+    ["wat heb ik in de komende dagen", "De komende 7 dagen", "9 dingen gepland, en 1 deadline."],
+    ["volgende les", "Volgende les", "Over 1 u 30 min"],
+    ["when is my next exam", "Volgend examen", "Di 12 jan om 09:00"],
+    ["wanneer ben ik vrij", "Vrij, de komende twee weken", "10 vrije dagen: do 17 dec, zo 20 dec, ma 21 dec, di 22 dec, wo 23 dec en 5 meer."],
+  ];
+  for (const [text, title, lead] of cases) {
+    assert.equal(asksQuestion(text, "2026-12-15"), true, `${text}: geen vraag`);
+    const answer = answerQuestion(text, huntNow, huntAgenda);
+    assert.deepEqual([answer.title, answer.lead], [title, lead], text);
+  }
+});
+
+test("aanpassen of verwijderen is nooit toevoegen en nooit een vraag", () => {
+  for (const text of ["verwijder data engineering van morgen", "data engineering gaat niet door morgen", "verplaats werk naar zaterdag", "annuleer training", "cancel training tonight", "move werk to saturday"]) {
+    assert.equal(isChange(text), true, text);
+    assert.equal(asksQuestion(text, "2026-12-15"), false, text);
+    assert.equal(quickParse(text, "2026-12-15", []), null, text);
+  }
+  // Wat wel toevoegen blijft.
+  for (const text of ["Move-in day 1 februari", "training vanavond 19u", "tandarts vanmiddag 15u", "volgende week vrijdag training 19u", "werk za 9-17"]) {
+    assert.equal(isChange(text), false, text);
+    assert.equal(asksQuestion(text, "2026-12-15"), false, text);
+    assert.notEqual(quickParse(text, "2026-12-15", []), null, text);
+  }
 });

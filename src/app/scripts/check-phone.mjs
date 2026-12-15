@@ -299,7 +299,7 @@ try {
     await shot("gsm-vraag-licht");
     await type("wanneer is mijn volgende examen");
     await tap("button.send", "Verder", 500);
-    expect(await has(".answer .title", "Volgende: examens") && (await has(".answer", "Aula")), "volgende examen: " + (await text(".answer")));
+    expect(await has(".answer .title", "Volgend examen") && (await has(".answer", "Aula")), "volgende examen: " + (await text(".answer")));
     await type("wanneer werk ik");
     await tap("button.send", "Verder", 500);
     expect(await has(".answer .lead", "1 shift, 4 uur samen."), "werk: " + (await text(".answer")));
@@ -310,9 +310,14 @@ try {
     await tap(".sheet .btn", "Aanpassen", 500);
     expect(calls.length === before, "een vraag stuurde iets: " + calls.slice(before).join(", "));
     await type("");
-    expect(await has(".examples .chip", "wat heb ik morgen?"), "geen voorbeeldvraag");
-    await tap(".examples .chip", "wat heb ik morgen?", 500);
-    expect(await has(".answer .lead", "2 dingen gepland"), "de voorbeeldvraag geeft geen antwoord");
+    expect(await has(".examples .chip", "Wat is het volgende?"), "geen snelle vraag Wat is het volgende?");
+    await shot("gsm-snelle-vragen-licht");
+    await tap(".examples .chip", "Morgen?", 500);
+    expect(await has(".answer .lead", "2 dingen gepland"), "de snelle vraag Morgen? geeft geen antwoord");
+    await type("verwijder werk van morgen");
+    await tap("button.send", "Verder", 500);
+    expect(!(await b.ev(`!!document.querySelector(".sheet")`)), "verwijderen opende het blad om toe te voegen");
+    expect(await has(".asked", "kan nog niet vanaf je gsm"), "geen uitleg dat verwijderen nog niet kan");
     await type("");
     expect(await b.ev(`!!document.querySelector(".recent")`), "Laatst toegevoegd komt niet terug na het antwoord");
   });

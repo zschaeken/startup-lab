@@ -8,6 +8,13 @@ import type { ActivityKind } from "./types.ts";
 export const DAY_WORDS: Record<string, number> = {
   vandaag: 0,
   vanavond: 0,
+  vanmiddag: 0,
+  vanochtend: 0,
+  vanmorgen: 0,
+  morgenochtend: 1,
+  morgenvroeg: 1,
+  morgenmiddag: 1,
+  morgenavond: 1,
   morgen: 1,
   overmorgen: 2,
   today: 0,
@@ -177,7 +184,8 @@ export type AskTopic = "deadlines" | "exams" | "work" | "training" | "match" | "
 export const ASK_TOPICS: Record<string, AskTopic> = {
   deadline: "deadlines", deadlines: "deadlines", indienen: "deadlines", inleveren: "deadlines",
   opdracht: "deadlines", opdrachten: "deadlines", taak: "deadlines", taken: "deadlines",
-  due: "deadlines", assignment: "deadlines", assignments: "deadlines", submit: "deadlines",
+  due: "deadlines", ingediend: "deadlines", ingeleverd: "deadlines", inlevermoment: "deadlines",
+  assignment: "deadlines", assignments: "deadlines", submit: "deadlines",
   examen: "exams", examens: "exams", exam: "exams", exams: "exams", toets: "exams", toetsen: "exams",
   werk: "work", werken: "work", werkuren: "work", shift: "work", shifts: "work", work: "work",
   working: "work", job: "work",
@@ -197,8 +205,14 @@ export const TOPIC_ORDER: AskTopic[] = ["deadlines", "exams", "work", "training"
 export const ASK_FIRST = new Set(["volgende", "eerstvolgende", "next", "first", "eerste", "straks"]);
 
 /** Meer dan één dag. Een dag of datum in de vraag ("vrijdag", "14/12") leest quickadd.ts zelf. */
-export type AskRange = "week" | "nextweek" | "weekend" | "nextweekend" | "month" | "soon";
+export type AskRange = "week" | "nextweek" | "weekend" | "nextweekend" | "month" | "soon" | "days";
 export const ASK_RANGES: { words: string[]; range: AskRange }[] = [
+  { words: ["komende", "dagen"], range: "days" },
+  { words: ["komende", "week"], range: "days" },
+  { words: ["coming", "days"], range: "days" },
+  { words: ["coming", "week"], range: "days" },
+  { words: ["next", "few", "days"], range: "days" },
+  { words: ["next", "7", "days"], range: "days" },
   { words: ["volgende", "week"], range: "nextweek" },
   { words: ["next", "week"], range: "nextweek" },
   { words: ["volgend", "weekend"], range: "nextweekend" },
@@ -228,9 +242,63 @@ export const ASK_STOP = new Set([
   "al", "kan", "uur", "begin", "beginnen", "start", "starten", "gedaan", "klaar", "einde", "eindigen",
   "ligt", "gebeurt", "zo", "eigenlijk", "even", "hier", "daar", "naar", "tijd", "wordt", "zie", "zien",
   "ontmoet", "see", "meet",
+  // Algemene woorden voor "iets in je agenda": geen zoekwoord (Zjef, 2026-12-15: "wat is mijn
+  // volgende activiteit" zocht naar "activiteit").
+  "activiteit", "activiteiten", "afspraak", "afspraken", "ding", "dingen", "blok", "blokken", "item",
+  "items", "event", "events", "activity", "activities", "appointment", "appointments", "thing",
+  "things", "calendar", "kalender", "plan", "on", "op", "er", "staan", "gepland", "nog", "still",
+  "rest", "resterend", "right", "momenteel", "nu", "now", "weg", "vertrekken", "leave",
+  "bij", "worden", "happening", "many", "much", "hours", "uren", "veel", "door", "gaat", "gaan",
+  "morning", "afternoon", "evening", "night", "avond", "middag", "ochtend", "voormiddag", "namiddag",
+  "dagen", "days", "dag", "day", "this", "next", "die", "welke", "want",
   "what", "whats", "what's", "when", "where", "who", "which", "how", "do", "does", "did", "i", "have",
   "has", "is", "are", "am", "my", "the", "a", "an", "on", "in", "at", "for", "with", "any", "plans",
   "planned", "schedule", "there", "it", "me", "up", "going", "can", "should", "will", "got", "to", "of",
   "time", "start", "starts", "begin", "end", "ends", "be", "need", "else", "left", "late", "all",
   "?",
 ]);
+
+/** "Wat heb ik nu": wat bezig is, en anders wat hierna komt. */
+export const ASK_NOW = new Set(["nu", "now", "momenteel", "currently"]);
+
+/** "Wat moet ik vandaag nog doen": alleen wat nog komt. */
+export const ASK_REMAIN = new Set(["nog", "still", "left", "rest", "resterend", "remaining"]);
+
+/** "Hoe laat begin ik morgen", "wanneer ben ik klaar": het eerste begin of het laatste einde. */
+export const ASK_START = new Set(["begin", "beginnen", "begint", "start", "starten", "starts", "eerst"]);
+export const ASK_END = new Set(["gedaan", "klaar", "eindig", "eindigen", "eindigt", "einde", "done", "finish", "finished", "end", "ends", "thuis", "home"]);
+
+/**
+ * Woorden vooraan die zeggen dat je iets opzoekt, niet iets toevoegt: "deadlines deze week",
+ * "agenda morgen", "nu". "Werk za 9-17" blijft toevoegen: "werk" staat hier bewust niet bij.
+ */
+export const LOOKUP_FIRST = new Set([
+  "deadlines", "examens", "exams", "lessen", "shifts", "agenda", "planning", "rooster", "uurrooster",
+  "schedule", "calendar", "kalender", "programma", "nu", "now", "hierna", "straks", "any", "anything",
+  "vrij", "free", "busy", "bezig",
+]);
+
+/** "Mijn planning", "my schedule": een bezittelijk woord voor een woord uit LOOKUP_FIRST. */
+export const MY_WORDS = new Set(["mijn", "m'n", "my"]);
+
+/** Een deel van de dag: alleen blokken met uren die dan bezig zijn. */
+export type DayPart = "morning" | "afternoon" | "evening";
+export const ASK_PARTS: Record<string, DayPart> = {
+  vanochtend: "morning", vanmorgen: "morning", ochtend: "morning", voormiddag: "morning", morning: "morning",
+  morgenochtend: "morning", morgenvroeg: "morning",
+  vanmiddag: "afternoon", middag: "afternoon", namiddag: "afternoon", afternoon: "afternoon", morgenmiddag: "afternoon",
+  vanavond: "evening", avond: "evening", tonight: "evening", evening: "evening", night: "evening", morgenavond: "evening",
+};
+
+/**
+ * Iets aanpassen of weghalen (plan, stap 3). Dat kan de gsm nog niet, en het mag nooit een nieuwe
+ * activiteit worden (Zjef, 2026-12-15: "verwijder data engineering van morgen" werd toevoegen).
+ * Het Nederlands telt overal in de zin, het Engels alleen vooraan ("Move-in day" blijft een titel).
+ */
+export const CHANGE_WORDS = new Set([
+  "verwijder", "verwijderen", "verplaats", "verplaatsen", "schrap", "schrappen", "annuleer",
+  "annuleren", "wis", "wissen", "afzeggen", "afgelast", "uitstellen", "verzet", "verzetten",
+  "aanpassen", "wijzig", "wijzigen", "veranderen", "verander",
+]);
+export const CHANGE_FIRST = new Set(["delete", "remove", "cancel", "move", "reschedule", "postpone", "change", "edit"]);
+export const CHANGE_PHRASES: string[][] = [["gaat", "niet", "door"], ["gaan", "niet", "door"], ["valt", "weg"], ["is", "afgelast"]];
