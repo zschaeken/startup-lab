@@ -1062,3 +1062,121 @@ test("openbaar vervoer: een smalle kaart toont alleen het nummer van het spoor o
   assert.equal(shortTrack("7"), "7");
   assert.equal(shortTrack(""), "");
 });
+
+// ---- Gsm stap 2: vragen beantwoorden uit de kopie ----
+import { answerQuestion, clashText, clashes, readQuestion } from "../src/lib/phone/answer.ts";
+
+
+// Verzonnen agenda rond dinsdag 15 december 2026, 10:00.
+const askNow = new Date(2026, 11, 15, 10, 0);
+const block = (date, start, end, title, extra = {}) => ({
+  key: `k-${date}-${title}`, title, date, start, end, kind: "outlook", own: false, deadline: false,
+  course: null, type: null, place: null, off: false, ...extra,
+});
+const askAgenda = {
+  from: "2026-12-07",
+  until: "2027-02-07",
+  blocks: [
+    block("2026-12-15", "08:30", "10:30", "Voorbeeldvak", { type: "Hoorcollege", place: "A 101" }),
+    block("2026-12-15", "13:00", "15:00", "Testvak"),
+    block("2026-12-16", "13:00", "17:00", "Werk", { kind: "work", own: true, course: "Testjob" }),
+    block("2026-12-17", "19:00", "21:00", "Training", { kind: "training", own: true, off: true }),
+    block("2026-12-18", "23:59", "", "Verslag", { kind: "canvas", deadline: true, course: "Testvak" }),
+    block("2026-12-19", "09:00", "17:00", "Werk", { kind: "work", own: true }),
+    block("2026-12-20", "14:00", "16:00", "Match tegen Lierse", { kind: "match", own: true }),
+    block("2026-12-23", "", "", "Verjaardag oma", { kind: "free", own: true }),
+    block("2027-01-12", "09:00", "12:00", "Voorbeeldvak", { type: "Examen" }),
+  ],
+};
+const ask = (text) => answerQuestion(text, askNow, askAgenda);
+const titles = (answer) => answer.days.flatMap((day) => day.items.map((item) => item.title));
+
+test("vraag: wat heb ik morgen, in het Nederlands en het Engels", () => {
+  for (const text of ["wat heb ik morgen te doen", "What do I have tomorrow?"]) {
+    const answer = ask(text);
+    assert.equal(answer.title, "Morgen, wo 16 dec");
+    assert.equal(answer.lead, "1 ding gepland.");
+    assert.deepEqual(titles(answer), ["Werk"]);
+    assert.equal(answer.days[0].items[0].time, "13:00-17:00");
+    assert.equal(answer.oneDay, true);
+  }
+});
+
+test("vraag: werk telt de shifts en de uren van de komende week", () => {
+  const answer = ask("wanneer werk ik");
+  assert.equal(answer.lead, "2 shifts, 12 uur samen.");
+  assert.deepEqual(answer.days.map((day) => day.label), ["Morgen", "Za 19 dec"]);
+});
+
+test("vraag: deadlines, examens en het volgende", () => {
+  assert.equal(ask("welke deadlines heb ik deze week").lead, "1 deadline nog te doen.");
+  assert.equal(ask("welke deadlines heb ik deze week").days[0].items[0].time, "Deadline 23:59");
+  const exam = ask("wanneer is mijn volgende examen");
+  assert.equal(exam.lead, "Di 12 jan om 09:00");
+  assert.deepEqual(titles(exam), ["Voorbeeldvak"]);
+  assert.equal(ask("wat is het volgende").lead, "Over 3 uur");
+  assert.equal(ask("whats next").days[0].items[0].title, "Testvak");
+});
+
+test("vraag: vrij of niet, op een dag of in het weekend", () => {
+  assert.equal(ask("ben ik vrij zaterdag").lead, "1 ding gepland.");
+  assert.deepEqual(titles(ask("am I free on sunday?")), ["Match tegen Lierse"]);
+  assert.equal(ask("heb ik vrijdag iets").lead, "Niets gepland, wel 1 deadline.");
+  assert.equal(ask("wat heb ik dit weekend").title, "Dit weekend");
+  assert.deepEqual(titles(ask("wat heb ik dit weekend")), ["Werk", "Match tegen Lierse"]);
+  assert.equal(ask("wat heb ik op maandag 28 december").lead, "Niets gepland. Je bent vrij.");
+});
+
+test("vraag: zoeken op een naam, lessen, en iets wat niet doorgaat", () => {
+  const oma = ask("wanneer is de verjaardag van oma");
+  assert.deepEqual(readQuestion("wanneer is de verjaardag van oma", "2026-12-15").search, ["verjaardag", "oma"]);
+  assert.equal(oma.lead, "Wo 23 dec (hele dag)");
+  assert.equal(ask("wanneer zie ik Lisa").lead, 'Niets gevonden met "lisa".');
+  const lessons = ask("heb ik vandaag les");
+  assert.equal(lessons.lead, "2 lessen.");
+  assert.equal(lessons.days[0].items[0].sub, "Hoorcollege · A 101");
+  const training = ask("heb ik deze week training");
+  assert.equal(training.lead, "Geen training.");
+  assert.equal(training.days[0].items[0].sub, "Gaat niet door");
+  assert.equal(ask("wat heb ik volgende week").title, "Volgende week");
+});
+
+test("vraag: buiten de kopie, of een pc zonder agenda in de kopie", () => {
+  const far = ask("wat heb ik op 1 maart");
+  assert.equal(far.lead, "Zo ver kent je gsm je agenda niet.");
+  assert.equal(far.days.length, 0);
+  assert.match(ask("wat heb ik deze maand").note ?? "", /^$|tot/);
+  assert.equal(answerQuestion("wat heb ik morgen", askNow, null), null);
+  // Een kopie van een oude pc heeft geen agenda. Een kapot blok valt weg, de rest blijft.
+  const base = { v: 1, version: 3, made: "2026-12-15T09:00:00", kinds: ["add"], templates: [] };
+  assert.equal(checkSnapshot(base).agenda, null);
+  const copy = checkSnapshot({ ...base, ...askAgenda, blocks: [...askAgenda.blocks, { title: "kapot" }] });
+  assert.equal(copy.agenda.blocks.length, askAgenda.blocks.length);
+});
+
+test("vraag: de voorbeelden uit het plan", () => {
+  // Donderdag 17 december: alleen een training die niet doorgaat.
+  const thursday = ask("what's planned on thursday?");
+  assert.equal(thursday.title, "Donderdag 17 december");
+  assert.equal(thursday.lead, "Niets gepland. Je bent vrij.");
+  assert.equal(ask("wat heb ik deze week?").title, "Deze week");
+  assert.equal(ask("wat heb ik deze week?").days.length, 6);
+  assert.equal(ask("wat moet ik morgen doen?").title, "Morgen, wo 16 dec");
+  assert.equal(ask("wanneer is de match?").lead, "Zo 20 dec om 14:00");
+  const film = answerQuestion("wanneer is de film?", askNow, { ...askAgenda, blocks: [...askAgenda.blocks, block("2026-12-22", "20:00", "22:30", "Film met Lisa", { kind: "free", own: true })] });
+  assert.equal(film.lead, "Di 22 dec om 20:00");
+  assert.equal(film.title, '"film"');
+});
+
+test("toevoegen: waarschuwen als het samenvalt met een blok met uren", () => {
+  assert.deepEqual(clashes("2026-12-16", "16:00", "18:00", askAgenda).map((item) => item.title), ["Werk"]);
+  assert.equal(clashText(clashes("2026-12-16", "16:00", "18:00", askAgenda)), "Valt samen met Werk (13:00-17:00).");
+  // Aansluitend is geen overlap, een deadline en iets wat niet doorgaat ook niet.
+  assert.deepEqual(clashes("2026-12-16", "17:00", "18:00", askAgenda), []);
+  assert.deepEqual(clashes("2026-12-18", "22:00", "23:59", askAgenda), []);
+  assert.deepEqual(clashes("2026-12-17", "19:00", "20:00", askAgenda), []);
+  // Een hele dag, of geen agenda: niets.
+  assert.deepEqual(clashes("2026-12-16", "", "", askAgenda), []);
+  assert.deepEqual(clashes("2026-12-16", "16:00", "18:00", null), []);
+  assert.equal(clashText(clashes("2026-12-15", "08:00", "14:00", askAgenda)), "Valt samen met Voorbeeldvak (08:30-10:30) en 1 ander blok.");
+});

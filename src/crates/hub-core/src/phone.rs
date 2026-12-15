@@ -7,12 +7,14 @@
 //!
 //! De pc blijft de baas: hij kijkt elke opdracht opnieuw na (dezelfde regels als
 //! `src/app/src/lib/phone/command.ts`) en voert er geen enkele twee keer uit (tabel
-//! `phone_commands`). In stap 1 bevat de kopie alleen de sjablonen: nooit links van agenda's,
-//! notities, docenten of iets anders.
+//! `phone_commands`). De kopie bevat de sjablonen en, sinds stap 2, de blokken en deadlines van
+//! een week terug tot zeven weken vooruit, zodat de gsm zelf vragen beantwoordt. Nooit links van
+//! agenda's, notities, docenten of iets anders.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
-use chrono::{Datelike, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
+use chrono::{Datelike, Days, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use qrcodegen::{QrCode, QrCodeEcc};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -21,6 +23,7 @@ use crate::activities::{self, ActivityInput};
 use crate::crypto::{self, BlobKind, Pairing};
 use crate::fetch;
 use crate::store::{self, Store};
+use crate::week::{self, WeekItem};
 
 const API: &str = "https://onefold.zschaeken.com/api/gsm";
 /// Het geheim staat achter `#`: dat deel stuurt een browser nooit naar een server.
@@ -43,6 +46,12 @@ const MAX_NAME: usize = 40;
 /// Hoogstens zoveel bewijzen in één aanvraag (grens van de Worker).
 const MAX_RECEIPTS: usize = 50;
 const STAMP: &str = "%Y-%m-%dT%H:%M:%S";
+/// De kopie loopt van een week terug tot zeven weken na deze (plan, punt 1.5).
+const WEEKS_BACK: u64 = 1;
+const WEEKS_AHEAD: u64 = 7;
+/// Ruim onder de grens van de Worker (300 kB versleuteld). Is de agenda voller, dan vallen de
+/// verste weken weg en zegt `until` tot wanneer de gsm kijkt.
+const MAX_COPY_BYTES: usize = 200 * 1024;
 
 /// Een gekoppelde gsm zoals hij in de database staat. Geheim en token verlaten Rust nooit.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -388,7 +397,7 @@ fn sync_one<Tz: TimeZone>(
     }
 
     // De kopie gaat alleen mee als ze veranderd is en de gsm ze kan ophalen.
-    let core = snapshot_core(store).map_err(|_| Stop::Failed)?;
+    let core = snapshot_core(store, now.date(), tz).map_err(|_| Stop::Failed)?;
     let hash = crypto::sha256_hex(&core.to_string());
     let mut copy = None;
     if claimed && row.snapshot_hash.as_deref() != Some(hash.as_str()) {
@@ -425,8 +434,9 @@ fn sync_one<Tz: TimeZone>(
 }
 
 /// Wat in de kopie zit, zonder versie en tijd: daarvan nemen we de hash.
-/// Stap 1: wat de pc kan, en de sjablonen. Geen links, notities of andere gegevens.
-fn snapshot_core(store: &Store) -> Result<Value, String> {
+/// Wat de pc kan, de sjablonen, en de agenda van `from` tot en met `until`. Geen links,
+/// notities, docenten of andere gegevens.
+fn snapshot_core<Tz: TimeZone>(store: &Store, today: NaiveDate, tz: &Tz) -> Result<Value, String> {
     let templates: Vec<Value> = store
         .templates()?
         .into_iter()
@@ -440,7 +450,77 @@ fn snapshot_core(store: &Store) -> Result<Value, String> {
             })
         })
         .collect();
-    Ok(json!({ "kinds": KINDS, "templates": templates }))
+    let agenda = agenda_copy(store, today, tz)?;
+    Ok(json!({
+        "kinds": KINDS,
+        "templates": templates,
+        "from": day_text(agenda.from),
+        "until": day_text(agenda.until),
+        "blocks": agenda.blocks,
+    }))
+}
+
+struct AgendaCopy {
+    from: NaiveDate,
+    /// Laatste dag die erin zit.
+    until: NaiveDate,
+    blocks: Vec<Value>,
+}
+
+fn day_text(day: NaiveDate) -> String {
+    day.format("%Y-%m-%d").to_string()
+}
+
+/// De weken zoals het venster ze toont (`week::build_week`): met verplaatste lessen, zonder wat
+/// in de prullenbak ligt, met opgekuiste titels. Week per week, tot de grootte op is.
+fn agenda_copy<Tz: TimeZone>(store: &Store, today: NaiveDate, tz: &Tz) -> Result<AgendaCopy, String> {
+    let first = week::week_start(today) - Days::new(7 * WEEKS_BACK);
+    let mut copy = AgendaCopy { from: first, until: first - Days::new(1), blocks: Vec::new() };
+    // Kleuren gaan niet mee: de gsm toont geen rooster.
+    let colors = HashMap::new();
+    let mut size = 0;
+    for index in 0..(WEEKS_BACK + 1 + WEEKS_AHEAD) {
+        let start = first + Days::new(7 * index);
+        let end = start + Days::new(7);
+        let events = store.calendar_between(start, end)?;
+        let view = week::build_week(start, today, &events, tz, &colors);
+        let mut these = Vec::new();
+        for day in &view.days {
+            for item in day.top.iter().chain(day.timed.iter()) {
+                these.push(block(&day.date, item));
+            }
+        }
+        let extra: usize = these.iter().map(|value| value.to_string().len() + 1).sum();
+        if size + extra > MAX_COPY_BYTES {
+            break;
+        }
+        size += extra;
+        copy.blocks.extend(these);
+        copy.until = end - Days::new(1);
+    }
+    Ok(copy)
+}
+
+/// Eén blok of deadline voor de gsm. Bewust zonder beschrijving (notities), link en docent.
+fn block(date: &str, item: &WeekItem) -> Value {
+    json!({
+        "key": item.item_key,
+        "title": item.title,
+        "date": date,
+        "start": item.start_time.clone().unwrap_or_default(),
+        "end": item.end_time.clone().unwrap_or_default(),
+        // Bij een eigen activiteit "work", "training", "match" of "free", anders de soort agenda.
+        "kind": item.kind,
+        "own": item.activity_id.is_some(),
+        "deadline": item.is_deadline,
+        // Het vak van een deadline, of het sjabloon van een eigen activiteit.
+        "course": item.course_name,
+        // Soort les uit Outlook ("Hoorcollege", "Examen").
+        "type": item.activity,
+        "place": item.location,
+        // Gaat niet door, of bij een deadline: klaar.
+        "off": item.cancelled,
+    })
 }
 
 // ---- Eén opdracht ----
@@ -927,6 +1007,78 @@ mod tests {
         assert_eq!(check_command(&newer, "cmd-good-001", now).err(), Some("version"));
         let whole_day = json!({ "template_id": null, "title": "verjaardag oma", "date": "2026-12-19", "start_time": "", "end_time": "", "opponent": "" });
         assert!(check_command(&command("cmd-day-0001", whole_day), "cmd-day-0001", now).is_ok());
+    }
+
+    #[test]
+    fn the_copy_holds_blocks_and_deadlines_but_no_notes_teachers_or_links() {
+        use crate::model::{Event, EventTime};
+        use crate::settings::FeedKind;
+
+        let mut store = Store::open_in_memory().unwrap();
+        // Een les met een docent en een link, en een Canvas-deadline van een vak.
+        let lesson = Event {
+            key: "les-1".to_string(),
+            title: "Z12345 Voorbeeldvak".to_string(),
+            description: Some("OLA Z12345 Voorbeeldvak\nDocent Test Persoon\nRuimte(s) A 101\nActiviteitstype Examen / Exam".to_string()),
+            location: None,
+            url: Some("https://example.org/geheim?token=abc".to_string()),
+            start: EventTime::from_db_text("2026-12-16T08:30:00Z").unwrap(),
+            end: EventTime::from_db_text("2026-12-16T10:30:00Z").unwrap(),
+        };
+        store.replace_events("Outlook", FeedKind::Outlook, &[lesson]).unwrap();
+        let deadline = Event {
+            key: "taak-1".to_string(),
+            title: "[Assignment] Verslag [1ABC - Testvak (Z11111 | 2026)]".to_string(),
+            description: Some("Lever het verslag in".to_string()),
+            location: None,
+            url: None,
+            start: EventTime::from_db_text("2026-12-18T22:59:00Z").unwrap(),
+            end: EventTime::from_db_text("2026-12-18T22:59:00Z").unwrap(),
+        };
+        store.replace_events("Canvas", FeedKind::Canvas, &[deadline]).unwrap();
+        // Een eigen activiteit met een notitie, die niet doorgaat.
+        let input = ActivityInput {
+            title: "Werk".to_string(),
+            date: "2026-12-17".to_string(),
+            start_time: "13:00".to_string(),
+            end_time: "17:00".to_string(),
+            note: "geheime notitie".to_string(),
+            ..ActivityInput::default()
+        };
+        let (kind, planned) = activities::plan_activities(&input, None, &chrono::Utc).unwrap();
+        let ids = store.insert_activities(None, kind, &planned).unwrap();
+        store.set_cancelled(&store::activity_item_key(ids[0]), true).unwrap();
+        // Ver weg: valt buiten de kopie.
+        let far = ActivityInput { title: "Ver".to_string(), date: "2027-03-01".to_string(), ..ActivityInput::default() };
+        let (kind, planned) = activities::plan_activities(&far, None, &chrono::Utc).unwrap();
+        store.insert_activities(None, kind, &planned).unwrap();
+
+        let core = snapshot_core(&store, NaiveDate::from_ymd_opt(2026, 12, 15).unwrap(), &chrono::Utc).unwrap();
+        let text = core.to_string();
+        for secret in ["Test Persoon", "example.org", "token", "geheime notitie", "Lever het verslag"] {
+            assert!(!text.contains(secret), "{secret} mag niet in de kopie");
+        }
+        assert_eq!(core["from"], json!("2026-12-07"));
+        assert_eq!(core["until"], json!("2027-02-07"));
+        let blocks = core["blocks"].as_array().unwrap();
+        assert_eq!(blocks.len(), 3, "zonder de activiteit van maart");
+
+        let lesson = blocks.iter().find(|block| block["date"] == "2026-12-16").unwrap();
+        assert_eq!(lesson["title"], json!("Voorbeeldvak"));
+        assert_eq!((lesson["start"].as_str(), lesson["end"].as_str()), (Some("08:30"), Some("10:30")));
+        assert_eq!(lesson["type"], json!("Examen"));
+        assert_eq!(lesson["place"], json!("A 101"));
+        assert_eq!(lesson["own"], json!(false));
+
+        let work = blocks.iter().find(|block| block["date"] == "2026-12-17").unwrap();
+        assert_eq!(work["own"], json!(true));
+        assert_eq!(work["off"], json!(true));
+        assert_eq!(work["key"], json!(store::activity_item_key(ids[0])));
+
+        let task = blocks.iter().find(|block| block["date"] == "2026-12-18").unwrap();
+        assert_eq!(task["deadline"], json!(true));
+        assert_eq!(task["title"], json!("Verslag"));
+        assert_eq!(task["course"], json!("Testvak"));
     }
 
     #[test]

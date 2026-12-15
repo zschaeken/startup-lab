@@ -1,26 +1,38 @@
 <script lang="ts">
   import { hasWhen, isQuestion, parseQuickAdd, type QuickAdd, type QuickTemplate } from "../lib/quickadd.ts";
   import { dateText, longDay, parseDate } from "../lib/format.ts";
+  import { answerQuestion, copyAge, type Answer } from "../lib/phone/answer.ts";
+  import type { Snapshot } from "../lib/phone/command.ts";
+  import AnswerCard from "./Answer.svelte";
 
   // Het invoerveld: het enige wat je op het beginscherm echt moet zien. Typen of dicteren (de
   // microfoon van het toetsenbord) en dan Verder. Hier gaat nog niets de gsm uit: Verder opent
-  // alleen het blad om na te kijken.
+  // alleen het blad om na te kijken, of beantwoordt een vraag uit de kopie op de gsm zelf.
   let {
     text = $bindable(),
+    answering = $bindable(false),
     today,
     templates,
+    snapshot,
     onready,
   }: {
     text: string;
+    /** Er staat een antwoord onder het veld: het beginscherm laat dan "Laatst toegevoegd" weg. */
+    answering?: boolean;
     today: string;
     templates: QuickTemplate[];
+    snapshot: Snapshot | null;
     onready: (quick: QuickAdd, text: string) => void;
   } = $props();
 
   let field = $state<HTMLTextAreaElement>();
   let problem = $state<string | null>(null);
-  // Een vraag: geen fout, wel uitleg dat de gsm (nog) alleen toevoegt.
-  let asked = $state(false);
+  // Een vraag zonder antwoord: de pc stuurde nog geen agenda, of hij is ouder dan stap 2.
+  let asked = $state<string | null>(null);
+  let answer = $state<{ answer: Answer; age: string; old: boolean } | null>(null);
+  $effect(() => {
+    answering = answer !== null;
+  });
   // Geen dag en geen uur ("movie"): eerst vragen wanneer, nooit raden.
   let askWhen = $state(false);
   let otherDay = $state("");
@@ -29,8 +41,10 @@
   const examples = $derived.by(() => {
     const own = templates.slice(0, 2).map((item, index) => `${item.name.toLowerCase()} ${index === 0 ? "za 9-17" : "morgen 19u"}`);
     const fixed = ["werk za 9-17", "training morgen 19u"];
-    // Twee: die passen naast elkaar op een rij, ook op een smalle gsm.
-    return [...own, ...fixed.filter((line) => !own.includes(line))].slice(0, 2);
+    const lines = [...own, ...fixed.filter((line) => !own.includes(line))];
+    // Twee: die passen naast elkaar op een rij, ook op een smalle gsm. Met een agenda op de gsm
+    // is de tweede een vraag, zodat je ziet dat dat ook kan.
+    return snapshot?.agenda ? [lines[0], "wat heb ik morgen?"] : lines.slice(0, 2);
   });
 
   /** Het blad sluit met "Aanpassen": terug in het veld, met het toetsenbord. */
@@ -48,10 +62,11 @@
     const typed = text.trim();
     if (!typed) return;
     askWhen = false;
-    asked = false;
+    asked = null;
+    answer = null;
     if (isQuestion(typed, today)) {
       problem = null;
-      asked = true;
+      ask(typed);
       return;
     }
     const quick = parseQuickAdd(typed, today, templates);
@@ -72,6 +87,24 @@
     askWhen = true;
   }
 
+  /** Een vraag: het antwoord komt uit de kopie op de gsm. Er gaat niets naar buiten. */
+  function ask(typed: string) {
+    if (!snapshot) {
+      asked = "Je pc stuurde je agenda nog niet. Open Onefold op je pc, dan kan ik je vragen beantwoorden.";
+      return;
+    }
+    const now = new Date();
+    const found = answerQuestion(typed, now, snapshot.agenda);
+    if (!found) {
+      asked = "Werk Onefold op je pc bij, dan kan ik vragen over je agenda beantwoorden.";
+      return;
+    }
+    // Het toetsenbord weg, zodat je het antwoord ziet.
+    field?.blur();
+    const age = copyAge(snapshot.made, now);
+    answer = { answer: found, age: age.text, old: age.old };
+  }
+
   /** "Wanneer?" beantwoord: dezelfde zin, met de gekozen dag erbij. */
   function pickDay(date: string) {
     const typed = text.trim();
@@ -90,7 +123,13 @@
     text = line;
     problem = null;
     askWhen = false;
-    asked = false;
+    asked = null;
+    answer = null;
+    // Een voorbeeldvraag stuurt niets weg: meteen beantwoorden mag.
+    if (isQuestion(line, today)) {
+      ask(line);
+      return;
+    }
     field?.focus();
   }
 
@@ -121,11 +160,12 @@
       maxlength="300"
       enterkeyhint="send"
       placeholder="Typ het zoals je het zegt"
-      aria-label="Wat wil je toevoegen?"
+      aria-label="Wat wil je toevoegen of vragen?"
       oninput={() => {
         problem = null;
         askWhen = false;
-        asked = false;
+        asked = null;
+        answer = null;
       }}
       onkeydown={(event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -147,13 +187,13 @@
     </div>
   </form>
 
-  <!-- Onder het veld staat altijd maar een ding: de fout, de vraag Wanneer?, of de voorbeelden. -->
+  <!-- Onder het veld staat altijd maar een ding: de fout, een antwoord, de vraag Wanneer?, of de voorbeelden. -->
   {#if problem}
     <p class="problem" role="alert">{problem}</p>
+  {:else if answer}
+    <AnswerCard answer={answer.answer} age={answer.age} old={answer.old} />
   {:else if asked}
-    <p class="asked" role="status">
-      Vragen over je agenda kan ik nog niet beantwoorden. Hier zet je iets in je agenda, bv. "werk za 9-17".
-    </p>
+    <p class="asked" role="status">{asked}</p>
   {:else if askWhen}
     <div class="when" role="group" aria-label="Wanneer?">
       <span>Wanneer?</span>

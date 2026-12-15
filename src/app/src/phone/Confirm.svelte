@@ -2,6 +2,8 @@
   import { otherReading, sheetDay, sheetHours, sheetName } from "../lib/phone/sheet.ts";
   import { dateText } from "../lib/format.ts";
   import type { QuickAdd, QuickTemplate } from "../lib/quickadd.ts";
+  import { clashText, clashes } from "../lib/phone/answer.ts";
+  import type { Agenda } from "../lib/phone/command.ts";
 
   // Het blad dat van onder komt: wat de gsm begreep. Pas Toevoegen verstuurt iets.
   // Hoogstens een andere lezing als knop ("16:00?" of "Morgen"), de gsm raadt nooit zelf.
@@ -9,6 +11,7 @@
     quick,
     text,
     templates,
+    agenda,
     now,
     onadd,
     onedit,
@@ -16,6 +19,8 @@
     quick: QuickAdd;
     text: string;
     templates: QuickTemplate[];
+    /** De agenda uit de kopie, om te waarschuwen als iets samenvalt. */
+    agenda: Agenda | null;
     now: Date;
     onadd: (quick: QuickAdd, text: string) => void;
     onedit: () => void;
@@ -26,6 +31,7 @@
   const shown = $derived(chosen ?? quick);
   const other = $derived(chosen ? null : otherReading(quick, text, now));
   const today = $derived(dateText(now));
+  const clash = $derived(clashText(clashes(shown.date, shown.start, shown.end, agenda)));
   const template = $derived(templates.find((item) => item.id === shown.templateId)?.name ?? shown.templateName);
 </script>
 
@@ -40,6 +46,9 @@
     <!-- Alleen als het sjabloon niet al de naam is ("Werk" met sjabloon Werk). -->
     {#if template && template !== sheetName(shown, templates)}<div><dt>Sjabloon</dt><dd>{template}</dd></div>{/if}
   </dl>
+  {#if clash}
+    <p class="clash" role="status">{clash}</p>
+  {/if}
   {#if other}
     <button class="other" onclick={() => (chosen = other.quick)}>Bedoel je {other.label.endsWith("?") ? other.label : `${other.label.toLowerCase()}?`}</button>
   {/if}
@@ -50,6 +59,16 @@
 </div>
 
 <style>
+  .clash {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 600;
+  }
+
   .backdrop {
     position: fixed;
     inset: 0;

@@ -704,6 +704,10 @@ installatie (zie punt 10).
 
 ### Stap 2: vragen
 
+**Gebouwd op 2026-12-15** (zie REPORT.md). Anders dan hieronder: geen apart `lib/intent.ts`, de
+vraag herkennen zit al in `isQuestion` van `quickadd.ts`. De gsm toont altijd van wanneer de kopie
+is, niet pas na een uur.
+
 **Bestanden:** `hub-core/src/phone.rs` (de kopie krijgt blokken en deadlines), `lib/intent.ts` en
 `lib/phone/answer.ts` (nieuw), `src/phone/Answer.svelte` (nieuw), `Compose.svelte`,
 `scripts/sentences.json` (vragen erbij), `scripts/check-phone.mjs`, `lib/dev/mock.ts`,

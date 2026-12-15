@@ -364,6 +364,20 @@ export function hasWhen(text: string, today: string): boolean {
 }
 
 /**
+ * Voor een vraag op de gsm: de dag die erin staat ("morgen", "vrijdag", "14/12") of null, en de
+ * woorden die overblijven, klein geschreven. "do" in "what do I have" is hier geen donderdag.
+ */
+export function questionParts(text: string, today: string): { date: string | null; rest: string[] } {
+  const words = tidyWords(text).filter(
+    (word, index, all) => !(word.toLowerCase() === "do" && ASKING_PERSONS_EN.has((all[index + 1] ?? "").toLowerCase())),
+  );
+  const found = scan(words, parseDate(today));
+  return { date: found.date ? dateText(found.date) : null, rest: found.rest.map((word) => word.toLowerCase()) };
+}
+
+const ASKING_PERSONS_EN = new Set(["i", "we", "you"]);
+
+/**
  * Leest een snelle invoer. Null als het geen activiteit is: er moet een titel of sjabloon
  * staan, en een dag of een uur. `today` als "2026-12-14".
  */

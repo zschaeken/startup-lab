@@ -40,6 +40,7 @@
   let pollTimer: number | undefined;
   // De tekst in het veld, zodat "Aanpassen" in het blad hem teruggeeft.
   let draft = $state("");
+  let answering = $state(false);
 
   // Een link met een koppelgeheim: de app op het beginscherm koppelt meteen. In de browser tonen
   // we eerst hoe je de app op je beginscherm zet (op iPhone heeft die een eigen opslag).
@@ -318,17 +319,25 @@
     {#if !online}
       <p class="banner" data-kind="offline"><span class="dot" aria-hidden="true"></span>Geen internet. Wat je toevoegt, wacht op je gsm.</p>
     {:else if !saved.snapshot}
-      <p class="banner">Je pc stuurde nog niets. Open Onefold op je pc, dan komen je sjablonen hier.</p>
+      <p class="banner">Je pc stuurde nog niets. Open Onefold op je pc, dan komen je sjablonen en je agenda hier.</p>
     {/if}
 
     <!-- Het invoerveld is de hoofdzaak: het staat in het midden, iets boven het midden zodat het
          boven het toetsenbord blijft. -->
     <div class="stage">
-      <Compose bind:this={composer} bind:text={draft} {today} {templates} onready={(quick, text) => (sheet = { quick, text })} />
+      <Compose
+        bind:this={composer}
+        bind:text={draft}
+        bind:answering
+        {today}
+        {templates}
+        snapshot={saved.snapshot}
+        onready={(quick, text) => (sheet = { quick, text })}
+      />
     </div>
 
-    <!-- Alleen het laatste. De rest zit in het blad Toegevoegd. -->
-    {#if latest}
+    <!-- Alleen het laatste. De rest zit in het blad Toegevoegd. Niet onder een antwoord. -->
+    {#if latest && !answering}
       <button class="recent" data-state={latest.state} onclick={() => (historyOpen = true)}>
         <span class="caption">
           Laatst toegevoegd
@@ -351,6 +360,7 @@
       quick={sheet.quick}
       text={sheet.text}
       {templates}
+      agenda={saved.snapshot?.agenda ?? null}
       {now}
       onadd={add}
       onedit={() => {

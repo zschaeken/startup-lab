@@ -105,10 +105,35 @@ async function pcRound() {
       { id: 2, name: "Training", kind: "training", start_time: null, end_time: null },
       { id: 3, name: "Match", kind: "match", start_time: null, end_time: null },
     ],
+    ...fakeAgenda(),
   };
   const kopie = { versie: copyVersion, blob: await sealJson(pc.key, pc.id, "snap", String(copyVersion), copy) };
   await pcAsk("POST", "/pc", { bewijzen: receipts, kopie });
   return { claimed: got.body.geclaimd, commands };
+}
+
+/** Verzonnen agenda rond vandaag, zoals `phone::agenda_copy` ze stuurt. Nooit echte gegevens. */
+function fakeAgenda() {
+  const day = (offset) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  };
+  const block = (offset, start, end, title, extra = {}) => ({
+    key: `demo-${offset}-${title}`, title, date: day(offset), start, end, kind: "outlook", own: false,
+    deadline: false, course: null, type: null, place: null, off: false, ...extra,
+  });
+  return {
+    from: day(-7),
+    until: day(50),
+    blocks: [
+      block(1, "08:30", "10:30", "Voorbeeldvak", { type: "Hoorcollege", place: "A 101" }),
+      block(1, "13:00", "17:00", "Werk", { kind: "work", own: true, course: "Testjob" }),
+      block(1, "23:59", "", "Verslag", { kind: "canvas", deadline: true, course: "Testvak" }),
+      block(3, "19:00", "21:00", "Training", { kind: "training", own: true }),
+      block(20, "09:00", "12:00", "Voorbeeldvak", { type: "Examen", place: "Aula" }),
+    ],
+  };
 }
 
 // ---- De gsm ----
@@ -258,17 +283,38 @@ try {
     expect(calls.length === before, "zonder Toevoegen ging er iets weg: " + calls.slice(before).join(", "));
   });
 
-  await step('Een vraag ("wat heb ik morgen te doen") wordt geen activiteit en stuurt niets', async () => {
+  await step('Een vraag ("wat heb ik morgen te doen") krijgt een antwoord van de gsm zelf en stuurt niets', async () => {
     const before = calls.length;
-    for (const question of ["wat heb ik morgen te doen", "Werk ik zaterdag?", "What do I have tomorrow?"]) {
+    for (const question of ["wat heb ik morgen te doen", "What do I have tomorrow?"]) {
       await type(question);
       await tap("button.send", "Verder", 500);
       expect(!(await b.ev(`!!document.querySelector(".sheet")`)), `"${question}" opende het blad om toe te voegen`);
-      expect(await has(".asked", "nog niet beantwoorden"), `"${question}": geen uitleg dat vragen nog niet kunnen`);
+      expect(await has(".answer .lead", "2 dingen gepland, en 1 deadline."), `"${question}": verkeerd antwoord: ` + (await text(".answer")));
+      expect(await has(".answer", "Voorbeeldvak") && (await has(".answer", "Hoorcollege · A 101")), "les of plaats ontbreekt: " + (await text(".answer")));
+      expect(await has(".answer .age", "Volgens je pc"), "niet gezegd van wanneer de kopie is");
+      expect(!(await b.ev(`!!document.querySelector(".recent")`)), "Laatst toegevoegd staat onder het antwoord");
     }
+    const card = await b.rect(".compose .card");
+    expect(card.y > 150 && card.y + card.h < 520, `het antwoord duwt het veld weg: ${Math.round(card.y)}`);
     await shot("gsm-vraag-licht");
+    await type("wanneer is mijn volgende examen");
+    await tap("button.send", "Verder", 500);
+    expect(await has(".answer .title", "Volgende: examens") && (await has(".answer", "Aula")), "volgende examen: " + (await text(".answer")));
+    await type("wanneer werk ik");
+    await tap("button.send", "Verder", 500);
+    expect(await has(".answer .lead", "1 shift, 4 uur samen."), "werk: " + (await text(".answer")));
+    await type("film morgen 16u");
+    await tap("button.send", "Verder", 700);
+    expect(await has(".sheet .clash", "Valt samen met Werk (13:00-17:00)"), "geen waarschuwing voor de overlap: " + (await text(".sheet")));
+    await shot("gsm-overlap-licht");
+    await tap(".sheet .btn", "Aanpassen", 500);
     expect(calls.length === before, "een vraag stuurde iets: " + calls.slice(before).join(", "));
     await type("");
+    expect(await has(".examples .chip", "wat heb ik morgen?"), "geen voorbeeldvraag");
+    await tap(".examples .chip", "wat heb ik morgen?", 500);
+    expect(await has(".answer .lead", "2 dingen gepland"), "de voorbeeldvraag geeft geen antwoord");
+    await type("");
+    expect(await b.ev(`!!document.querySelector(".recent")`), "Laatst toegevoegd komt niet terug na het antwoord");
   });
 
   await step("Zonder internet: bewaard op de gsm, en weg zodra er weer internet is", async () => {
@@ -324,6 +370,12 @@ try {
     await tap(".sheet .done", "Klaar", 400);
     await tap("button.round", "Instellingen", 600);
     await shot("gsm-11-instellingen-donker");
+    await tap(".sheet .done", "Klaar", 400);
+    await type("wat heb ik morgen?");
+    await tap("button.send", "Verder", 500);
+    await shot("gsm-vraag-donker");
+    await type("");
+    await tap("button.round", "Instellingen", 600);
     await tap(".sheet .seg button", "Licht", 400);
     expect((await b.ev("document.documentElement.dataset.theme")) === "light", "de schakelaar Licht werkt niet");
     await tap(".sheet .seg button", "Automatisch", 400);

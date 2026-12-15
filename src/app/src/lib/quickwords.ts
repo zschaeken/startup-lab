@@ -166,3 +166,71 @@ export const KIND_WORDS: Record<string, ActivityKind> = {
 
 /** Bij een match: wat hierna staat is de tegenstander. */
 export const AGAINST = new Set(["tegen", "against", "vs", "versus"]);
+
+// ---- Vragen op de gsm (plan, stap 2) ----
+// De gsm beantwoordt een vraag zelf uit zijn kopie van de agenda. Hieronder de woorden die
+// zeggen waarover de vraag gaat en over welke dagen.
+
+export type AskTopic = "deadlines" | "exams" | "work" | "training" | "match" | "lessons" | "free";
+
+/** Waarover de vraag gaat. Staan er twee, dan wint de eerste in `TOPIC_ORDER`. */
+export const ASK_TOPICS: Record<string, AskTopic> = {
+  deadline: "deadlines", deadlines: "deadlines", indienen: "deadlines", inleveren: "deadlines",
+  opdracht: "deadlines", opdrachten: "deadlines", taak: "deadlines", taken: "deadlines",
+  due: "deadlines", assignment: "deadlines", assignments: "deadlines", submit: "deadlines",
+  examen: "exams", examens: "exams", exam: "exams", exams: "exams", toets: "exams", toetsen: "exams",
+  werk: "work", werken: "work", werkuren: "work", shift: "work", shifts: "work", work: "work",
+  working: "work", job: "work",
+  training: "training", trainingen: "training", trainen: "training", practice: "training",
+  match: "match", matchen: "match", wedstrijd: "match", wedstrijden: "match",
+  game: "match", games: "match",
+  les: "lessons", lessen: "lessons", school: "lessons", college: "lessons", colleges: "lessons",
+  rooster: "lessons", uurrooster: "lessons", class: "lessons", classes: "lessons", lesson: "lessons",
+  lessons: "lessons", lecture: "lessons", lectures: "lessons",
+  vrij: "free", free: "free", bezig: "free", busy: "free", druk: "free", iets: "free", niks: "free",
+  niets: "free", anything: "free", something: "free", nothing: "free",
+};
+
+export const TOPIC_ORDER: AskTopic[] = ["deadlines", "exams", "work", "training", "match", "lessons", "free"];
+
+/** "Wat is het volgende", "next exam": alleen het eerste dat nog komt. */
+export const ASK_FIRST = new Set(["volgende", "eerstvolgende", "next", "first", "eerste", "straks"]);
+
+/** Meer dan één dag. Een dag of datum in de vraag ("vrijdag", "14/12") leest quickadd.ts zelf. */
+export type AskRange = "week" | "nextweek" | "weekend" | "nextweekend" | "month" | "soon";
+export const ASK_RANGES: { words: string[]; range: AskRange }[] = [
+  { words: ["volgende", "week"], range: "nextweek" },
+  { words: ["next", "week"], range: "nextweek" },
+  { words: ["volgend", "weekend"], range: "nextweekend" },
+  { words: ["next", "weekend"], range: "nextweekend" },
+  { words: ["deze", "week"], range: "week" },
+  { words: ["this", "week"], range: "week" },
+  { words: ["week"], range: "week" },
+  { words: ["weekend"], range: "weekend" },
+  { words: ["deze", "maand"], range: "month" },
+  { words: ["this", "month"], range: "month" },
+  { words: ["maand"], range: "month" },
+  { words: ["binnenkort"], range: "soon" },
+  { words: ["soon"], range: "soon" },
+  { words: ["coming", "up"], range: "soon" },
+];
+
+/**
+ * Woorden die niets zeggen over wat je zoekt. Wat na deze lijst overblijft ("oma", "Lisa") is
+ * een zoekwoord: "wanneer is de verjaardag van oma" zoekt "verjaardag oma" in je agenda.
+ */
+export const ASK_STOP = new Set([
+  "wat", "wanneer", "waar", "wie", "hoeveel", "hoelang", "hoe", "welke", "welk", "waarom", "laat",
+  "ik", "je", "jij", "we", "wij", "mijn", "m'n", "me", "mij", "heb", "hebben", "heeft", "had", "moet",
+  "moeten", "is", "zijn", "ben", "er", "staat", "staan", "te", "doen", "doe", "de", "het", "een", "nog",
+  "allemaal", "gepland", "plannen", "planning", "agenda", "programma", "op", "in", "voor", "met", "van",
+  "om", "deze", "dit", "die", "dat", "komt", "komen", "eraan", "aan", "ga", "gaan", "nu", "dan", "wel",
+  "al", "kan", "uur", "begin", "beginnen", "start", "starten", "gedaan", "klaar", "einde", "eindigen",
+  "ligt", "gebeurt", "zo", "eigenlijk", "even", "hier", "daar", "naar", "tijd", "wordt", "zie", "zien",
+  "ontmoet", "see", "meet",
+  "what", "whats", "what's", "when", "where", "who", "which", "how", "do", "does", "did", "i", "have",
+  "has", "is", "are", "am", "my", "the", "a", "an", "on", "in", "at", "for", "with", "any", "plans",
+  "planned", "schedule", "there", "it", "me", "up", "going", "can", "should", "will", "got", "to", "of",
+  "time", "start", "starts", "begin", "end", "ends", "be", "need", "else", "left", "late", "all",
+  "?",
+]);

@@ -57,7 +57,35 @@ export type Snapshot = {
   made: string;
   kinds: CommandKind[];
   templates: QuickTemplate[];
+  /**
+   * De agenda van `from` tot en met `until` (stap 2). Null van een pc die ouder is dan stap 2:
+   * dan zegt de gsm dat je Onefold op je pc moet bijwerken om vragen te stellen.
+   */
+  agenda: Agenda | null;
 };
+
+/** Eén blok of deadline zoals de pc het stuurt (`phone::block` in Rust). Nooit notities of links. */
+export type CopyBlock = {
+  key: string;
+  title: string;
+  date: string;
+  /** "08:30", of leeg bij een hele dag. */
+  start: string;
+  end: string;
+  /** "work", "training", "match", "free" bij een eigen activiteit, anders de soort agenda. */
+  kind: string;
+  own: boolean;
+  deadline: boolean;
+  /** Vak van een deadline of sjabloon van een eigen activiteit. */
+  course: string | null;
+  /** Soort les ("Hoorcollege", "Examen"). */
+  type: string | null;
+  place: string | null;
+  /** Gaat niet door, of bij een deadline: klaar. */
+  off: boolean;
+};
+
+export type Agenda = { from: string; until: string; blocks: CopyBlock[] };
 
 const ID = /^[A-Za-z0-9-]{8,64}$/;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -177,5 +205,37 @@ export function checkSnapshot(value: unknown): Snapshot | null {
         (item.end_time === null || TIME.test(item.end_time)),
     )
     .map((item) => ({ id: item.id, name: item.name, kind: item.kind, start_time: item.start_time, end_time: item.end_time }));
-  return { v: 1, version: snapshot.version as number, made: snapshot.made, kinds, templates };
+  return { v: 1, version: snapshot.version as number, made: snapshot.made, kinds, templates, agenda: checkAgenda(snapshot) };
+}
+
+const MAX_BLOCKS = 3000;
+const optionalText = (value: unknown, max: number) => (isText(value, max) ? (value as string) : null);
+
+/** De agenda uit de kopie. Een blok dat niet klopt valt weg, de rest blijft. */
+function checkAgenda(snapshot: Record<string, unknown>): Agenda | null {
+  const { from, until, blocks } = snapshot;
+  if (typeof from !== "string" || !DATE.test(from) || typeof until !== "string" || !DATE.test(until) || !Array.isArray(blocks)) return null;
+  const clean: CopyBlock[] = [];
+  for (const item of blocks.slice(0, MAX_BLOCKS)) {
+    if (typeof item !== "object" || item === null) continue;
+    const block = item as Record<string, unknown>;
+    const time = (value: unknown) => value === "" || (typeof value === "string" && TIME.test(value));
+    if (!isText(block.key, 300) || !isText(block.title, 500) || typeof block.date !== "string" || !DATE.test(block.date)) continue;
+    if (!time(block.start) || !time(block.end) || typeof block.kind !== "string") continue;
+    clean.push({
+      key: block.key as string,
+      title: block.title as string,
+      date: block.date,
+      start: block.start as string,
+      end: block.end as string,
+      kind: block.kind,
+      own: block.own === true,
+      deadline: block.deadline === true,
+      course: optionalText(block.course, 200),
+      type: optionalText(block.type, 100),
+      place: optionalText(block.place, 300),
+      off: block.off === true,
+    });
+  }
+  return { from, until, blocks: clean };
 }
