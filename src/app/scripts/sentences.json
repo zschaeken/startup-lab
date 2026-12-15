@@ -1,5 +1,5 @@
 {
-  "about": "Zinnen voor snel toevoegen op pc en gsm. npm test loopt ze allemaal af. Vandaag is maandag 14 december 2026. expect null: geen activiteit. Alleen de velden die er staan worden nagekeken. Gedicteerde zinnen van een echte gsm komen erbij in stap 1 (Zjef).",
+  "about": "Zinnen voor snel toevoegen op pc en gsm. npm test loopt ze allemaal af. Vandaag is maandag 14 december 2026. expect null: geen activiteit (ook elke vraag, zoals \"wat heb ik morgen te doen\"). Alleen de velden die er staan worden nagekeken. Gedicteerde zinnen van een echte gsm komen erbij in stap 1 (Zjef).",
   "today": "2026-12-14",
   "templates": [
     { "id": 1, "name": "Werk", "kind": "work", "start_time": "09:00", "end_time": "17:00" },
@@ -88,6 +88,21 @@
     { "text": "examen data science", "expect": null },
     { "text": "za 9-17", "expect": null },
     { "text": "", "expect": null },
-    { "text": "feest 31/2", "expect": null }
+    { "text": "feest 31/2", "expect": null },
+    { "text": "wat heb ik morgen te doen", "expect": null },
+    { "text": "Wat heb ik morgen te doen?", "expect": null },
+    { "text": "What do I have tomorrow?", "expect": null },
+    { "text": "what's planned on thursday", "expect": null },
+    { "text": "heb ik vrijdag les", "expect": null },
+    { "text": "moet ik morgen werken", "expect": null },
+    { "text": "Werk ik zaterdag?", "expect": null },
+    { "text": "wanneer is de film", "expect": null },
+    { "text": "waar is de les morgen", "expect": null },
+    { "text": "am I free on friday", "expect": null },
+    { "text": "is there anything tomorrow", "expect": null },
+    { "text": "hoe laat werk ik za", "expect": null },
+    { "text": "wat staat er morgen", "expect": null },
+    { "text": "wat drinken met Lisa vr 20u", "expect": { "title": "wat drinken met Lisa", "date": "2026-12-18", "start": "20:00" } },
+    { "text": "Wat eten bij oma zondag", "expect": { "title": "Wat eten bij oma", "date": "2026-12-20", "start": "" } }
   ]
 }

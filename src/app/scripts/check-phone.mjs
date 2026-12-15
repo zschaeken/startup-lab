@@ -258,6 +258,19 @@ try {
     expect(calls.length === before, "zonder Toevoegen ging er iets weg: " + calls.slice(before).join(", "));
   });
 
+  await step('Een vraag ("wat heb ik morgen te doen") wordt geen activiteit en stuurt niets', async () => {
+    const before = calls.length;
+    for (const question of ["wat heb ik morgen te doen", "Werk ik zaterdag?", "What do I have tomorrow?"]) {
+      await type(question);
+      await tap("button.send", "Verder", 500);
+      expect(!(await b.ev(`!!document.querySelector(".sheet")`)), `"${question}" opende het blad om toe te voegen`);
+      expect(await has(".asked", "nog niet beantwoorden"), `"${question}": geen uitleg dat vragen nog niet kunnen`);
+    }
+    await shot("gsm-vraag-licht");
+    expect(calls.length === before, "een vraag stuurde iets: " + calls.slice(before).join(", "));
+    await type("");
+  });
+
   await step("Zonder internet: bewaard op de gsm, en weg zodra er weer internet is", async () => {
     await network(false);
     await type("training morgen 19u");

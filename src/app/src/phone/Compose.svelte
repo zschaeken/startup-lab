@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { hasWhen, parseQuickAdd, type QuickAdd, type QuickTemplate } from "../lib/quickadd.ts";
+  import { hasWhen, isQuestion, parseQuickAdd, type QuickAdd, type QuickTemplate } from "../lib/quickadd.ts";
   import { dateText, longDay, parseDate } from "../lib/format.ts";
 
   // Het invoerveld: het enige wat je op het beginscherm echt moet zien. Typen of dicteren (de
@@ -19,6 +19,8 @@
 
   let field = $state<HTMLTextAreaElement>();
   let problem = $state<string | null>(null);
+  // Een vraag: geen fout, wel uitleg dat de gsm (nog) alleen toevoegt.
+  let asked = $state(false);
   // Geen dag en geen uur ("movie"): eerst vragen wanneer, nooit raden.
   let askWhen = $state(false);
   let otherDay = $state("");
@@ -46,6 +48,12 @@
     const typed = text.trim();
     if (!typed) return;
     askWhen = false;
+    asked = false;
+    if (isQuestion(typed, today)) {
+      problem = null;
+      asked = true;
+      return;
+    }
     const quick = parseQuickAdd(typed, today, templates);
     if (quick?.problem) {
       problem = quick.problem;
@@ -82,6 +90,7 @@
     text = line;
     problem = null;
     askWhen = false;
+    asked = false;
     field?.focus();
   }
 
@@ -116,6 +125,7 @@
       oninput={() => {
         problem = null;
         askWhen = false;
+        asked = false;
       }}
       onkeydown={(event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -140,6 +150,10 @@
   <!-- Onder het veld staat altijd maar een ding: de fout, de vraag Wanneer?, of de voorbeelden. -->
   {#if problem}
     <p class="problem" role="alert">{problem}</p>
+  {:else if asked}
+    <p class="asked" role="status">
+      Vragen over je agenda kan ik nog niet beantwoorden. Hier zet je iets in je agenda, bv. "werk za 9-17".
+    </p>
   {:else if askWhen}
     <div class="when" role="group" aria-label="Wanneer?">
       <span>Wanneer?</span>
@@ -325,6 +339,15 @@
     position: absolute;
     inset: 0;
     opacity: 0;
+  }
+
+  .asked {
+    margin: 16px 0 0;
+    color: var(--label-2);
+    font-size: 15px;
+    line-height: 1.4;
+    text-align: center;
+    text-wrap: balance;
   }
 
   .problem {

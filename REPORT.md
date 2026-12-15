@@ -13,6 +13,16 @@ Format:
 
 ---
 
+## 2026-12-15: A question on the phone no longer becomes an activity (bug from Zjef)
+- Bug: Zjef asked on the phone "wat heb ik morgen te doen". The phone has no answers yet (that is step 2 of the phone plan), and the parser read every sentence as something to add: here an activity "wat heb ik te doen" for tomorrow, all day. That activity reached his agenda.
+- Fix: `isQuestion` in `lib/quickadd.ts`, with its words in `lib/quickwords.ts` (Dutch and English). A sentence is a question when it ends on "?", starts with a question word (wanneer, waar, wie, hoeveel, hoe, welke, what, when, where...), starts with "wat" plus a verb ("wat heb", "wat staat", but "wat drinken met Lisa" stays an activity), starts with a pair like "do I", "am I", "is there", or has "ik", "je" or "we" as its second word after a verb ("heb ik", "werk ik"; "zaterdag werk ik 9-17" stays an activity because a day comes first). `parseQuickAdd` gives null for a question, so neither the phone nor Ctrl K on the PC offer it as an activity. The phone shows a calm line: "Vragen over je agenda kan ik nog niet beantwoorden. Hier zet je iets in je agenda, bv. ..." and opens no sheet.
+- Check: 13 questions and 2 "wat" activities in `scripts/sentences.json` (`npm test` 86 and 10 pass), a new step in `npm run check:phone` (three questions, no sheet, nothing sent; 13 steps pass), `npm run check` 0 errors. `check:demo` not run: no dev server, and the PC only uses the parser, which `npm test` covers.
+- Live: the phone app (service worker `onefold-gsm-5`) after the deploy. The PC part (Ctrl K) is in the code, not in the installed 0.2.0: it comes with the next build.
+- The wrong activity in Zjef's agenda: he removes it himself (click it, then the bin). Not touched from Claude (his real data).
+- Files: `src/app/src/lib/quickadd.ts`, `quickwords.ts`, `src/app/src/phone/Compose.svelte`, `public/sw.js`, `src/app/scripts/sentences.json`, `check-phone.mjs`, `site/gsm/`, `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-15: Release v0.2.0 published (Zjef said yes)
 - What: `main` moved forward to the release commit 1b80890 (fast-forward of `feat/ideas-1-2`, nothing rewritten), which started the Mac build (run 49502481300: Rust tests, clippy and the universal .dmg all pass). Windows installer built here. GitHub release v0.2.0 "Onefold 0.2.0" from `main`, marked Latest, with Dutch notes (what is new since 0.1.0, how to install, unsigned warning) and the fixed asset names: `Onefold-Windows-setup.exe` 2.504.216 bytes, `Onefold-Mac.dmg` 6.208.340 bytes.
 - Download page: version 0.2 and 0.2.0, sizes 2,4 MB (Windows) and 5,9 MB (Mac), "Jouw Start" and "Bouw je Start" are now "Home" like the app. Deployed (the known cron error 10063 again, the rest went through).

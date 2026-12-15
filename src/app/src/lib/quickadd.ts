@@ -8,6 +8,8 @@
 import { dateText, longDay, mondayOf, parseDate, weekdayIndex } from "./format.ts";
 import {
   AGAINST,
+  ASKING_PAIRS,
+  ASKING_PERSONS,
   DAY_PHRASES,
   DAY_WORDS,
   END_WORDS,
@@ -17,6 +19,8 @@ import {
   MONTHS_BEFORE_NUMBER,
   MONTH_WORDS,
   NEXT_WEEK,
+  QUESTION_WORDS,
+  WAT_VERBS,
   WEEKDAYS_FULL,
   WEEKDAYS_SHORT,
 } from "./quickwords.ts";
@@ -336,6 +340,23 @@ function findTemplate(rest: string[], templates: QuickTemplate[]): { template: Q
   return ofKind.length === 1 ? { template: ofKind[0], used: 1 } : null;
 }
 
+/**
+ * Is dit een vraag ("wat heb ik morgen te doen", "werk ik zaterdag?", "what do I have tomorrow")?
+ * Een vraag wordt nooit een activiteit. "Morgen werk ik" is geen vraag: daar staat een dag vooraan.
+ */
+export function isQuestion(text: string, today: string): boolean {
+  if (/\?\s*$/.test(text)) return true;
+  const lower = tidyWords(text).map((word) => word.toLowerCase());
+  const [first, second] = lower;
+  if (!first) return false;
+  if (QUESTION_WORDS.has(first)) return true;
+  if (first === "wat" && second !== undefined && WAT_VERBS.has(second)) return true;
+  if (ASKING_PAIRS.some((pair) => phraseAt(lower, 0, pair))) return true;
+  // "Heb ik", "werk ik": een werkwoord met de persoon erachter. Een dag of uur vooraan
+  // ("zaterdag werk ik 9-17") is gewoon een zin om toe te voegen.
+  return second !== undefined && ASKING_PERSONS.has(second) && !hasWhen(first, today);
+}
+
 /** Staat er een dag of een uur in de tekst? Zo weet de gsm of hij "Wanneer?" moet vragen. */
 export function hasWhen(text: string, today: string): boolean {
   const found = scan(tidyWords(text), parseDate(today));
@@ -349,6 +370,7 @@ export function hasWhen(text: string, today: string): boolean {
 export function parseQuickAdd(text: string, today: string, templates: QuickTemplate[]): QuickAdd | null {
   const words = tidyWords(text);
   if (words.length < 2) return null;
+  if (isQuestion(text, today)) return null;
   const found = scan(words, parseDate(today));
   if (found.date === null && found.start === null) return null;
 

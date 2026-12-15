@@ -116,6 +116,29 @@ export const FILLER = new Set([
   "om", "van", "vanaf", "op", "tot", "deze", "at", "from", "to", "until", "till", "on", "the", "this", "-", "@",
 ]);
 
+/**
+ * Een vraag is nooit iets om toe te voegen: "wat heb ik morgen te doen" mag geen activiteit
+ * "wat heb ik te doen" worden (Zjef, 2026-12-15). Een vraag herken je aan het vraagteken, aan het
+ * eerste woord, of aan de omgekeerde volgorde "heb ik", "do I".
+ */
+export const QUESTION_WORDS = new Set([
+  "wanneer", "waar", "wie", "hoeveel", "hoelang", "hoe", "welke", "welk", "waarom",
+  "when", "where", "who", "what", "whats", "what's", "which", "how", "why",
+]);
+
+/** "Wat" alleen met een werkwoord erna: "wat heb ik", maar "wat drinken met Lisa" is een activiteit. */
+export const WAT_VERBS = new Set([
+  "heb", "hebben", "heeft", "moet", "moeten", "staat", "staan", "is", "zijn", "doe", "doen", "komt",
+  "komen", "ligt", "gebeurt", "plan", "planning",
+]);
+
+/** Omgekeerde volgorde aan het begin: "heb ik", "werk ik", "do I", "is there". */
+export const ASKING_PERSONS = new Set(["ik", "we", "wij", "jij", "je"]);
+export const ASKING_PAIRS: string[][] = [
+  ["do", "i"], ["am", "i"], ["have", "i"], ["can", "i"], ["will", "i"], ["should", "i"], ["do", "we"],
+  ["are", "we"], ["is", "there"], ["are", "there"], ["is", "it"], ["any", "plans"],
+];
+
 /** Na deze woorden is een uur het einde: "van 9 tot 17", "from 9 to 5pm". */
 export const END_WORDS = new Set(["tot", "to", "until", "till"]);
 
