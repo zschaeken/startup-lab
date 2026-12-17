@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-17: Deployed: phone app with step 3, the home screen icon, the new page and the headers
+- What: `npx wrangler@4 deploy` after Zjef's yes (commit `f97a6df`). The known cron error 10063 again, the rest went through.
+- Seen live: service worker `onefold-gsm-9`, `/gsm/apple-touch-icon.png` and `/gsm/icon-maskable-512.png` answer 200, the Content-Security-Policy and the other headers are on `/gsm/` and on the page, the page has the card "Ook op je gsm".
+- Live end to end with `scripts/check-live.mjs` (test copy of the installed 0.2.1 with the test database, the live Worker, a headless Edge as the phone): 11 steps pass. Pair, the copy arrives in 3 s, the test activity shows on the PC after 14 s and is undone, the phone shows "Staat in je agenda", a question is answered, unpair. New step in that script: "verwijder Onefoldtest morgen" on the phone. With the old PC the phone says "Werk Onefold op je pc bij ...", as meant. With a newer PC the step expects the sheet "Verwijderen?" and closes it without a tap.
+- After the test the server holds 1 pairing and 1 copy, made on 2026-12-15: that is Zjef's own phone, not the test (0 commands waiting). The test copy of the app is stopped.
+- Not done: no new PC build. Changing from the phone only works after a build and install of the new version (schema version 15). An iPhone keeps the old icon until Onefold is removed from the home screen, added again and paired again.
+- Files: `src/app/scripts/check-live.mjs`, `CLAUDE.md`, `REPORT.md`.
+- Next: Zjef's yes for the PC build (heavy) and install, then part 2 (AI).
+
+---
+
 ## 2026-12-17: Phone step 3, part 1: move, delete and "gaat niet door" from the phone, with undo on both sides
 - What (phone): a sentence that changes something ("verplaats training naar donderdag 20u", "move the movie to 18h", "cancel friday training", "verwijder tandarts morgen") is looked up in the phone's own copy of the agenda. One block fits: a sheet says what will happen ("Verplaatsen?" with Van and Naar, "Verwijderen?", "Gaat niet door?") and one tap sends it. More blocks fit: a list "Welke bedoel je?". The list "Vanaf je gsm" has "Ongedaan maken" on every entry the PC carried out. Nothing leaves the phone without a tap.
 - What (PC): the PC checks every command again and only acts when the block is still what the phone saw (same key, same day, same start hour). Otherwise nothing changes and the phone hears why ("intussen veranderd op je pc" or "staat niet meer in je agenda"). Move, delete and cancel use the same store functions as the window (`move_item`, `trash_item`, `set_cancelled`). How to undo is kept per command (schema version 15, column `phone_commands.undo`), and a command can be undone once: by the phone (command kind `undo`) or by the bar "Van je gsm: ..." in the window (new command `phone_undo`).

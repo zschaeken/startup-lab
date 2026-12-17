@@ -154,6 +154,27 @@ try {
     return `na ${took.toFixed(0)} s`;
   });
 
+  // Stap 3: iets aanpassen. Een pc die dat nog niet kan (0.2.1) zegt de gsm dat je moet bijwerken,
+  // een nieuwere pc krijgt het blad. We tikken nooit op het blad: er wordt hier niets veranderd.
+  await step(`Gsm: "verwijder ${TITLE} morgen" past bij wat de pc kan, zonder iets te versturen`, async () => {
+    await type(`verwijder ${TITLE} morgen`);
+    await tap("button.send", "Verder", 800);
+    // Kleine letters: de kop van het blad staat door de opmaak in hoofdletters.
+    const label = await b.ev(`(document.querySelector(".sheet .label")?.innerText ?? "").toLowerCase()`);
+    if (label.includes("verwijderen?")) {
+      await tap(".sheet .btn", "Aanpassen", 500);
+      await type("");
+      return "de pc kan het: blad Verwijderen? getoond en weer gesloten";
+    }
+    if (await exists(".sheet")) throw new Error("een wijziging opende het blad om toe te voegen");
+    const said = await b.ev(`document.querySelector(".asked")?.innerText ?? ""`);
+    await type("");
+    if (said.includes("Werk Onefold op je pc bij")) return "de pc is ouder: de gsm vraagt om bij te werken";
+    // De pc stuurde intussen al een kopie zonder de testactiviteit: dan valt hier niets te kiezen.
+    if (said.includes("Ik vind geen")) return "niet te zien: de kopie is al vernieuwd";
+    throw new Error("onverwachte melding: " + said.slice(0, 120));
+  });
+
   await step("Gsm: een vraag krijgt een antwoord uit de kopie, zonder iets te versturen", async () => {
     await b.send("Network.enable");
     await type("wat heb ik morgen?");
