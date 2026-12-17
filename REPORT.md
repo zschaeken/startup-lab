@@ -13,6 +13,21 @@ Format:
 
 ---
 
+## 2026-12-17: Full test round as a user, the iPhone home screen icon, and small fixes from it
+- Zjef asked: test the app and the site like a user, check that things come through, improve what you find, fix the logo on an Apple home screen (wrong size), then go on with step 3.
+- Tested, all pass: `npm test` (96 and 10), `npm run check` (0 errors), `check:phone` (13 steps), `check:demo` (43 steps, one new), `check-app.mjs` in a test copy of the installed 0.2.1 (Rust and WebView: activity, note, sjabloon, drags, saved after reload). Live site: every page and file 200, both downloads answer with the sizes of release v0.2.1, `/api/reis/zoek` answers, unknown and unauthorised `/api/gsm/` requests are refused.
+- Live end to end (test copy of the installed app with the test database, the live Worker, a headless Edge as the phone on the real page): pair, the copy reaches the phone in 3 s, "Onefoldtest morgen 15u-16u" shows as "Van je gsm" on the PC after 52 s (the minute tick) and is in the database, undo removes it, the phone shows "Staat in je agenda", a question is answered from the copy, unpair, the phone is back on the pairing screen. That script is now `src/app/scripts/check-live.mjs`.
+- Home screen icon (the bug): `icon-256.png` is a rounded tile with a see-through edge. iOS paints that edge black and cuts its own corners, so the orange tile looked too small. New `apple-touch-icon.png` (180 px) fills the whole square without own corners, made from `site/logo.svg` by `src/app/scripts/phone-icons.mjs`. Same for Android: `icon-maskable-512.png` with `"purpose": "maskable"` in the manifest (the number stays inside the safe circle of 80%). The download page got an `apple-touch-icon.png` too. Service worker `onefold-gsm-8`. An iPhone keeps the old picture: remove Onefold from the home screen, add it again and pair again to see the new one.
+- Found by using it, and fixed:
+  - Ctrl K: the row "Toevoegen" was cut off ("15:00 t..."), now it wraps. A question or a change ("wat heb ik morgen", "verwijder training") said "Niets gevonden.", now a line says what does work there.
+  - Download page: the card "Van jou alleen" still said "geen server van ons", which is no longer true with the Openbaar vervoer card and the phone. Three new cards for what was built since 0.2: Ook op je gsm, Openbaar vervoer, Examens en blokken (nine cards, three rows).
+  - Security headers for the files Cloudflare serves (`site/_headers`): `nosniff`, no framing, a referrer policy, and a Content-Security-Policy on `/gsm/` (only own files, only our own server). The phone app keeps the key of the pairing, so a script from elsewhere must not run there. `check:phone` reads the same file, serves the headers and fails on a blocked file.
+- Found, not changed (Zjef decides): a quick add keeps the small first letter ("tandarts"); the PC does not answer questions in Ctrl K like the phone does; an unknown address on the site gives a bare "Niet gevonden"; no HSTS header.
+- Not live yet: the icon, the page and the headers need a deploy (Zjef's yes). The Ctrl K fixes come with the next build of the app.
+- Files: `src/app/scripts/phone-icons.mjs` (new), `check-live.mjs` (new), `check-phone.mjs`, `check-demo.mjs`, `src/app/src/phone/index.html`, `public/manifest.webmanifest`, `public/sw.js`, `public/apple-touch-icon.png`, `public/icon-maskable-512.png`, `src/app/src/lib/StartPage.svelte`, `site/index.html`, `site/_headers` (new), `site/apple-touch-icon.png`, `site/gsm/`, `CLAUDE.md`, `REPORT.md`.
+
+---
+
 ## 2026-12-15: Phone questions: defects from Zjef's real test, plus a hunt with 90 sentences
 - Zjef's test on his iPhone: "whats next" worked (he wants it as a quick option), "wat is mijn volgende activiteit" searched for "activiteit", and "verwijder data engineering van morgen" was offered as a new activity (he did not add it).
 - Fixed:

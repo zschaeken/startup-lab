@@ -18,6 +18,7 @@ import { derivePairing, openJson, randomBytes, sealJson, sha256Hex, toB64url } f
 import { checkCommand } from "../src/lib/phone/command.ts";
 
 const SITE = fileURLToPath(new URL("../../../site/gsm/", import.meta.url));
+const HEADERS_FILE = fileURLToPath(new URL("../../../site/_headers", import.meta.url));
 const SHOTS = process.argv[2] ?? join(tmpdir(), "onefold-phone");
 const PORT = 4176;
 const HOST = `http://127.0.0.1:${PORT}`;
@@ -28,6 +29,31 @@ if (!existsSync(join(SITE, "index.html"))) {
   process.exit(1);
 }
 mkdirSync(SHOTS, { recursive: true });
+
+// ---- De koppen uit site/_headers, zoals Cloudflare ze op bestanden zet ----
+// Zo faalt deze test al als een regel (bv. de Content-Security-Policy) de gsm-app zou breken.
+// Het bestand kent blokken: een pad (met * op het einde voor "alles hieronder") en ingesprongen koppen.
+function readHeaderRules() {
+  const rules = [];
+  for (const line of readFileSync(HEADERS_FILE, "utf8").split(/\r?\n/)) {
+    if (!line.trim() || line.trim().startsWith("#")) continue;
+    if (!/^\s/.test(line)) rules.push({ path: line.trim(), headers: {} });
+    else if (rules.length) {
+      const colon = line.indexOf(":");
+      rules.at(-1).headers[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
+    }
+  }
+  return rules;
+}
+const HEADER_RULES = readHeaderRules();
+function headersFor(pathname) {
+  const found = {};
+  for (const rule of HEADER_RULES) {
+    const match = rule.path.endsWith("*") ? pathname.startsWith(rule.path.slice(0, -1)) : pathname === rule.path;
+    if (match) Object.assign(found, rule.headers);
+  }
+  return found;
+}
 
 // ---- De server: bestanden en de echte Worker ----
 const env = { DB: fakeD1() };
@@ -57,7 +83,7 @@ const server = createServer(async (req, res) => {
   const relative = url.pathname.replace(/^\/gsm\//, "") || "index.html";
   const file = normalize(join(SITE, relative));
   if (!url.pathname.startsWith("/gsm/") || !file.startsWith(normalize(SITE)) || !existsSync(file)) return res.writeHead(404).end();
-  res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream" });
+  res.writeHead(200, { "Content-Type": TYPES[extname(file)] ?? "application/octet-stream", ...headersFor(url.pathname) });
   res.end(readFileSync(file));
 });
 await new Promise((resolve) => server.listen(PORT, "127.0.0.1", resolve));
@@ -151,7 +177,7 @@ await b.send("Network.enable");
 const scheme = (value) => b.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] });
 await scheme("light");
 await b.send("Page.addScriptToEvaluateOnNewDocument", {
-  source: `window.__errs = []; addEventListener("error", (e) => __errs.push(String(e.message))); addEventListener("unhandledrejection", (e) => __errs.push("rejection: " + String(e.reason)));`,
+  source: `window.__errs = []; addEventListener("error", (e) => __errs.push(String(e.message))); addEventListener("unhandledrejection", (e) => __errs.push("rejection: " + String(e.reason))); addEventListener("securitypolicyviolation", (e) => __errs.push("geblokkeerd door de Content-Security-Policy: " + e.violatedDirective + " " + e.blockedURI));`,
 });
 
 const text = (sel) => b.ev(`document.querySelector(${q(sel)})?.innerText ?? ""`);
@@ -190,6 +216,10 @@ try {
     await go("/gsm/", ".pair");
     expect(await has(".pair", "Koppellink"), "geen veld voor de koppellink");
     expect(calls.length === 0, "de app vroeg iets zonder koppeling: " + calls.join(", "));
+    // De pagina krijgt de regels uit site/_headers mee. Zonder deze controle zou een typfout in
+    // dat bestand de beveiliging stil uitzetten, en de test bleef groen.
+    const policy = (await fetch(`${HOST}/gsm/`)).headers.get("content-security-policy") ?? "";
+    expect(policy.includes("script-src 'self'") && policy.includes("connect-src 'self'"), "de gsm-pagina heeft geen Content-Security-Policy: " + policy);
     await shot("gsm-1-koppelen-licht");
   });
 

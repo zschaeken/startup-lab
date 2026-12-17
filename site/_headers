@@ -1,0 +1,14 @@
+# Extra beveiliging voor de bestanden die Cloudflare zelf serveert (niet voor /api/, dat is de Worker).
+# Dit bestand gaat zelf niet online: Cloudflare leest het en past de regels toe.
+# npm run check:phone leest dit bestand ook, zodat een regel die de gsm-app breekt daar al faalt.
+
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+
+# De gsm-app bewaart de sleutel van de koppeling. Daarom mag die pagina alleen eigen bestanden
+# laden en alleen met onze eigen server praten. Een ingevoegd script van elders draait dan niet.
+# style-src heeft 'unsafe-inline' nodig: Svelte zet stijlen op elementen zelf.
+/gsm/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'

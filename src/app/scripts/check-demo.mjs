@@ -366,6 +366,21 @@ try {
     expect(await has(".undo-row, [role=status]", "Toegevoegd"), "geen melding Toegevoegd");
   });
 
+  await step("Zoekbalk: de regel Toevoegen is helemaal te lezen, een vraag of wijziging krijgt uitleg", async () => {
+    await fill(".search input", "tandarts morgen 15u");
+    await sleep(500);
+    const cut = await b.ev(`(() => { const el = document.querySelector(".results .result.quick .result-name"); return !el || el.scrollWidth > el.clientWidth + 1; })()`);
+    expect(!cut, "de regel Toevoegen wordt afgeknipt");
+    expect(await has(".results .result.quick", "15:00 tot 16:00"), "het einduur staat niet in de regel Toevoegen");
+    await fill(".search input", "verwijder training");
+    await sleep(400);
+    expect(await has(".results .menu-note", "in de Agenda"), "geen uitleg bij een wijziging: " + (await b.ev(`document.querySelector(".results")?.innerText`)));
+    await fill(".search input", "wat heb ik morgen");
+    await sleep(400);
+    expect(await has(".results .menu-note", "Zoek op een woord"), "geen uitleg bij een vraag: " + (await b.ev(`document.querySelector(".results")?.innerText`)));
+    await fill(".search input", "");
+  });
+
   await step("Instellingen: accentkleur, tekstgrootte, back-up en export", async () => {
     await clickOn(".sidebar button, nav button, aside button", "Instellingen", 900);
     await clickOn(".settings nav button, .settings button", "Weergave", 600);

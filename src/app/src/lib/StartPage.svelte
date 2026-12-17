@@ -42,7 +42,7 @@
   } from "./start.ts";
   import { COLOR_HEX, logoColor, textOn } from "./tone.ts";
   import { ago, newsSlot, pickNews } from "./news.ts";
-  import { parseQuickAdd, quickText, type QuickAdd } from "./quickadd.ts";
+  import { isChange, isQuestion, parseQuickAdd, quickText, type QuickAdd } from "./quickadd.ts";
   import {
     MAX_TASKS,
     MAX_TASK_TEXT,
@@ -318,6 +318,14 @@
   ]);
 
   const GROUP_TITLES: Record<Hit["type"], string> = { quick: "Toevoegen", link: "Links", item: "Agenda", action: "Acties" };
+
+  // Niets gevonden is een doodlopend straatje voor wie een zin typt zoals op de gsm ("verwijder
+  // training", "wat heb ik morgen"). Dan zegt de regel wat hier wel kan.
+  const emptyNote = $derived.by(() => {
+    if (isChange(query)) return "Aanpassen of verwijderen doe je in de Agenda: klik daar op het blok.";
+    if (isQuestion(query, today)) return "Zoek op een woord, bv. training. Iets toevoegen kan ook: tandarts morgen 15u.";
+    return "Niets gevonden.";
+  });
 
   // Ctrl K (in +page.svelte) telt searchRequest op. Bij het openen van Start telt de stand
   // van dat moment niet mee, anders kreeg de balk de focus bij elke wissel naar Start.
@@ -1361,6 +1369,7 @@
               {/if}
               <button
                 class="result"
+                class:quick={hit.type === "quick"}
                 class:active={index === active}
                 id="hit-{index}"
                 role="option"
@@ -1387,7 +1396,7 @@
                 {/if}
               </button>
             {:else}
-              <p class="menu-note">Niets gevonden.</p>
+              <p class="menu-note">{emptyNote}</p>
             {/each}
           </div>
         {/if}
@@ -2338,6 +2347,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* De regel Toevoegen is een hele zin (naam, dag, uren): die mag op twee regels, anders viel
+     het einduur weg achter drie puntjes. */
+  .result.quick .result-name {
+    white-space: normal;
+    line-height: 1.3;
   }
 
   .result-group,
