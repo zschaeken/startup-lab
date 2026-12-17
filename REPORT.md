@@ -13,6 +13,17 @@ Format:
 
 ---
 
+## 2026-12-17: New build installed (step 3 on the PC) and step 3 tried for real, live
+- What: `npm run tauri build` after Zjef's yes (5 min 47 s, exe 6,38 MB, setup 2,51 MB, still version 0.2.1: a local build of branch `feat/ideas-1-2` at `ef31392`, no release), then `scripts\install-local.cmd` through `explorer.exe` after his yes. The log has no "LET OP", the installed program has the size and time of the build (13:11), the app started. His database goes to schema version 15 at that start; the copy from before is in `Documents\Onefold-backup`.
+- Live end to end with `scripts/check-live.mjs`, now with real changes (test copy of the installed build with the test database, the live Worker, a headless Edge as the phone), 17 steps pass: pair, add "Onefoldtest", "verplaats Onefoldtest naar 18u" (sheet, one tap, on the PC after 55 s, the bar's "Ongedaan maken" puts the hour back through `phone_undo`), the phone gets the copy with the old hour again, "verwijder Onefoldtest morgen" (in the prullenbak on the PC, the phone says so), "Ongedaan maken" in the phone's list brings it back on the same hour, delete once more to clean up, a question, unpair.
+- After the test: the test copy is stopped (Zjef's own app keeps running), the server holds only Zjef's own pairing of 2026-12-15 and 0 commands.
+- Said wrong earlier and corrected to Zjef: the new build cannot be tried before installing, because starting `src\target\release\hub-app.exe` re-registers the task "Onefold bijwerken".
+- Not checked: Zjef's real iPhone with his real agenda, a lesson from a linked agenda ("gaat niet door") in the real app (covered by the Rust tests and `check:phone`).
+- Files: `src/app/scripts/check-live.mjs`, `CLAUDE.md`, `REPORT.md`.
+- Next: Zjef tries it on his phone. Then part 2 (AI as an opt-in), which needs his choices first.
+
+---
+
 ## 2026-12-17: Deployed: phone app with step 3, the home screen icon, the new page and the headers
 - What: `npx wrangler@4 deploy` after Zjef's yes (commit `f97a6df`). The known cron error 10063 again, the rest went through.
 - Seen live: service worker `onefold-gsm-9`, `/gsm/apple-touch-icon.png` and `/gsm/icon-maskable-512.png` answer 200, the Content-Security-Policy and the other headers are on `/gsm/` and on the page, the page has the card "Ook op je gsm".

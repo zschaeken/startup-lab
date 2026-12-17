@@ -4,7 +4,8 @@
 // Vooraf: start de geinstalleerde app vanuit Claude (Git Bash) met een eigen browsermap en poort
 // 9335, zoals in de kop van check-app.mjs. Zo gebruikt ze de testdatabase, niet de echte gegevens.
 // Het script koppelt een onzichtbare Edge als gsm, voegt "Onefoldtest" toe, wacht op de balk
-// "Van je gsm" op de pc, maakt dat ongedaan, stelt een vraag en ontkoppelt weer.
+// "Van je gsm" op de pc, verplaatst en verwijdert ze vanaf de gsm (met ongedaan maken aan beide
+// kanten), stelt een vraag en ontkoppelt weer. Duurt tot acht minuten: de pc haalt per minuut op.
 // Het drukt nooit inhoud van de agenda af: alleen of iets er is, en hoe lang het duurde.
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
@@ -80,6 +81,22 @@ const until = async (check, seconds, every = 1000) => {
   return null;
 };
 
+// De testactiviteit in de database van de pc: hoe vaak ze er staat, en haar beginuur.
+const alive = () => row(`SELECT COUNT(*) AS n FROM activities WHERE title = '${TITLE}' AND deleted_at IS NULL`).n;
+const startOf = () => row(`SELECT start_at AS s FROM activities WHERE title = '${TITLE}' AND deleted_at IS NULL`)?.s ?? "";
+// Kleine letters: de kop van het blad staat door de opmaak in hoofdletters.
+const label = () => b.ev(`(document.querySelector(".sheet .label")?.innerText ?? "").toLowerCase()`);
+const said = () => b.ev(`document.querySelector(".asked")?.innerText ?? ""`);
+// De gsm haalt nieuws op als de pagina opent: herladen tot het er is.
+const phoneUntil = (check, seconds) =>
+  until(async () => {
+    await go(`${SITE}/gsm/`, ".phone .top");
+    await sleep(1200);
+    return check();
+  }, seconds, 6000);
+
+// Het beginuur van de testactiviteit voor de gsm er iets aan veranderde.
+let original = "";
 let paired = false;
 try {
   await step("Pc: venster Gsm koppelen via Ctrl K, QR-code van de echte server", async () => {
@@ -135,13 +152,8 @@ try {
   await step("Pc: de balk Van je gsm verschijnt, de activiteit staat in de database", async () => {
     const took = await until(() => pcHas(".undo-row", `Van je gsm: ${TITLE}`), 130, 500);
     if (took === null) throw new Error("geen balk binnen 130 s");
-    const saved = row(`SELECT COUNT(*) AS n FROM activities WHERE title = '${TITLE}' AND deleted_at IS NULL`).n;
-    if (saved !== 1) throw new Error(`de activiteit staat ${saved} keer in de database`);
-    // Meteen weer weg: de testdatabase blijft schoon. De balk blijft maar zes seconden.
-    await pcClick(".undo-row button", "Ongedaan maken", 1500);
-    const left = row(`SELECT COUNT(*) AS n FROM activities WHERE title = '${TITLE}' AND deleted_at IS NULL`).n;
-    if (left !== 0) throw new Error("Ongedaan maken haalde de activiteit niet weg");
-    return `na ${took.toFixed(0)} s, en ongedaan gemaakt`;
+    if (alive() !== 1) throw new Error(`de activiteit staat ${alive()} keer in de database`);
+    return `na ${took.toFixed(0)} s`;
   });
 
   await step("Gsm: de status wordt Staat in je agenda", async () => {
@@ -154,25 +166,75 @@ try {
     return `na ${took.toFixed(0)} s`;
   });
 
-  // Stap 3: iets aanpassen. Een pc die dat nog niet kan (0.2.1) zegt de gsm dat je moet bijwerken,
-  // een nieuwere pc krijgt het blad. We tikken nooit op het blad: er wordt hier niets veranderd.
-  await step(`Gsm: "verwijder ${TITLE} morgen" past bij wat de pc kan, zonder iets te versturen`, async () => {
+  // ---- Stap 3: verplaatsen, verwijderen en ongedaan maken, echt uitgevoerd op de testdatabase ----
+  // Vraagt een pc met stap 3. Elke opdracht wacht op de ronde van de minuut, dus dit duurt even.
+
+  await step(`Gsm: "verplaats ${TITLE} naar 18u" toont het blad, een tik verstuurt`, async () => {
+    original = startOf();
+    await type(`verplaats ${TITLE} naar 18u`);
+    await tap("button.send", "Verder", 800);
+    if ((await said()).includes("Werk Onefold op je pc bij")) throw new Error("deze pc kan stap 3 nog niet: installeer eerst de nieuwe versie");
+    if (!(await label()).includes("verplaatsen?")) throw new Error("geen blad Verplaatsen?: " + (await said()));
+    if (!(await has(".sheet dd", "18:00 tot 19:00"))) throw new Error("het blad toont het nieuwe uur niet");
+    await tap(".sheet .btn.primary", "Verplaatsen", 1500);
+  });
+
+  await step("Pc: de verplaatsing komt aan, en Ongedaan maken in de balk zet het uur terug", async () => {
+    const took = await until(() => pcHas(".undo-row", `Van je gsm: ${TITLE} verplaatst naar`), 130, 500);
+    if (took === null) throw new Error("geen balk voor de verplaatsing binnen 130 s");
+    if (startOf() === original) throw new Error("het uur in de database is niet veranderd");
+    await pcClick(".undo-row button", "Ongedaan maken", 1500);
+    if (startOf() !== original) throw new Error("Ongedaan maken op de pc zette het uur niet terug");
+    return `na ${took.toFixed(0)} s`;
+  });
+
+  await step("Gsm: de kopie kent het oude uur weer", async () => {
+    const took = await phoneUntil(async () => {
+      await type(`wanneer is ${TITLE}`);
+      await tap("button.send", "Verder", 600);
+      const back = await has(".answer", "15:00");
+      await type("");
+      return back;
+    }, 130);
+    if (took === null) throw new Error("de gsm kreeg de kopie met 15:00 niet binnen 130 s");
+    return `na ${took.toFixed(0)} s`;
+  });
+
+  await step(`Gsm: "verwijder ${TITLE} morgen" toont het blad, een tik verstuurt`, async () => {
     await type(`verwijder ${TITLE} morgen`);
     await tap("button.send", "Verder", 800);
-    // Kleine letters: de kop van het blad staat door de opmaak in hoofdletters.
-    const label = await b.ev(`(document.querySelector(".sheet .label")?.innerText ?? "").toLowerCase()`);
-    if (label.includes("verwijderen?")) {
-      await tap(".sheet .btn", "Aanpassen", 500);
-      await type("");
-      return "de pc kan het: blad Verwijderen? getoond en weer gesloten";
-    }
-    if (await exists(".sheet")) throw new Error("een wijziging opende het blad om toe te voegen");
-    const said = await b.ev(`document.querySelector(".asked")?.innerText ?? ""`);
-    await type("");
-    if (said.includes("Werk Onefold op je pc bij")) return "de pc is ouder: de gsm vraagt om bij te werken";
-    // De pc stuurde intussen al een kopie zonder de testactiviteit: dan valt hier niets te kiezen.
-    if (said.includes("Ik vind geen")) return "niet te zien: de kopie is al vernieuwd";
-    throw new Error("onverwachte melding: " + said.slice(0, 120));
+    if (!(await label()).includes("verwijderen?")) throw new Error("geen blad Verwijderen?: " + (await said()));
+    await tap(".sheet .btn.primary", "Verwijderen", 1500);
+  });
+
+  await step("Pc: de activiteit ligt in de prullenbak, de gsm zegt het ook", async () => {
+    const took = await until(async () => alive() === 0, 130, 500);
+    if (took === null) throw new Error("de activiteit is niet verwijderd binnen 130 s");
+    const told = await phoneUntil(() => has(".recent .status", "Ligt in de prullenbak"), 90);
+    if (told === null) throw new Error("de gsm kreeg het bewijs niet");
+    return `na ${took.toFixed(0)} s`;
+  });
+
+  await step("Gsm: Ongedaan maken in de lijst haalt de activiteit terug op de pc", async () => {
+    await tap("button.recent", "", 600);
+    await tap(".sheet .item .undo", "Ongedaan maken", 1200);
+    const took = await until(async () => alive() === 1, 130, 500);
+    if (took === null) throw new Error("de activiteit kwam niet terug binnen 130 s");
+    if (startOf() !== original) throw new Error("de activiteit kwam terug op een ander uur");
+    const told = await phoneUntil(() => has(".recent .status", "Ongedaan gemaakt"), 90);
+    if (told === null) throw new Error("de gsm kreeg geen Ongedaan gemaakt");
+    return `na ${took.toFixed(0)} s`;
+  });
+
+  // Opruimen langs dezelfde weg: zo blijft de testdatabase schoon.
+  await step("Gsm: nog eens verwijderen, de testactiviteit is weer weg", async () => {
+    await type(`verwijder ${TITLE} morgen`);
+    await tap("button.send", "Verder", 800);
+    if (!(await label()).includes("verwijderen?")) throw new Error("geen blad Verwijderen?: " + (await said()));
+    await tap(".sheet .btn.primary", "Verwijderen", 1500);
+    const took = await until(async () => alive() === 0, 130, 500);
+    if (took === null) throw new Error("de activiteit is niet verwijderd binnen 130 s");
+    return `na ${took.toFixed(0)} s`;
   });
 
   await step("Gsm: een vraag krijgt een antwoord uit de kopie, zonder iets te versturen", async () => {
