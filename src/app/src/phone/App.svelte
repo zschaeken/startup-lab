@@ -9,13 +9,15 @@
   import { ApiError } from "./api.ts";
   import { load, save, wipe, type OutboxItem, type Saved, type StoredPairing } from "./store.ts";
   import { derivePairing, openJson, randomBytes, sealJson, secretFromLink, toB64url } from "../lib/phone/crypto.ts";
-  import { MAX_COMMAND_BYTES, WHY_TEXT, addCommand, checkReceipt, checkSnapshot } from "../lib/phone/command.ts";
+  import { MAX_COMMAND_BYTES, WHY_TEXT, addCommand, changeCommand, checkReceipt, checkSnapshot, undoCommand, type Command } from "../lib/phone/command.ts";
+  import { DONE_TEXT, changeWhen, type Change } from "../lib/phone/change.ts";
   import { sheetDay, sheetHours, sheetName } from "../lib/phone/sheet.ts";
   import { dateText } from "../lib/format.ts";
   import type { QuickAdd } from "../lib/quickadd.ts";
 
   // Onefold op je gsm (decision 0019). De gsm stuurt niets zonder een tik: typen, lezen en het
-  // blad openen gebeuren allemaal hier. Pas "Toevoegen" maakt een opdracht en verstuurt ze.
+  // blad openen gebeuren allemaal hier. Pas de knop op het blad ("Toevoegen", "Verplaatsen",
+  // "Verwijderen") of "Ongedaan maken" in de lijst maakt een opdracht en verstuurt ze.
 
   const THEME_KEY = "onefold-gsm-theme";
   // Zolang er een opdracht wacht en de app te zien is: om de tien seconden het antwoord vragen.
@@ -32,6 +34,8 @@
   let pairProblem = $state<string | null>(null);
   let pairing = $state(false);
   let sheet = $state<{ quick: QuickAdd; text: string } | null>(null);
+  // Het blad voor een wijziging (stap 3): een blok verplaatsen, verwijderen of schrappen.
+  let changing = $state<{ change: Change; text: string } | null>(null);
   let settingsOpen = $state(false);
   let historyOpen = $state(false);
   let composer = $state<{ focus: () => void }>();
@@ -66,14 +70,24 @@
   const today = $derived(dateText(now));
   const templates = $derived(saved.snapshot?.templates ?? []);
   // Wat je toevoegde, de nieuwste eerst. Het beginscherm toont alleen de eerste, het blad alles.
+  // Alleen als de pc het kan (hij zegt dat in de kopie): een oudere pc kent "undo" niet.
+  const canUndo = $derived(saved.snapshot?.kinds.includes("undo") ?? false);
+  // "Ongedaan maken" is ook een opdracht in het postvak, maar geen eigen regel: ze hoort bij de
+  // regel die ze terugdraait.
   const rows = $derived<Row[]>(
-    saved.outbox.map((entry) => ({
-      id: entry.id,
-      state: entry.state,
-      name: sheetName(entry.quick, templates),
-      when: `${sheetDay(entry.quick, today)} · ${sheetHours(entry.quick, now)}`,
-      status: statusText(entry),
-    })),
+    saved.outbox
+      .filter((entry) => !entry.undoOf)
+      .map((entry) => {
+        const undo = saved.outbox.find((other) => other.undoOf === entry.id);
+        return {
+          id: entry.id,
+          state: undo?.state === "done" ? "undone" : undo && undo.state !== "failed" ? "waiting" : entry.state,
+          name: entry.change ? entry.change.block.title : entry.quick ? sheetName(entry.quick, templates) : entry.text,
+          when: entry.change ? changeWhen(entry.change) : entry.quick ? `${sheetDay(entry.quick, today)} · ${sheetHours(entry.quick, now)}` : "",
+          status: statusText(entry, undo),
+          canUndo: entry.state === "done" && !undo && canUndo,
+        };
+      }),
   );
   const latest = $derived(rows[0]);
 
@@ -126,6 +140,8 @@
     saved = { pairing: null, snapshot: null, outbox: [], receiptSeq: 0 };
     settingsOpen = false;
     historyOpen = false;
+    sheet = null;
+    changing = null;
     pairProblem = message;
   }
 
@@ -219,22 +235,39 @@
     return flushing;
   }
 
-  async function add(quick: QuickAdd, text: string) {
+  /** Versleutelt een opdracht, zet ze in het postvak en probeert ze meteen te versturen. */
+  async function queue(command: Command, about: Pick<OutboxItem, "quick" | "change" | "undoOf">) {
     const pair = saved.pairing;
     if (!pair) return;
-    sheet = null;
-    draft = "";
-    const id = crypto.randomUUID();
-    const made = new Date();
-    const command = addCommand(quick, text, id, made);
-    const blob = await sealJson(pair.key, pair.id, "cmd", id, command);
+    const blob = await sealJson(pair.key, pair.id, "cmd", command.id, command);
     if (blob.length > MAX_COMMAND_BYTES * 1.4) return;
-    const entry: OutboxItem = { id, quick, text, blob, made: command.made, state: "saved" };
+    const entry: OutboxItem = { id: command.id, ...about, text: command.text, blob, made: command.made, state: "saved" };
     saved.outbox = trim([entry, ...saved.outbox]);
     await save("outbox", saved.outbox);
     lastSent = Date.now();
     await flush();
     planPoll();
+  }
+
+  async function add(quick: QuickAdd, text: string) {
+    sheet = null;
+    draft = "";
+    await queue(addCommand(quick, text, crypto.randomUUID(), new Date()), { quick });
+  }
+
+  /** De knop op het blad van een wijziging: nu pas gaat ze naar de pc. */
+  async function sendChange(change: Change, text: string) {
+    changing = null;
+    draft = "";
+    await queue(changeCommand(change.kind, change.block, change.to, text, crypto.randomUUID(), new Date()), { change });
+  }
+
+  /** "Ongedaan maken" in de lijst: de pc draait die opdracht terug en zegt of het lukte. */
+  async function sendUndo(id: string) {
+    const entry = saved.outbox.find((item) => item.id === id);
+    // Een keer is genoeg: een tweede tik mag geen tweede opdracht maken.
+    if (!entry || entry.state !== "done" || saved.outbox.some((item) => item.undoOf === id)) return;
+    await queue(undoCommand(id, crypto.randomUUID(), new Date()), { undoOf: id });
   }
 
   /** Oude afgehandelde opdrachten weg: de lijst toont wat net gebeurde, geen archief. */
@@ -255,10 +288,13 @@
     await forget(null);
   }
 
-  function statusText(entry: OutboxItem): string {
+  function statusText(entry: OutboxItem, undo?: OutboxItem): string {
+    if (undo?.state === "done") return "Ongedaan gemaakt";
+    if (undo?.state === "failed") return `Ongedaan maken lukte niet. ${WHY_TEXT[undo.why ?? "invalid"]}`;
+    if (undo) return "Ongedaan maken: wacht op je pc";
     if (entry.state === "saved") return "Bewaard op je gsm. Ik verstuur het zodra je internet hebt.";
     if (entry.state === "waiting") return "Wacht op je pc";
-    if (entry.state === "done") return "Staat in je agenda";
+    if (entry.state === "done") return entry.change ? DONE_TEXT[entry.change.kind] : "Staat in je agenda";
     return entry.why ? WHY_TEXT[entry.why] : WHY_TEXT.invalid;
   }
 
@@ -333,6 +369,7 @@
         {templates}
         snapshot={saved.snapshot}
         onready={(quick, text) => (sheet = { quick, text })}
+        onchange={(change, text) => (changing = { change, text })}
       />
     </div>
 
@@ -340,7 +377,7 @@
     {#if latest && !answering}
       <button class="recent" data-state={latest.state} onclick={() => (historyOpen = true)}>
         <span class="caption">
-          Laatst toegevoegd
+          {saved.outbox.find((entry) => entry.id === latest.id)?.change ? "Laatst aangepast" : "Laatst toegevoegd"}
           <span class="all">{rows.length > 1 ? `Alle ${rows.length}` : "Bekijk"}</span>
         </span>
         <span class="row">
@@ -363,6 +400,7 @@
       agenda={saved.snapshot?.agenda ?? null}
       {now}
       onadd={add}
+      onchange={sendChange}
       onedit={() => {
         sheet = null;
         composer?.focus();
@@ -370,8 +408,24 @@
     />
   {/if}
 
+  {#if changing}
+    <Confirm
+      change={changing.change}
+      text={changing.text}
+      {templates}
+      agenda={saved.snapshot?.agenda ?? null}
+      {now}
+      onadd={add}
+      onchange={sendChange}
+      onedit={() => {
+        changing = null;
+        composer?.focus();
+      }}
+    />
+  {/if}
+
   {#if historyOpen}
-    <History {rows} onclose={() => (historyOpen = false)} />
+    <History {rows} onundo={sendUndo} onclose={() => (historyOpen = false)} />
   {/if}
 
   {#if settingsOpen}

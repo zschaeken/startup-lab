@@ -7,7 +7,8 @@
 //!
 //! De pc blijft de baas: hij kijkt elke opdracht opnieuw na (dezelfde regels als
 //! `src/app/src/lib/phone/command.ts`) en voert er geen enkele twee keer uit (tabel
-//! `phone_commands`). De kopie bevat de sjablonen en, sinds stap 2, de blokken en deadlines van
+//! `phone_commands`). Sinds stap 3 kan de gsm ook een blok verplaatsen, verwijderen of schrappen:
+//! de pc doet dat alleen als het blok nog is wat de gsm zag, en onthoudt hoe hij het terugdraait. De kopie bevat de sjablonen en, sinds stap 2, de blokken en deadlines van
 //! een week terug tot zeven weken vooruit, zodat de gsm zelf vragen beantwoordt. Nooit links van
 //! agenda's, notities, docenten of iets anders.
 
@@ -22,6 +23,7 @@ use serde_json::{Value, json};
 use crate::activities::{self, ActivityInput};
 use crate::crypto::{self, BlobKind, Pairing};
 use crate::fetch;
+use crate::model::EventTime;
 use crate::store::{self, Store};
 use crate::week::{self, WeekItem};
 
@@ -30,7 +32,7 @@ const API: &str = "https://onefold.zschaeken.com/api/gsm";
 const LINK: &str = "https://onefold.zschaeken.com/gsm/#k=";
 pub const MAX_PHONES: usize = 3;
 /// Wat deze versie van de pc kan. De gsm biedt alleen dat aan.
-const KINDS: &[&str] = &["add"];
+const KINDS: &[&str] = &["add", "move", "delete", "cancel", "undo"];
 const KNOWN_KINDS: &[&str] = &["add", "move", "delete", "cancel", "undo"];
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// 50 opdrachten van 4 kB in base64url, met wat ruimte.
@@ -41,6 +43,8 @@ const OLD_DAYS: i64 = 30;
 /// Uitgevoerde opdrachten onthouden we langer dan de Worker ze bewaart: zo komt er nooit een terug.
 const KEEP_DAYS: i64 = 60;
 const MAX_TITLE: usize = 120;
+/// De sleutel van een blok ("feed:Outlook:...", "activity:12").
+const MAX_KEY: usize = 300;
 const MAX_TEXT: usize = 300;
 const MAX_NAME: usize = 40;
 /// Hoogstens zoveel bewijzen in één aanvraag (grens van de Worker).
@@ -118,10 +122,15 @@ pub struct PhoneSync {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Arrived {
-    /// "doomsdag movie, wo 16 dec 16:00".
+    /// "doomsdag movie, wo 16 dec 16:00", of "Training verplaatst naar do 17 dec 19:00".
     pub summary: String,
-    /// Sleutels van de nieuwe activiteiten, voor "Ongedaan maken".
+    /// Sleutels van wat de opdracht maakte of aanraakte.
     pub keys: Vec<String>,
+    /// Welke gsm en welke opdracht: daarmee draait het venster ze terug (`undo_command`).
+    pub phone: String,
+    pub id: String,
+    /// False bij een opdracht die zelf iets terugdraaide: daar valt niets meer ongedaan te maken.
+    pub undoable: bool,
 }
 
 /// Een mislukte vraag aan de Worker.
@@ -387,12 +396,13 @@ fn sync_one<Tz: TimeZone>(
         if !store.claim_phone_command(&row.id, id, &stamp(now), &placeholder).map_err(|_| Stop::Failed)? {
             continue;
         }
-        let handled = handle(store, &pairing, id, blob, now, tz);
+        let handled = handle(store, &pairing, &row.id, id, blob, now, tz);
+        let undo = handled.undo.as_ref().map(Value::to_string);
         store
-            .finish_phone_command(&row.id, id, &handled.receipt.to_string(), handled.ok, &handled.summary)
+            .finish_phone_command(&row.id, id, &handled.receipt.to_string(), handled.ok, &handled.summary, undo.as_deref())
             .map_err(|_| Stop::Failed)?;
         if handled.ok {
-            arrived.push(Arrived { summary: handled.summary, keys: handled.keys });
+            arrived.push(Arrived { summary: handled.summary, keys: handled.keys, phone: row.id.clone(), id: id.to_string(), undoable: undo.is_some() });
         }
     }
 
@@ -530,6 +540,26 @@ struct Handled {
     ok: bool,
     summary: String,
     keys: Vec<String>,
+    /// Hoe de pc dit terugdraait (zie `run_undo`). None als er niets terug te draaien valt.
+    undo: Option<Value>,
+}
+
+/// Een nagekeken opdracht, klaar om uit te voeren.
+enum Command {
+    Add(ActivityInput),
+    Move { target: Target, date: String, start_time: String, end_time: String },
+    Delete(Target),
+    Cancel(Target),
+    /// Het id van de opdracht die terug moet.
+    Undo(String),
+}
+
+/// Welk blok de gsm bedoelt, en wat hij ervan zag in zijn kopie.
+struct Target {
+    key: String,
+    date: String,
+    /// "19:00", of leeg bij een hele dag.
+    start_time: String,
 }
 
 fn receipt_fail(id: &str, why: &str) -> Value {
@@ -537,7 +567,16 @@ fn receipt_fail(id: &str, why: &str) -> Value {
 }
 
 fn failed(id: &str, why: &'static str) -> Handled {
-    Handled { receipt: receipt_fail(id, why), ok: false, summary: format!("Niet toegevoegd: {}", why_text(why)), keys: Vec::new() }
+    Handled { receipt: receipt_fail(id, why), ok: false, summary: format!("Niet toegevoegd: {}", why_text(why)), keys: Vec::new(), undo: None }
+}
+
+/// Een wijziging die niet doorging. Er is dan niets veranderd in de agenda.
+fn refused(id: &str, why: &'static str) -> Handled {
+    Handled { receipt: receipt_fail(id, why), ok: false, summary: format!("Niet aangepast: {}", why_text(why)), keys: Vec::new(), undo: None }
+}
+
+fn done(id: &str, summary: String, keys: Vec<String>, undo: Option<Value>) -> Handled {
+    Handled { receipt: json!({ "v": 1, "of": id, "ok": true, "keys": keys }), ok: true, summary, keys, undo }
 }
 
 /// Dezelfde zinnen als `WHY_TEXT` in `command.ts`, kort voor de lijst in het venster.
@@ -551,7 +590,7 @@ fn why_text(why: &str) -> &'static str {
     }
 }
 
-fn handle<Tz: TimeZone>(store: &mut Store, pairing: &Pairing, id: &str, blob: &str, now: NaiveDateTime, tz: &Tz) -> Handled {
+fn handle<Tz: TimeZone>(store: &mut Store, pairing: &Pairing, phone: &str, id: &str, blob: &str, now: NaiveDateTime, tz: &Tz) -> Handled {
     let Ok(bytes) = crypto::b64url_decode(blob) else {
         return failed(id, "invalid");
     };
@@ -561,10 +600,19 @@ fn handle<Tz: TimeZone>(store: &mut Store, pairing: &Pairing, id: &str, blob: &s
     let Ok(value) = serde_json::from_slice::<Value>(&plain) else {
         return failed(id, "invalid");
     };
-    let add = match check_command(&value, id, now) {
-        Ok(add) => add,
-        Err(why) => return failed(id, why),
-    };
+    match check_command(&value, id, now) {
+        Ok(Command::Add(add)) => add_activity(store, id, &add, tz),
+        Ok(Command::Move { target, date, start_time, end_time }) => move_block(store, id, &target, &date, &start_time, &end_time, now.date(), tz),
+        Ok(Command::Delete(target)) => delete_block(store, id, &target, now.date(), tz),
+        Ok(Command::Cancel(target)) => cancel_block(store, id, &target, now.date(), tz),
+        Ok(Command::Undo(of)) => undo_from_phone(store, phone, id, &of),
+        // Bij een wijziging zegt de lijst "Niet aangepast", bij al de rest "Niet toegevoegd".
+        Err(why) if matches!(value["kind"].as_str(), Some("move" | "delete" | "cancel" | "undo")) => refused(id, why),
+        Err(why) => failed(id, why),
+    }
+}
+
+fn add_activity<Tz: TimeZone>(store: &mut Store, id: &str, add: &ActivityInput, tz: &Tz) -> Handled {
     let template = match add.template_id {
         Some(template_id) => match store.template(template_id) {
             Ok(template) => Some(template),
@@ -573,7 +621,7 @@ fn handle<Tz: TimeZone>(store: &mut Store, pairing: &Pairing, id: &str, blob: &s
         },
         None => None,
     };
-    let Ok((kind, planned)) = activities::plan_activities(&add, template.as_ref(), tz) else {
+    let Ok((kind, planned)) = activities::plan_activities(add, template.as_ref(), tz) else {
         return failed(id, "invalid");
     };
     let Ok(ids) = store.insert_activities(add.template_id, kind, &planned) else {
@@ -581,11 +629,163 @@ fn handle<Tz: TimeZone>(store: &mut Store, pairing: &Pairing, id: &str, blob: &s
     };
     let keys: Vec<String> = ids.into_iter().map(store::activity_item_key).collect();
     let name = planned.first().map(|activity| activity.title.as_str()).unwrap_or_default();
-    Handled {
-        receipt: json!({ "v": 1, "of": id, "ok": true, "keys": keys }),
-        ok: true,
-        summary: summary(name, &add.date, &add.start_time),
-        keys,
+    // Terugdraaien is de nieuwe activiteit in de prullenbak leggen.
+    let undo = json!({ "do": "trash", "items": keys });
+    done(id, summary(name, &add.date, &add.start_time), keys, Some(undo))
+}
+
+// ---- Wijzigingen (stap 3) ----
+
+/// Het blok zoals de agenda het nu toont op de dag die de gsm zag. Dezelfde weg als de kopie
+/// (`week::build_week`), zodat de pc precies vergelijkt met wat de gsm kreeg.
+fn shown_block<Tz: TimeZone>(store: &Store, target: &Target, today: NaiveDate, tz: &Tz) -> Result<Option<WeekItem>, String> {
+    let day = NaiveDate::parse_from_str(&target.date, "%Y-%m-%d").map_err(|_| "ongeldige datum".to_string())?;
+    let start = week::week_start(day);
+    let events = store.calendar_between(start, start + Days::new(7))?;
+    let colors = HashMap::new();
+    let view = week::build_week(start, today, &events, tz, &colors);
+    for shown in &view.days {
+        if shown.date != target.date {
+            continue;
+        }
+        if let Some(item) = shown.top.iter().chain(shown.timed.iter()).find(|item| item.item_key == target.key) {
+            return Ok(Some(item.clone()));
+        }
+    }
+    Ok(None)
+}
+
+/// Het doel van een wijziging, alleen als het nog is wat de gsm zag: zelfde dag en zelfde beginuur.
+/// Anders de reden voor het ontvangstbewijs, en dan verandert er niets.
+fn find_target<Tz: TimeZone>(store: &Store, target: &Target, today: NaiveDate, tz: &Tz) -> Result<WeekItem, &'static str> {
+    match shown_block(store, target, today, tz) {
+        Ok(Some(item)) if item.start_time.clone().unwrap_or_default() == target.start_time => Ok(item),
+        Ok(Some(_)) => Err("changed"),
+        // Niet meer op die dag: in de prullenbak of weg uit de bron, of intussen verplaatst.
+        Ok(None) => {
+            let gone = store.in_trash(&target.key).unwrap_or(false) || store.item_times(&target.key).is_err();
+            Err(if gone { "gone" } else { "changed" })
+        }
+        Err(_) => Err("invalid"),
+    }
+}
+
+/// Zelfde weg als `move_item` in het venster. Alleen een blok met begin en einde: een hele dag of
+/// een deadline verzet je op de pc zelf.
+#[allow(clippy::too_many_arguments)]
+fn move_block<Tz: TimeZone>(store: &Store, id: &str, target: &Target, date: &str, start_time: &str, end_time: &str, today: NaiveDate, tz: &Tz) -> Handled {
+    let item = match find_target(store, target, today, tz) {
+        Ok(item) => item,
+        Err(why) => return refused(id, why),
+    };
+    if item.is_deadline || item.end_time.is_none() {
+        return refused(id, "invalid");
+    }
+    let Ok((old_start, old_end)) = store.item_times(&target.key) else {
+        return refused(id, "gone");
+    };
+    let Ok((start, end)) = activities::plan_move(old_start, old_end, date, start_time, Some(end_time), tz) else {
+        return refused(id, "invalid");
+    };
+    if store.move_item(&target.key, start, end).is_err() {
+        return refused(id, "gone");
+    }
+    // Een les uit een agenda die nog op haar eigen uur stond, gaat terug naar de bron. Al het
+    // andere gaat terug naar het uur van voor deze opdracht.
+    let undo = if item.activity_id.is_none() && !item.moved {
+        json!({ "do": "reset", "item": target.key })
+    } else {
+        json!({ "do": "move", "item": target.key, "start": old_start.to_db_text(), "end": old_end.to_db_text() })
+    };
+    let to = when_text(date, start_time).unwrap_or_default();
+    done(id, format!("{} verplaatst naar {to}", item.title), vec![target.key.clone()], Some(undo))
+}
+
+/// Zelfde weg als `trash_item`: 30 dagen in de prullenbak. Alleen dit ene blok, nooit de reeks.
+fn delete_block<Tz: TimeZone>(store: &Store, id: &str, target: &Target, today: NaiveDate, tz: &Tz) -> Handled {
+    let item = match find_target(store, target, today, tz) {
+        Ok(item) => item,
+        Err(why) => return refused(id, why),
+    };
+    let Ok(keys) = store.trash_item(&target.key, false) else {
+        return refused(id, "gone");
+    };
+    let undo = json!({ "do": "restore", "items": keys });
+    done(id, format!("{} verwijderd, {}", item.title, when_text(&target.date, &target.start_time).unwrap_or_default()), keys, Some(undo))
+}
+
+/// Zelfde weg als `set_cancelled`: het blok blijft staan, doorstreept.
+fn cancel_block<Tz: TimeZone>(store: &Store, id: &str, target: &Target, today: NaiveDate, tz: &Tz) -> Handled {
+    let item = match find_target(store, target, today, tz) {
+        Ok(item) => item,
+        Err(why) => return refused(id, why),
+    };
+    // Stond het al op "gaat niet door", dan is het veranderd sinds de gsm keek. Niets doen: anders
+    // zou ongedaan maken iets terugzetten wat jij op de pc zelf schrapte.
+    if item.cancelled {
+        return refused(id, "changed");
+    }
+    if store.set_cancelled(&target.key, true).is_err() {
+        return refused(id, "invalid");
+    }
+    let undo = json!({ "do": "uncancel", "item": target.key });
+    let when = when_text(&target.date, &target.start_time).unwrap_or_default();
+    done(id, format!("{} gaat niet door, {when}", item.title), vec![target.key.clone()], Some(undo))
+}
+
+/// "Ongedaan maken" op de gsm: draait een eerdere opdracht van dezelfde gsm terug.
+fn undo_from_phone(store: &Store, phone: &str, id: &str, of: &str) -> Handled {
+    let Ok(found) = store.take_phone_undo(phone, of) else {
+        return refused(id, "invalid");
+    };
+    // Niet gekend, mislukt, of al teruggedraaid (bv. met de balk in het venster).
+    let Some((undo, original)) = found else {
+        return refused(id, "changed");
+    };
+    match run_undo(store, &undo) {
+        Ok(()) => done(id, format!("Ongedaan gemaakt: {original}"), Vec::new(), None),
+        Err(_) => refused(id, "gone"),
+    }
+}
+
+/// Draait een opdracht van de gsm terug, voor "Ongedaan maken" in de balk van het venster.
+/// Dezelfde weg als wanneer de gsm het vraagt, zodat het nooit twee keer gebeurt.
+pub fn undo_command(store: &Store, phone: &str, id: &str) -> Result<(), String> {
+    let Some((undo, _)) = store.take_phone_undo(phone, id)? else {
+        return Err("dat is al ongedaan gemaakt".to_string());
+    };
+    run_undo(store, &undo)
+}
+
+/// Voert uit wat `handle` bij een opdracht bewaarde: `do` zegt wat, `item` of `items` waarmee.
+fn run_undo(store: &Store, undo: &str) -> Result<(), String> {
+    let value: Value = serde_json::from_str(undo).map_err(|_| "onleesbaar".to_string())?;
+    let item = value["item"].as_str().unwrap_or_default();
+    let items: Vec<&str> = value["items"].as_array().map(|list| list.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    match value["do"].as_str().unwrap_or_default() {
+        "trash" => {
+            for key in items {
+                store.trash_item(key, false)?;
+            }
+            Ok(())
+        }
+        "restore" => {
+            for key in items {
+                store.restore_item(key)?;
+            }
+            Ok(())
+        }
+        "reset" => store.reset_move(item),
+        "move" => {
+            let start = value["start"].as_str().and_then(EventTime::from_db_text);
+            let end = value["end"].as_str().and_then(EventTime::from_db_text);
+            let (Some(start), Some(end)) = (start, end) else {
+                return Err("onleesbaar".to_string());
+            };
+            store.move_item(item, start, end)
+        }
+        "uncancel" => store.set_cancelled(item, false),
+        _ => Err("onleesbaar".to_string()),
     }
 }
 
@@ -604,9 +804,16 @@ fn clock(text: &str) -> Option<NaiveTime> {
     NaiveTime::parse_from_str(text, "%H:%M").ok()
 }
 
+/// Een datum als "2026-12-16" die echt bestaat.
+fn day_field(value: &Value) -> Result<&str, &'static str> {
+    let date = value.as_str().filter(|date| date.len() == 10).ok_or("invalid")?;
+    NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| "invalid")?;
+    Ok(date)
+}
+
 /// Kijkt een ontsleutelde opdracht na, met dezelfde regels als `checkCommand` in `command.ts`.
-/// Geeft de invoer voor `plan_activities`, of de reden voor het ontvangstbewijs.
-fn check_command(value: &Value, id: &str, now: NaiveDateTime) -> Result<ActivityInput, &'static str> {
+/// Geeft de opdracht klaar om uit te voeren, of de reden voor het ontvangstbewijs.
+fn check_command(value: &Value, id: &str, now: NaiveDateTime) -> Result<Command, &'static str> {
     if value["v"].as_i64() != Some(1) {
         return Err("version");
     }
@@ -625,7 +832,25 @@ fn check_command(value: &Value, id: &str, now: NaiveDateTime) -> Result<Activity
     if now - made > chrono::Duration::days(OLD_DAYS) {
         return Err("old");
     }
-    let add = &value["add"];
+    match kind {
+        "add" => check_add(&value["add"]).map(Command::Add),
+        "move" => {
+            // Alleen een blok met uren kan je vanaf de gsm verplaatsen.
+            let target = check_target(&value["target"], false)?;
+            let (date, start_time, end_time) = check_move(&value["move"])?;
+            Ok(Command::Move { target, date, start_time, end_time })
+        }
+        "delete" => check_target(&value["target"], true).map(Command::Delete),
+        "cancel" => check_target(&value["target"], true).map(Command::Cancel),
+        "undo" => {
+            let of = value["of"].as_str().filter(|of| valid_command_id(of)).ok_or("invalid")?;
+            Ok(Command::Undo(of.to_string()))
+        }
+        _ => Err("version"),
+    }
+}
+
+fn check_add(add: &Value) -> Result<ActivityInput, &'static str> {
     let template_id = match &add["template_id"] {
         Value::Null => None,
         other => Some(other.as_i64().filter(|id| *id > 0).ok_or("invalid")?),
@@ -635,8 +860,7 @@ fn check_command(value: &Value, id: &str, now: NaiveDateTime) -> Result<Activity
     if template_id.is_none() && title.trim().is_empty() {
         return Err("invalid");
     }
-    let date = add["date"].as_str().filter(|date| date.len() == 10).ok_or("invalid")?;
-    NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| "invalid")?;
+    let date = day_field(&add["date"])?;
     let start = add["start_time"].as_str().ok_or("invalid")?;
     let end = add["end_time"].as_str().ok_or("invalid")?;
     // Een hele dag heeft geen uren. Anders allebei, en het einde na het begin.
@@ -659,18 +883,52 @@ fn check_command(value: &Value, id: &str, now: NaiveDateTime) -> Result<Activity
     })
 }
 
+/// Het doel van een wijziging. De titel is alleen om te tonen op de gsm: de pc zoekt op de sleutel.
+fn check_target(target: &Value, all_day_too: bool) -> Result<Target, &'static str> {
+    let key = text_field(&target["key"], MAX_KEY)
+        .filter(|key| key.starts_with("feed:") || key.starts_with("activity:"))
+        .ok_or("invalid")?;
+    text_field(&target["title"], MAX_TITLE).ok_or("invalid")?;
+    let date = day_field(&target["date"])?;
+    let start = target["start_time"].as_str().ok_or("invalid")?;
+    if clock(start).is_none() && !(all_day_too && start.is_empty()) {
+        return Err("invalid");
+    }
+    Ok(Target { key: key.to_string(), date: date.to_string(), start_time: start.to_string() })
+}
+
+/// De nieuwe plaats: een dag die bestaat, en een begin en einde op die dag.
+fn check_move(value: &Value) -> Result<(String, String, String), &'static str> {
+    let date = day_field(&value["date"])?;
+    let start = value["start_time"].as_str().ok_or("invalid")?;
+    let end = value["end_time"].as_str().ok_or("invalid")?;
+    let (Some(from), Some(until)) = (clock(start), clock(end)) else {
+        return Err("invalid");
+    };
+    if until <= from {
+        return Err("invalid");
+    }
+    Ok((date.to_string(), start.to_string(), end.to_string()))
+}
+
 const DAYS: [&str; 7] = ["ma", "di", "wo", "do", "vr", "za", "zo"];
 const MONTHS: [&str; 12] = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
 
-/// "Doomsdag movie, wo 16 dec 16:00", of zonder uur voor een hele dag.
-fn summary(name: &str, date: &str, start: &str) -> String {
-    let Ok(day) = NaiveDate::parse_from_str(date, "%Y-%m-%d") else {
-        return name.to_string();
-    };
+/// "wo 16 dec 16:00", of zonder uur voor een hele dag. None als de datum niet klopt.
+fn when_text(date: &str, start: &str) -> Option<String> {
+    let day = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
     let weekday = DAYS[day.weekday().num_days_from_monday() as usize];
     let month = MONTHS[day.month0() as usize];
     let when = format!("{weekday} {} {month}", day.day());
-    if start.is_empty() { format!("{name}, {when}") } else { format!("{name}, {when} {start}") }
+    Some(if start.is_empty() { when } else { format!("{when} {start}") })
+}
+
+/// "Doomsdag movie, wo 16 dec 16:00", of zonder uur voor een hele dag.
+fn summary(name: &str, date: &str, start: &str) -> String {
+    match when_text(date, start) {
+        Some(when) => format!("{name}, {when}"),
+        None => name.to_string(),
+    }
 }
 
 // ---- De QR-code ----
@@ -860,7 +1118,7 @@ mod tests {
         let (receipts, copy) = open_post(&pairing, &body);
         assert_eq!(receipts, vec![json!({ "v": 1, "of": "cmd-0001-abcd", "ok": true, "keys": report.arrived[0].keys })]);
         let copy = copy.unwrap();
-        assert_eq!(copy["kinds"], json!(["add"]));
+        assert_eq!(copy["kinds"], json!(["add", "move", "delete", "cancel", "undo"]));
         assert_eq!(copy["version"], json!(1));
         assert!(copy["templates"].is_array());
 
@@ -937,7 +1195,8 @@ mod tests {
             .collect();
         let expected = [
             ("cmd-old-0001", "old"),
-            ("cmd-move-001", "version"),
+            // Een verplaatsing zonder doel is niet te lezen.
+            ("cmd-move-001", "invalid"),
             ("cmd-late-001", "invalid"),
             ("cmd-tmpl-001", "changed"),
             ("cmd-swap-001", "invalid"),
@@ -1079,6 +1338,205 @@ mod tests {
         assert_eq!(task["deadline"], json!(true));
         assert_eq!(task["title"], json!("Verslag"));
         assert_eq!(task["course"], json!("Testvak"));
+    }
+
+    // ---- Stap 3: wijzigingen vanaf de gsm ----
+
+    const UNDO_MADE: &str = "2026-12-14T15:02:11";
+
+    fn change(id: &str, kind: &str, target: Value) -> Value {
+        json!({ "v": 1, "id": id, "made": UNDO_MADE, "kind": kind, "text": "x", "by": "rules", "target": target })
+    }
+
+    fn undo_of(id: &str, of: &str) -> Value {
+        json!({ "v": 1, "id": id, "made": UNDO_MADE, "kind": "undo", "text": "", "by": "rules", "of": of })
+    }
+
+    /// Een eigen activiteit: training op vrijdag 18 december, 19:00 tot 20:30.
+    fn training(store: &mut Store) -> String {
+        let input = ActivityInput {
+            title: "Training".to_string(),
+            date: "2026-12-18".to_string(),
+            start_time: "19:00".to_string(),
+            end_time: "20:30".to_string(),
+            ..ActivityInput::default()
+        };
+        let (kind, planned) = activities::plan_activities(&input, None, &chrono::Utc).unwrap();
+        let ids = store.insert_activities(None, kind, &planned).unwrap();
+        store::activity_item_key(ids[0])
+    }
+
+    /// Een les uit een gekoppelde agenda: woensdag 16 december, 08:30 tot 10:30.
+    fn lesson(store: &mut Store) -> String {
+        use crate::model::Event;
+        use crate::settings::FeedKind;
+
+        let lesson = Event {
+            key: "les-1".to_string(),
+            title: "Voorbeeldvak".to_string(),
+            description: None,
+            location: None,
+            url: None,
+            start: EventTime::from_db_text("2026-12-16T08:30:00Z").unwrap(),
+            end: EventTime::from_db_text("2026-12-16T10:30:00Z").unwrap(),
+        };
+        store.replace_events("Outlook", FeedKind::Outlook, &[lesson]).unwrap();
+        store::feed_item_key("Outlook", "les-1")
+    }
+
+    /// Eén ronde met deze opdrachten. Geeft het verslag en de ontvangstbewijzen van die ronde.
+    fn round(store: &mut Store, pairing: &Pairing, minute: u32, items: &[(i64, &str, Value)]) -> (PhoneSync, Vec<Value>) {
+        let list: Vec<(i64, &str, String)> = items.iter().map(|(seq, id, value)| (*seq, *id, sealed(pairing, id, value))).collect();
+        let fake = Fake::default();
+        fake.answer(Ok(&commands(&list)));
+        fake.answer(Ok("{\"ok\":true}"));
+        let report = sync_all(store, &fake, at(14, 15, minute), &chrono::Utc).unwrap();
+        let (receipts, _) = open_post(pairing, fake.calls()[1].3.as_deref().unwrap());
+        (report, receipts)
+    }
+
+    /// Het enige blok in de kopie, zoals de gsm het zou krijgen.
+    fn only_block(store: &Store) -> Value {
+        snapshot_core(store, at(14, 15, 0).date(), &chrono::Utc).unwrap()["blocks"][0].clone()
+    }
+
+    #[test]
+    fn a_move_from_the_phone_lands_and_undo_puts_it_back() {
+        let mut store = Store::open_in_memory().unwrap();
+        let (_, pairing) = paired(&store);
+        let key = training(&mut store);
+        let before = store.item_times(&key).unwrap();
+        let mut moved = change("cmd-move-0001", "move", json!({ "key": key, "title": "Training", "date": "2026-12-18", "start_time": "19:00" }));
+        moved["move"] = json!({ "date": "2026-12-17", "start_time": "20:00", "end_time": "21:30" });
+        let (report, receipts) = round(&mut store, &pairing, 3, &[(1, "cmd-move-0001", moved)]);
+        assert_eq!(receipts[0]["ok"], json!(true));
+        assert_eq!(report.arrived[0].summary, "Training verplaatst naar do 17 dec 20:00");
+        assert!(report.arrived[0].undoable);
+        let after = store.item_times(&key).unwrap();
+        assert_eq!((after.0.to_db_text(), after.1.to_db_text()), ("2026-12-17T20:00:00Z".to_string(), "2026-12-17T21:30:00Z".to_string()));
+
+        // Ongedaan maken vanaf de gsm: terug naar het uur van voor de opdracht.
+        let (report, receipts) = round(&mut store, &pairing, 6, &[(2, "cmd-undo-0001", undo_of("cmd-undo-0001", "cmd-move-0001"))]);
+        assert_eq!(receipts[0]["ok"], json!(true));
+        assert_eq!(report.arrived[0].summary, "Ongedaan gemaakt: Training verplaatst naar do 17 dec 20:00");
+        assert!(!report.arrived[0].undoable);
+        assert_eq!(store.item_times(&key).unwrap(), before);
+
+        // Een tweede keer terugdraaien kan niet: er gebeurt niets en de gsm hoort waarom.
+        let (report, receipts) = round(&mut store, &pairing, 9, &[(3, "cmd-undo-0002", undo_of("cmd-undo-0002", "cmd-move-0001"))]);
+        assert!(report.arrived.is_empty());
+        assert_eq!(receipts[0]["why"], json!("changed"));
+        assert_eq!(store.item_times(&key).unwrap(), before);
+    }
+
+    #[test]
+    fn a_lesson_can_be_cancelled_moved_and_deleted_and_the_window_can_undo_each() {
+        let mut store = Store::open_in_memory().unwrap();
+        let (row, pairing) = paired(&store);
+        let key = lesson(&mut store);
+        let target = json!({ "key": key, "title": "Voorbeeldvak", "date": "2026-12-16", "start_time": "08:30" });
+        let source = store.item_times(&key).unwrap();
+
+        // Gaat niet door: de les blijft staan.
+        let (report, _) = round(&mut store, &pairing, 3, &[(1, "cmd-off-00001", change("cmd-off-00001", "cancel", target.clone()))]);
+        assert_eq!(report.arrived[0].summary, "Voorbeeldvak gaat niet door, wo 16 dec 08:30");
+        assert_eq!(only_block(&store)["off"], json!(true));
+        // Nog eens schrappen: de les is niet meer wat de gsm zag, er gebeurt niets.
+        let (_, receipts) = round(&mut store, &pairing, 4, &[(2, "cmd-off-00002", change("cmd-off-00002", "cancel", target.clone()))]);
+        assert_eq!(receipts[0]["why"], json!("changed"));
+        // De balk in het venster draait de eerste terug, en dat kan maar een keer.
+        undo_command(&store, &row.id, "cmd-off-00001").unwrap();
+        assert_eq!(only_block(&store)["off"], json!(false));
+        assert!(undo_command(&store, &row.id, "cmd-off-00001").is_err());
+
+        // Verplaatsen: terugdraaien zet de les weer op het uur van de bron.
+        let mut moved = change("cmd-move-0002", "move", target.clone());
+        moved["move"] = json!({ "date": "2026-12-16", "start_time": "13:00", "end_time": "15:00" });
+        round(&mut store, &pairing, 5, &[(3, "cmd-move-0002", moved)]);
+        assert_eq!(only_block(&store)["start"], json!("13:00"));
+        undo_command(&store, &row.id, "cmd-move-0002").unwrap();
+        assert_eq!(store.item_times(&key).unwrap(), source);
+        assert_eq!(only_block(&store)["start"], json!("08:30"));
+
+        // Verwijderen: naar de prullenbak, en terug.
+        let (report, _) = round(&mut store, &pairing, 6, &[(4, "cmd-del-00001", change("cmd-del-00001", "delete", target.clone()))]);
+        assert_eq!(report.arrived[0].summary, "Voorbeeldvak verwijderd, wo 16 dec 08:30");
+        assert!(store.in_trash(&key).unwrap());
+        // Wat in de prullenbak ligt, is weg voor een volgende opdracht.
+        let (_, receipts) = round(&mut store, &pairing, 7, &[(5, "cmd-del-00002", change("cmd-del-00002", "delete", target.clone()))]);
+        assert_eq!(receipts[0]["why"], json!("gone"));
+        undo_command(&store, &row.id, "cmd-del-00001").unwrap();
+        assert!(!store.in_trash(&key).unwrap());
+    }
+
+    #[test]
+    fn a_change_does_nothing_when_the_block_is_no_longer_what_the_phone_saw() {
+        let mut store = Store::open_in_memory().unwrap();
+        let (_, pairing) = paired(&store);
+        let key = training(&mut store);
+        let before = store.item_times(&key).unwrap();
+        // De gsm zag de training om 18:00 of op zaterdag, maar ze staat vrijdag om 19:00.
+        let other_hour = json!({ "key": key, "title": "Training", "date": "2026-12-18", "start_time": "18:00" });
+        let other_day = json!({ "key": key, "title": "Training", "date": "2026-12-19", "start_time": "19:00" });
+        let unknown = json!({ "key": "activity:999", "title": "Training", "date": "2026-12-18", "start_time": "19:00" });
+        let items = [
+            (1, "cmd-stale-001", change("cmd-stale-001", "delete", other_hour)),
+            (2, "cmd-stale-002", change("cmd-stale-002", "delete", other_day)),
+            (3, "cmd-stale-003", change("cmd-stale-003", "cancel", unknown)),
+        ];
+        let (report, receipts) = round(&mut store, &pairing, 3, &items);
+        assert!(report.arrived.is_empty());
+        let why = |id: &str| receipts.iter().find(|receipt| receipt["of"] == id).unwrap()["why"].clone();
+        assert_eq!(why("cmd-stale-001"), json!("changed"));
+        assert_eq!(why("cmd-stale-002"), json!("changed"));
+        assert_eq!(why("cmd-stale-003"), json!("gone"));
+        assert_eq!(store.item_times(&key).unwrap(), before);
+        assert!(!store.in_trash(&key).unwrap());
+        let phones = load_phones(&store).unwrap();
+        assert_eq!(phones[0].recent.len(), 3);
+        assert!(phones[0].recent.iter().all(|command| command.summary.starts_with("Niet aangepast")));
+    }
+
+    #[test]
+    fn undoing_an_add_puts_the_new_activity_in_the_trash() {
+        let mut store = Store::open_in_memory().unwrap();
+        let (_, pairing) = paired(&store);
+        let (report, _) = round(&mut store, &pairing, 3, &[(1, "cmd-0001-abcd", command("cmd-0001-abcd", movie()))]);
+        let key = report.arrived[0].keys[0].clone();
+        assert!(report.arrived[0].undoable);
+        let (report, receipts) = round(&mut store, &pairing, 4, &[(2, "cmd-undo-0004", undo_of("cmd-undo-0004", "cmd-0001-abcd"))]);
+        assert_eq!(receipts[0]["ok"], json!(true));
+        assert_eq!(report.arrived[0].summary, "Ongedaan gemaakt: doomsdag movie, wo 16 dec 16:00");
+        assert!(store.in_trash(&key).unwrap());
+        // Een opdracht die niet bestaat terugdraaien: niets.
+        let (_, receipts) = round(&mut store, &pairing, 5, &[(3, "cmd-undo-0005", undo_of("cmd-undo-0005", "cmd-nooit-001"))]);
+        assert_eq!(receipts[0]["why"], json!("changed"));
+    }
+
+    #[test]
+    fn the_checks_for_changes_match_the_phone() {
+        let now = at(14, 15, 3);
+        let target = json!({ "key": "activity:9", "title": "doomsdag movie", "date": "2026-12-16", "start_time": "16:00" });
+        let mut good = change("cmd-good-002", "move", target);
+        good["move"] = json!({ "date": "2026-12-16", "start_time": "18:00", "end_time": "19:00" });
+        assert!(check_command(&good, "cmd-good-002", now).is_ok());
+        let with = |part: &str, field: &str, value: Value| {
+            let mut changed = good.clone();
+            changed[part][field] = value;
+            check_command(&changed, "cmd-good-002", now).err()
+        };
+        assert_eq!(with("target", "key", json!("x")), Some("invalid"));
+        assert_eq!(with("target", "start_time", json!("")), Some("invalid"));
+        assert_eq!(with("target", "date", json!("2026-02-31")), Some("invalid"));
+        assert_eq!(with("target", "title", json!("x".repeat(121))), Some("invalid"));
+        assert_eq!(with("move", "end_time", json!("17:00")), Some("invalid"));
+        assert_eq!(with("move", "date", json!("2026-02-31")), Some("invalid"));
+        // Een hele dag kan je wel verwijderen of schrappen.
+        let whole_day = json!({ "key": "activity:6", "title": "Verjaardag oma", "date": "2026-12-23", "start_time": "" });
+        assert!(check_command(&change("cmd-day-0002", "delete", whole_day.clone()), "cmd-day-0002", now).is_ok());
+        assert!(check_command(&change("cmd-day-0003", "cancel", whole_day), "cmd-day-0003", now).is_ok());
+        assert!(check_command(&undo_of("cmd-undo-0003", "cmd-good-002"), "cmd-undo-0003", now).is_ok());
+        assert_eq!(check_command(&undo_of("cmd-undo-0003", "x"), "cmd-undo-0003", now).err(), Some("invalid"));
     }
 
     #[test]

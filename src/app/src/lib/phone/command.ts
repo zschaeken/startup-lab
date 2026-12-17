@@ -6,11 +6,13 @@ import type { QuickAdd, QuickTemplate } from "../quickadd.ts";
 import type { ActivityKind } from "../types.ts";
 
 export const COMMAND_VERSION = 1;
-/** Alle soorten uit het plan. Stap 1 voert alleen `add` uit, de rest geeft "version". */
+/** Alle soorten uit het plan. Sinds stap 3 voert de pc ze allemaal uit. */
 export const KNOWN_KINDS = ["add", "move", "delete", "cancel", "undo"] as const;
 export type CommandKind = (typeof KNOWN_KINDS)[number];
 
 export const MAX_TITLE = 120;
+/** De sleutel van een blok ("feed:Outlook:...", "activity:12"). */
+export const MAX_KEY = 300;
 /** Grens van de Worker voor één opdracht, op de versleutelde blob. */
 export const MAX_COMMAND_BYTES = 4096;
 /** Een opdracht die langer bleef liggen, voert de pc niet meer uit. */
@@ -36,6 +38,27 @@ export type AddCommand = {
   by: "rules";
   add: AddFields;
 };
+
+/** Welk blok de gsm bedoelt, en wat hij ervan zag. De pc kijkt na of dat nog klopt. */
+export type Target = {
+  /** De sleutel uit de kopie. */
+  key: string;
+  title: string;
+  date: string;
+  /** "19:00", of leeg bij een hele dag. */
+  start_time: string;
+};
+
+export type MoveFields = { date: string; start_time: string; end_time: string };
+
+type Base = { v: 1; id: string; made: string; text: string; by: "rules" };
+/** Een blok op een andere dag of een ander uur zetten. */
+export type MoveCommand = Base & { kind: "move"; target: Target; move: MoveFields };
+/** Naar de prullenbak (`delete`), of aanduiden dat een les niet doorgaat (`cancel`). */
+export type TargetCommand = Base & { kind: "delete" | "cancel"; target: Target };
+/** Een eerdere opdracht van deze gsm terugdraaien. */
+export type UndoCommand = Base & { kind: "undo"; of: string };
+export type Command = AddCommand | MoveCommand | TargetCommand | UndoCommand;
 
 export type Why = "changed" | "gone" | "invalid" | "version" | "old";
 
@@ -136,7 +159,28 @@ export function addCommand(quick: QuickAdd, text: string, id: string, made: Date
   };
 }
 
-export type Checked = { ok: true; command: AddCommand } | { ok: false; why: Why };
+/** Een opdracht om een blok uit de kopie te verplaatsen, te verwijderen of te schrappen. */
+export function changeCommand(
+  kind: "move" | "delete" | "cancel",
+  block: CopyBlock,
+  to: MoveFields | null,
+  text: string,
+  id: string,
+  made: Date,
+): MoveCommand | TargetCommand {
+  const base = { v: COMMAND_VERSION, id, made: localStamp(made), text: text.slice(0, 300), by: "rules" } as const;
+  // De titel is alleen om te tonen: de pc zoekt het blok op zijn sleutel.
+  const target: Target = { key: block.key, title: block.title.slice(0, MAX_TITLE), date: block.date, start_time: block.start };
+  if (kind === "move") return { ...base, kind, target, move: to ?? { date: block.date, start_time: block.start, end_time: block.end } };
+  return { ...base, kind, target };
+}
+
+/** "Ongedaan maken" op de gsm: draait de opdracht met id `of` terug. */
+export function undoCommand(of: string, id: string, made: Date): UndoCommand {
+  return { v: COMMAND_VERSION, id, made: localStamp(made), kind: "undo", text: "", by: "rules", of };
+}
+
+export type Checked = { ok: true; command: Command } | { ok: false; why: Why };
 
 const isText = (value: unknown, max: number): value is string => typeof value === "string" && value.length <= max;
 
@@ -150,14 +194,44 @@ export function checkCommand(value: unknown, now: Date): Checked {
   if (command.v !== COMMAND_VERSION) return { ok: false, why: "version" };
   if (typeof command.id !== "string" || !ID.test(command.id)) return { ok: false, why: "invalid" };
   if (!KNOWN_KINDS.includes(command.kind as CommandKind)) return { ok: false, why: "version" };
-  // Stap 1: alleen toevoegen. Een nieuwere gsm-app vraagt meer dan deze pc kan.
-  if (command.kind !== "add") return { ok: false, why: "version" };
   const made = stampDate(String(command.made ?? ""));
   if (!made || !isText(command.text, 300) || command.by !== "rules") return { ok: false, why: "invalid" };
   if (now.getTime() - made.getTime() > OLD_DAYS * 24 * 3600 * 1000) return { ok: false, why: "old" };
-  const add = command.add as Record<string, unknown> | undefined;
-  if (!add || !checkAdd(add)) return { ok: false, why: "invalid" };
-  return { ok: true, command: value as AddCommand };
+  if (!checkKind(command)) return { ok: false, why: "invalid" };
+  return { ok: true, command: value as Command };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
+
+/** De velden die bij de soort horen. */
+function checkKind(command: Record<string, unknown>): boolean {
+  switch (command.kind as CommandKind) {
+    case "add":
+      return isObject(command.add) && checkAdd(command.add);
+    case "move":
+      // Alleen een blok met uren kan je vanaf de gsm verplaatsen.
+      return checkTarget(command.target, false) && checkMove(command.move);
+    case "delete":
+    case "cancel":
+      return checkTarget(command.target, true);
+    case "undo":
+      return typeof command.of === "string" && ID.test(command.of);
+  }
+}
+
+function checkTarget(target: unknown, allDayToo: boolean): boolean {
+  if (!isObject(target)) return false;
+  if (!isText(target.key, MAX_KEY) || !/^(feed|activity):/.test(target.key)) return false;
+  if (!isText(target.title, MAX_TITLE) || typeof target.date !== "string" || !realDay(target.date)) return false;
+  const start = target.start_time;
+  return typeof start === "string" && (TIME.test(start) || (allDayToo && start === ""));
+}
+
+function checkMove(move: unknown): boolean {
+  if (!isObject(move)) return false;
+  const { date, start_time: start, end_time: end } = move;
+  if (typeof date !== "string" || !realDay(date)) return false;
+  return typeof start === "string" && typeof end === "string" && TIME.test(start) && TIME.test(end) && end > start;
 }
 
 function checkAdd(add: Record<string, unknown>): boolean {

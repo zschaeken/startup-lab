@@ -202,6 +202,8 @@ type Found = {
   start: number | null;
   end: number | null;
   rest: string[];
+  /** De datum komt van een losse dagnaam ("donderdag"), zonder "volgende week" of een datum erbij. */
+  plainWeekday: boolean;
 };
 
 /** Loopt de woorden af en haalt de datum en de uren eruit. De rest is de titel. */
@@ -215,7 +217,7 @@ function scan(words: string[], today: Date): Found {
     MONTHS_BEFORE_NUMBER.has(lower[index + 1] ?? "");
   const isWeekday = (word: string, index: number) =>
     word in WEEKDAYS_FULL || (word in WEEKDAYS_SHORT && (!strong || dateNext(index)));
-  const found: Found = { date: null, weekday: null, start: null, end: null, rest: [] };
+  const found: Found = { date: null, weekday: null, start: null, end: null, rest: [], plainWeekday: false };
   const used = words.map(() => false);
   let nextWeek = false;
   let startWord = "";
@@ -313,6 +315,7 @@ function scan(words: string[], today: Date): Found {
 
   if (found.date === null && found.weekday !== null) {
     found.date = nextWeek ? addDays(mondayOf(today), 7 + found.weekday) : nextWeekday(today, found.weekday);
+    found.plainWeekday = !nextWeek;
   }
   found.rest = titleWords(words, lower, used);
   return found;
@@ -415,6 +418,36 @@ export function questionParts(text: string, today: string): { date: string | nul
 }
 
 const ASKING_PERSONS_EN = new Set(["i", "we", "you"]);
+
+/** Wat `readWhen` uit een stuk zin haalde. Uren als "18:00", of leeg als ze er niet stonden. */
+export type When = {
+  /** "2026-12-17", of null zonder dag. */
+  date: string | null;
+  /**
+   * 0 (maandag) tot 6 als de dag een losse dagnaam was. Bij verplaatsen bedoel je dan die dag in
+   * de week van het blok, niet de eerstvolgende vanaf vandaag.
+   */
+  weekday: number | null;
+  start: string;
+  end: string;
+  /** De woorden die geen dag of uur zijn, klein geschreven. */
+  rest: string[];
+};
+
+/**
+ * De dag en de uren in een stuk van een zin, met dezelfde regels als toevoegen. Voor wijzigingen
+ * op de gsm (stap 3): "training van vrijdag" en "donderdag 20u" lezen we elk apart.
+ */
+export function readWhen(words: string[], today: string): When {
+  const found = scan(words, parseDate(today));
+  return {
+    date: found.date ? dateText(found.date) : null,
+    weekday: found.plainWeekday ? found.weekday : null,
+    start: found.start === null ? "" : timeText(found.start),
+    end: found.end === null ? "" : timeText(found.end),
+    rest: found.rest.map((word) => word.toLowerCase()),
+  };
+}
 
 /**
  * Leest een snelle invoer. Null als het geen activiteit is: er moet een titel of sjabloon

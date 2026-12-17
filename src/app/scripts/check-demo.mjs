@@ -537,6 +537,19 @@ try {
     expect(!(await shown()), "ongedaan maken haalt de activiteit niet weg");
   });
 
+  await step("Van je gsm: een verplaatsing komt binnen en ongedaan maken zet het blok terug", async () => {
+    await b.go(URL + "&phone=change");
+    await sleep(2000);
+    expect(await has(".undo-row", "Van je gsm: Doomsdag movie verplaatst naar"), "geen balk voor de verplaatsing: " + (await b.ev(`document.querySelector(".undo-row")?.innerText ?? "geen balk"`)));
+    await openAgenda();
+    const at = async (hour) => (await blocks()).some((label) => label.includes("Doomsdag movie, " + hour));
+    if (!(await at("18:00"))) await key("ArrowRight", 39), await sleep(900);
+    expect(await at("18:00 - 19:00"), "de activiteit staat niet op het nieuwe uur: " + JSON.stringify(await blocks()));
+    await clickOn(".undo-row button", "Ongedaan maken", 900);
+    expect(await at("16:00 - 17:00"), "ongedaan maken zet het blok niet terug op 16:00");
+    expect(!(await at("18:00")), "het blok staat nog op 18:00");
+  });
+
   await step("Nieuwe kaarten: spaardoel, je week, openbaar vervoer en feed", async () => {
     await b.go(URL + "&cards=savings,overview,travel,feed:1");
     await sleep(1800);

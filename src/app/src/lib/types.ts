@@ -248,7 +248,8 @@ export type NewPairing = { id: string; qr: { size: number; path: string } };
 
 /** Wat een ronde van `phone_sync` opleverde. */
 export type PhoneSync = {
-  arrived: { summary: string; keys: string[] }[];
+  /** Wat er uitgevoerd is. `phone` en `id` zijn voor `phone_undo`, als `undoable` waar is. */
+  arrived: { summary: string; keys: string[]; phone: string; id: string; undoable: boolean }[];
   /** Namen van gsm's die aan de andere kant ontkoppeld zijn. */
   removed: string[];
 };

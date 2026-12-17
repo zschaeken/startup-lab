@@ -1,25 +1,28 @@
 <script lang="ts">
-  // Het blad "Toegevoegd": alles wat je de laatste dagen op deze gsm toevoegde, met zijn status.
-  // Het beginscherm toont alleen het laatste, zodat het invoerveld de hoofdzaak blijft.
+  // Het blad "Vanaf je gsm": alles wat je de laatste dagen op deze gsm toevoegde of aanpaste, met
+  // zijn status. Het beginscherm toont alleen het laatste, zodat het invoerveld de hoofdzaak blijft.
   export interface Row {
     id: string;
-    state: "saved" | "waiting" | "done" | "failed";
+    /** "undone": de pc draaide het terug na "Ongedaan maken". */
+    state: "saved" | "waiting" | "done" | "failed" | "undone";
     name: string;
     when: string;
     status: string;
+    /** De pc deed het, en hij kan het nog terugdraaien: de knop "Ongedaan maken" staat erbij. */
+    canUndo: boolean;
   }
 
-  let { rows, onclose }: { rows: Row[]; onclose: () => void } = $props();
+  let { rows, onundo, onclose }: { rows: Row[]; onundo: (id: string) => void; onclose: () => void } = $props();
 </script>
 
 <div class="backdrop" role="presentation" onclick={onclose}></div>
-<div class="sheet" role="dialog" aria-label="Toegevoegd">
+<div class="sheet" role="dialog" aria-label="Vanaf je gsm">
   <header>
-    <h2>Toegevoegd</h2>
+    <h2>Vanaf je gsm</h2>
     <button class="done" onclick={onclose}>Klaar</button>
   </header>
 
-  <section class="list" aria-label="Wat je toevoegde">
+  <section class="list" aria-label="Wat je toevoegde of aanpaste">
     {#each rows as row (row.id)}
       <article class="item" data-state={row.state}>
         <span class="mark" aria-hidden="true"></span>
@@ -28,11 +31,14 @@
           <span>{row.when}</span>
           <span class="status">{row.status}</span>
         </div>
+        {#if row.canUndo}
+          <button class="undo" onclick={() => onundo(row.id)}>Ongedaan maken</button>
+        {/if}
       </article>
     {/each}
   </section>
 
-  <p class="hint">Je ziet hier wat je de laatste zeven dagen op deze gsm toevoegde.</p>
+  <p class="hint">Je ziet hier wat je de laatste zeven dagen op deze gsm toevoegde of aanpaste.</p>
 </div>
 
 <style>
@@ -119,10 +125,29 @@
 
   .what {
     display: flex;
+    flex: 1;
     flex-direction: column;
     gap: 2px;
     min-width: 0;
     font-size: 14px;
+  }
+
+  /* Tekstknop rechts, groot genoeg om met een duim te raken. */
+  .undo {
+    flex: none;
+    align-self: center;
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 650;
+  }
+
+  .item[data-state="undone"] strong {
+    color: var(--label-2);
+    text-decoration: line-through;
   }
 
   .what strong {

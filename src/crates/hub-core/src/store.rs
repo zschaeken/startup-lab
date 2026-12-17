@@ -22,7 +22,7 @@ use crate::feeds::{self, Feed};
 use crate::settings::{FeedKind, FeedSettings};
 
 /// Verhoog dit bij elke wijziging aan de tabellen en voeg een migratiestap toe.
-pub const SCHEMA_VERSION: i32 = 14;
+pub const SCHEMA_VERSION: i32 = 15;
 
 const SCHEMA_V1: &str = "
 CREATE TABLE sources (
@@ -256,6 +256,12 @@ CREATE TABLE IF NOT EXISTS phone_commands (
 );
 ";
 
+/// Versie 15: wijzigingen vanaf de gsm (plan, stap 3). `undo` onthoudt per uitgevoerde opdracht hoe
+/// de pc ze terugdraait (JSON, zie `phone::run_undo`). Leeg als er niets (meer) terug te draaien is.
+const SCHEMA_V15: &str = "
+ALTER TABLE phone_commands ADD COLUMN undo TEXT;
+";
+
 /// Zo lang blijft iets in de prullenbak staan.
 pub const TRASH_DAYS: u64 = 30;
 
@@ -434,6 +440,10 @@ impl Store {
         }
         if version < 14 {
             self.conn.execute_batch(SCHEMA_V14).map_err(db_error)?;
+        }
+        // Een kolom toevoegen kan maar één keer: daarom eerst kijken of ze er al is.
+        if version < 15 && !self.has_column("phone_commands", "undo")? {
+            self.conn.execute_batch(SCHEMA_V15).map_err(db_error)?;
         }
         // Alleen schrijven als er iets veranderde. Het venster opent de database bij elke vraag:
         // zonder deze test was elke vraag ook een kleine schrijfactie, die moest wachten als
@@ -1957,6 +1967,14 @@ impl Store {
             .map_err(db_error)
     }
 
+    fn has_column(&self, table: &str, column: &str) -> Result<bool, String> {
+        let count: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2", params![table, column], |row| row.get(0))
+            .map_err(db_error)?;
+        Ok(count > 0)
+    }
+
     pub fn set_phone_seq(&self, id: &str, last_seq: i64) -> Result<(), String> {
         self.conn
             .execute("UPDATE phones SET last_seq = ?2 WHERE id = ?1", params![id, last_seq])
@@ -1984,14 +2002,42 @@ impl Store {
         Ok(added == 1)
     }
 
-    pub fn finish_phone_command(&self, phone: &str, id: &str, receipt: &str, ok: bool, summary: &str) -> Result<(), String> {
+    /// `undo` is wat de pc nodig heeft om de opdracht terug te draaien, of None als dat niet kan.
+    pub fn finish_phone_command(&self, phone: &str, id: &str, receipt: &str, ok: bool, summary: &str, undo: Option<&str>) -> Result<(), String> {
         self.conn
             .execute(
-                "UPDATE phone_commands SET receipt = ?3, ok = ?4, summary = ?5 WHERE phone = ?1 AND id = ?2",
-                params![phone, id, receipt, ok, summary],
+                "UPDATE phone_commands SET receipt = ?3, ok = ?4, summary = ?5, undo = ?6 WHERE phone = ?1 AND id = ?2",
+                params![phone, id, receipt, ok, summary, undo],
             )
             .map(|_| ())
             .map_err(db_error)
+    }
+
+    /// Hoe een uitgevoerde opdracht terug te draaien is, met haar samenvatting. Wie het opvraagt,
+    /// neemt het mee: een opdracht draai je maar één keer terug. None als de opdracht niet gekend
+    /// is, mislukte, of al teruggedraaid werd.
+    pub fn take_phone_undo(&self, phone: &str, id: &str) -> Result<Option<(String, String)>, String> {
+        let found: Option<(Option<String>, String)> = self
+            .conn
+            .query_row(
+                "SELECT undo, summary FROM phone_commands WHERE phone = ?1 AND id = ?2 AND ok = 1",
+                params![phone, id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(db_error)?;
+        let Some((Some(undo), summary)) = found else {
+            return Ok(None);
+        };
+        self.conn
+            .execute("UPDATE phone_commands SET undo = NULL WHERE phone = ?1 AND id = ?2", params![phone, id])
+            .map_err(db_error)?;
+        Ok(Some((undo, summary)))
+    }
+
+    /// Ligt dit event in de prullenbak?
+    pub fn in_trash(&self, item: &str) -> Result<bool, String> {
+        Ok(self.trash_rows()?.iter().any(|row| row.item_key == item))
     }
 
     /// Ontvangstbewijzen die nog niet bij de Worker zijn, de oudste eerst.
@@ -2259,6 +2305,27 @@ mod tests {
         store.set_link_icon(other.id, None).unwrap();
         assert!(store.links_needing_icon().unwrap().is_empty());
         assert!(store.links().unwrap().iter().find(|saved| saved.id == other.id).unwrap().icon.is_none());
+    }
+
+    #[test]
+    fn version_14_database_gets_the_undo_column_once() {
+        let conn = Connection::open_in_memory().unwrap();
+        let schemas = [
+            SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V9, SCHEMA_V10, SCHEMA_V11,
+            SCHEMA_V12, SCHEMA_V13, SCHEMA_V14,
+        ];
+        for schema in schemas {
+            conn.execute_batch(schema).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 14).unwrap();
+        let store = Store::init(conn).unwrap();
+        assert!(store.has_column("phone_commands", "undo").unwrap());
+        let version: i32 = store.conn.pragma_query_value(None, "user_version", |row| row.get(0)).unwrap();
+        assert_eq!(version, SCHEMA_VERSION);
+
+        // Opnieuw vanaf een oudere versie: de stap struikelt niet over de kolom die er al is.
+        store.conn.pragma_update(None, "user_version", 11).unwrap();
+        store.migrate().unwrap();
     }
 
     #[test]

@@ -4,6 +4,7 @@
 // Er staat nooit een koppelgeheim in: na het koppelen is alleen de afgeleide sleutel nog nodig.
 import type { QuickAdd } from "../lib/quickadd.ts";
 import type { Snapshot, Why } from "../lib/phone/command.ts";
+import type { Change } from "../lib/phone/change.ts";
 
 export type StoredPairing = {
   id: string;
@@ -16,8 +17,12 @@ export type StoredPairing = {
 /** Een opdracht in het postvak. */
 export type OutboxItem = {
   id: string;
-  /** Wat de gsm begreep, om in de lijst te tonen. */
-  quick: QuickAdd;
+  /** Wat de gsm begreep bij toevoegen, om in de lijst te tonen. */
+  quick?: QuickAdd;
+  /** Een wijziging aan een blok uit de kopie (stap 3): verplaatsen, verwijderen, gaat niet door. */
+  change?: Change;
+  /** "Ongedaan maken": het id van de opdracht die terug moet. Zo'n regel staat niet apart in de lijst. */
+  undoOf?: string;
   text: string;
   /** De versleutelde opdracht: zo gaat ze later zonder internet ook ongewijzigd weg. */
   blob: string;

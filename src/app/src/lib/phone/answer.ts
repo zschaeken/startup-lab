@@ -183,7 +183,7 @@ export function readQuestion(text: string, today: string): Asked {
 
 const EXAM = /exam|toets/i;
 
-function fits(block: CopyBlock, topic: AskTopic | null): boolean {
+export function fits(block: CopyBlock, topic: AskTopic | null): boolean {
   switch (topic) {
     case "deadlines":
       return block.deadline && !block.off;

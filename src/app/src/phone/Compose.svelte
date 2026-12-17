@@ -3,6 +3,7 @@
   import { dateText, longDay, parseDate } from "../lib/format.ts";
   import { answerQuestion, copyAge, type Answer } from "../lib/phone/answer.ts";
   import type { Snapshot } from "../lib/phone/command.ts";
+  import { NEEDS_TEXT, changeWhen, readChange, type Change } from "../lib/phone/change.ts";
   import AnswerCard from "./Answer.svelte";
 
   // Het invoerveld: het enige wat je op het beginscherm echt moet zien. Typen of dicteren (de
@@ -15,6 +16,7 @@
     templates,
     snapshot,
     onready,
+    onchange,
   }: {
     text: string;
     /** Er staat een antwoord onder het veld: het beginscherm laat dan "Laatst toegevoegd" weg. */
@@ -23,6 +25,8 @@
     templates: QuickTemplate[];
     snapshot: Snapshot | null;
     onready: (quick: QuickAdd, text: string) => void;
+    /** Een wijziging is gelezen en het blok gevonden: het blad om na te kijken mag open. */
+    onchange: (change: Change, text: string) => void;
   } = $props();
 
   let field = $state<HTMLTextAreaElement>();
@@ -30,8 +34,10 @@
   // Een vraag zonder antwoord: de pc stuurde nog geen agenda, of hij is ouder dan stap 2.
   let asked = $state<string | null>(null);
   let answer = $state<{ answer: Answer; age: string; old: boolean } | null>(null);
+  // Meer blokken passen bij een wijziging ("verplaats werk naar zondag"): je kiest zelf welke.
+  let choices = $state<{ options: Change[]; more: number } | null>(null);
   $effect(() => {
-    answering = answer !== null;
+    answering = answer !== null || choices !== null;
   });
   // Geen dag en geen uur ("movie"): eerst vragen wanneer, nooit raden.
   let askWhen = $state(false);
@@ -67,9 +73,10 @@
     askWhen = false;
     asked = null;
     answer = null;
+    choices = null;
     if (isChange(typed)) {
       problem = null;
-      asked = "Aanpassen of verwijderen kan nog niet vanaf je gsm. Doe dat op je pc, in de agenda.";
+      change(typed);
       return;
     }
     if (isQuestion(typed, today)) {
@@ -93,6 +100,44 @@
     }
     problem = null;
     askWhen = true;
+  }
+
+  /**
+   * Een wijziging: het blok zoeken we in de kopie op de gsm. Er gaat hier nog niets weg, dat doet
+   * pas de knop op het blad.
+   */
+  function change(typed: string) {
+    if (!snapshot) {
+      asked = "Je pc stuurde je agenda nog niet. Open Onefold op je pc, dan kan je hier ook aanpassen en verwijderen.";
+      return;
+    }
+    if (!snapshot.agenda) {
+      asked = "Werk Onefold op je pc bij, dan kan je hier ook aanpassen en verwijderen.";
+      return;
+    }
+    const read = readChange(typed, new Date(), snapshot.agenda);
+    if (read.state === "problem") {
+      asked = read.text;
+      return;
+    }
+    if (read.state === "ready") {
+      offer(read.change);
+      return;
+    }
+    if (canDo(read.options[0])) choices = { options: read.options, more: read.more };
+  }
+
+  /** Alleen wat de pc kan (hij zegt dat in de kopie). Een oudere pc moet eerst bijgewerkt worden. */
+  function canDo(found: Change): boolean {
+    if (snapshot?.kinds.includes(found.kind)) return true;
+    asked = `Werk Onefold op je pc bij om vanaf je gsm ${NEEDS_TEXT[found.kind]}.`;
+    return false;
+  }
+
+  function offer(found: Change) {
+    if (!canDo(found)) return;
+    field?.blur();
+    onchange(found, text.trim());
   }
 
   /** Een vraag: het antwoord komt uit de kopie op de gsm. Er gaat niets naar buiten. */
@@ -133,6 +178,7 @@
     askWhen = false;
     asked = null;
     answer = null;
+    choices = null;
     // Een voorbeeldvraag stuurt niets weg: meteen beantwoorden mag.
     if (isQuestion(line, today)) {
       ask(line);
@@ -174,6 +220,7 @@
         askWhen = false;
         asked = null;
         answer = null;
+        choices = null;
       }}
       onkeydown={(event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -200,6 +247,19 @@
     <p class="problem" role="alert">{problem}</p>
   {:else if answer}
     <AnswerCard answer={answer.answer} age={answer.age} old={answer.old} />
+  {:else if choices}
+    <div class="choices" role="group" aria-label="Welke bedoel je?">
+      <span class="which">Welke bedoel je?</span>
+      {#each choices.options as option (option.block.key + option.block.date)}
+        <button class="choice" onclick={() => offer(option)}>
+          <strong>{option.block.title}</strong>
+          <span>{changeWhen(option)}</span>
+        </button>
+      {/each}
+      {#if choices.more > 0}
+        <span class="which">En nog {choices.more} later. Typ de dag erbij om die te kiezen.</span>
+      {/if}
+    </div>
   {:else if asked}
     <p class="asked" role="status">{asked}</p>
   {:else if askWhen}
@@ -399,6 +459,43 @@
     position: absolute;
     inset: 0;
     opacity: 0;
+  }
+
+  .choices {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    margin-top: 16px;
+  }
+
+  .which {
+    color: var(--label-2);
+    font-size: 14px;
+    text-align: center;
+  }
+
+  .choice {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 11px 14px;
+    border: 1px solid var(--separator);
+    border-radius: 14px;
+    background: var(--bg-card);
+    color: var(--label);
+    font-size: 14px;
+    text-align: left;
+  }
+
+  .choice strong {
+    overflow-wrap: anywhere;
+    font-size: 16px;
+    font-weight: 650;
+  }
+
+  .choice span {
+    color: var(--label-2);
   }
 
   .asked {

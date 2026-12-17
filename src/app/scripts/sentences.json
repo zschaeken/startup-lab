@@ -103,6 +103,12 @@
     { "text": "hoe laat werk ik za", "expect": null },
     { "text": "wat staat er morgen", "expect": null },
     { "text": "wat drinken met Lisa vr 20u", "expect": { "title": "wat drinken met Lisa", "date": "2026-12-18", "start": "20:00" } },
-    { "text": "Wat eten bij oma zondag", "expect": { "title": "Wat eten bij oma", "date": "2026-12-20", "start": "" } }
+    { "text": "Wat eten bij oma zondag", "expect": { "title": "Wat eten bij oma", "date": "2026-12-20", "start": "" } },
+    { "text": "move the movie to 18h", "expect": null },
+    { "text": "verplaats training naar donderdag", "expect": null },
+    { "text": "cancel friday training", "expect": null },
+    { "text": "training vrijdag gaat niet door", "expect": null },
+    { "text": "verwijder de film van woensdag", "expect": null },
+    { "text": "verplaats werk van zaterdag naar zondag 10-14", "expect": null }
   ]
 }

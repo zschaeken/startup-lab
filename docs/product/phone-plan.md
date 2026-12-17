@@ -728,6 +728,13 @@ Nieuw in `check:phone`: een vraag stellen en tellen dat er geen aanvraag naar de
 
 ### Stap 3: wijzigingen en AI
 
+**Deel 1 gebouwd op 2026-12-17** (zie REPORT.md): verplaatsen, verwijderen, "gaat niet door" en
+ongedaan maken, vanaf de gsm en vanaf de pc. Anders dan hieronder: geen `lib/intent.ts` maar
+`lib/phone/change.ts`, en het doel is een blok uit de kopie (sleutel, dag en beginuur). Grenzen: een
+deadline of een blok van een hele dag verplaats je niet vanaf de gsm, een verplaatsing vraagt "naar"
+of "to", en verwijderen neemt alleen dat ene blok (nooit de rest van een reeks). Deel 2 (AI) is nog
+niet begonnen.
+
 **Bestanden:** `lib/intent.ts` (verplaatsen, verwijderen, gaat niet door), `hub-core/src/phone.rs`
 (uitvoeren met controle van het doel, ongedaan maken), `worker/ai.js` (nieuw) en `worker/gsm.js`,
 `worker/test.mjs`, `wrangler.jsonc` (binding `AI`, geen secret), `src/phone/Settings.svelte`

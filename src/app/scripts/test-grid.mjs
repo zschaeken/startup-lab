@@ -566,7 +566,8 @@ test("opdracht: wat niet klopt wordt geweigerd met de reden van het plan", () =>
   const why = (change) => checkCommand({ ...good, ...change }, NOW);
   const add = (change) => why({ add: { ...good.add, ...change } });
   assert.deepEqual(why({ v: 2 }), { ok: false, why: "version" });
-  assert.deepEqual(why({ kind: "move" }), { ok: false, why: "version" });
+  // Een verplaatsing zonder doel is niet te lezen. Een soort die niemand kent: een nieuwere gsm-app.
+  assert.deepEqual(why({ kind: "move" }), { ok: false, why: "invalid" });
   assert.deepEqual(why({ kind: "hack" }), { ok: false, why: "version" });
   assert.deepEqual(why({ id: "x" }), { ok: false, why: "invalid" });
   assert.deepEqual(why({ made: "2026-11-01T10:00:00" }), { ok: false, why: "old" });
@@ -1248,4 +1249,151 @@ test("aanpassen of verwijderen is nooit toevoegen en nooit een vraag", () => {
     assert.equal(asksQuestion(text, "2026-12-15"), false, text);
     assert.notEqual(quickParse(text, "2026-12-15", []), null, text);
   }
+});
+
+// ---- Gsm stap 3: verplaatsen, verwijderen, gaat niet door, ongedaan maken ----
+import { changeSheet, changeWhen, otherMove, readChange } from "../src/lib/phone/change.ts";
+import { changeCommand, undoCommand } from "../src/lib/phone/command.ts";
+import { CHANGE_FIRST, CHANGE_INTENT, CHANGE_WORDS } from "../src/lib/quickwords.ts";
+
+// Dezelfde verzonnen week als bij de vragen, met de sleutels zoals de pc ze stuurt.
+const own = (id, date, start, end, title, kind, extra = {}) => block(date, start, end, title, { key: `activity:${id}`, kind, own: true, ...extra });
+const lesson = (date, start, end, title, extra = {}) => block(date, start, end, title, { key: `feed:Test:${date}-${title}`, ...extra });
+const changeAgenda = {
+  from: "2026-12-07",
+  until: "2027-02-07",
+  blocks: [
+    lesson("2026-12-15", "08:30", "10:30", "Voorbeeldvak", { type: "Hoorcollege" }),
+    lesson("2026-12-15", "13:00", "15:00", "Testvak"),
+    own(1, "2026-12-16", "13:00", "17:00", "Werk", "work", { course: "Testjob" }),
+    own(9, "2026-12-16", "16:00", "17:00", "doomsdag movie", "free"),
+    lesson("2026-12-17", "10:00", "12:00", "Oefenvak", { off: true }),
+    own(3, "2026-12-18", "19:00", "20:30", "Training", "training"),
+    block("2026-12-18", "23:59", "", "Verslag", { key: "feed:Canvas:verslag", kind: "canvas", deadline: true, course: "Testvak" }),
+    own(4, "2026-12-19", "09:00", "17:00", "Werk", "work"),
+    own(6, "2026-12-23", "", "", "Verjaardag oma", "free"),
+    lesson("2027-01-12", "09:00", "12:00", "Voorbeeldvak", { type: "Examen" }),
+  ],
+};
+const change = (text) => readChange(text, askNow, changeAgenda);
+const ready = (text) => {
+  const read = change(text);
+  assert.equal(read.state, "ready", `${text}: ${read.text ?? read.state}`);
+  return read.change;
+};
+const trouble = (text) => {
+  const read = change(text);
+  assert.equal(read.state, "problem", text);
+  return read.text;
+};
+
+test("wijziging: elk wijzigingswoord weet wat het wil", () => {
+  for (const word of [...CHANGE_WORDS, ...CHANGE_FIRST]) assert.ok(CHANGE_INTENT[word], word);
+});
+
+test("wijziging: de drie zinnen uit het plan vinden het juiste blok", () => {
+  const movie = ready("move the movie to 18h");
+  assert.deepEqual([movie.kind, movie.block.key, movie.to], ["move", "activity:9", { date: "2026-12-16", start_time: "18:00", end_time: "19:00" }]);
+  // Een losse dagnaam is die dag in de week van het blok, en de duur blijft.
+  const training = ready("verplaats training naar donderdag");
+  assert.deepEqual([training.block.key, training.to], ["activity:3", { date: "2026-12-17", start_time: "19:00", end_time: "20:30" }]);
+  // "Cancel" bij een eigen activiteit is verwijderen (plan, punt 3.2).
+  const cancelled = ready("cancel friday training");
+  assert.deepEqual([cancelled.kind, cancelled.block.key, cancelled.to], ["delete", "activity:3", null]);
+});
+
+test("wijziging: een les gaat niet door, een eigen activiteit gaat naar de prullenbak", () => {
+  assert.deepEqual([ready("testvak valt weg").kind, ready("testvak gaat niet door").kind, ready("annuleer testvak").kind], ["cancel", "cancel", "cancel"]);
+  assert.equal(ready("verwijder testvak van vandaag").kind, "delete");
+  assert.equal(ready("cancel my shift saturday").block.key, "activity:4");
+  assert.equal(ready("verwijder verjaardag oma").block.key, "activity:6");
+  // Wat al geschrapt is, schrap je niet nog eens.
+  assert.equal(trouble("oefenvak gaat niet door"), 'Dat staat al op "gaat niet door".');
+});
+
+test("wijziging: verplaatsen met een dag, een uur, of allebei", () => {
+  assert.deepEqual(ready("verplaats werk van zaterdag naar zondag 10-14").to, { date: "2026-12-20", start_time: "10:00", end_time: "14:00" });
+  assert.deepEqual(ready("verplaats de movie van 16u naar 18u").to, { date: "2026-12-16", start_time: "18:00", end_time: "19:00" });
+  assert.deepEqual(ready("verplaats training vrijdag naar volgende week vrijdag 20u").to, { date: "2026-12-25", start_time: "20:00", end_time: "21:30" });
+  assert.deepEqual(ready("reschedule training to tomorrow").to, { date: "2026-12-16", start_time: "19:00", end_time: "20:30" });
+  // Een dagnaam die in de week van het blok al voorbij is: een week later.
+  assert.equal(ready("verplaats training naar maandag").to.date, "2026-12-21");
+  assert.equal(trouble("move movie to 16h"), "Daar staat het al.");
+  assert.equal(trouble("move movie to 23:30"), "Dat loopt over middernacht. Verplaats het op je pc, in de agenda.");
+  assert.equal(trouble("verplaats werk van zaterdag naar zondag van 14 tot 10"), "Het einduur moet na het beginuur liggen.");
+  assert.equal(trouble("verplaats verjaardag oma naar zaterdag"), "Iets zonder uren verplaats je op je pc, in de agenda.");
+});
+
+test("wijziging: passen er meer blokken, dan kies je zelf, en zonder blok zegt de gsm dat", () => {
+  const read = change("verplaats werk naar zondag");
+  assert.equal(read.state, "choose");
+  assert.deepEqual(read.options.map((option) => [option.block.key, option.to.date, option.to.start_time]), [
+    ["activity:1", "2026-12-20", "13:00"],
+    ["activity:4", "2026-12-20", "09:00"],
+  ]);
+  assert.equal(change("voorbeeldvak gaat niet door").state, "choose");
+  assert.equal(trouble("delete yoga"), 'Ik vind geen "yoga" in de komende acht weken.');
+  assert.equal(trouble("cancel training on monday"), 'Ik vind geen "training" op maandag 21 december.');
+  // Een deadline pas je aan op je pc: de gsm biedt ze niet aan.
+  assert.equal(trouble("verwijder verslag"), 'Ik vind geen "verslag" in de komende acht weken.');
+});
+
+test("wijziging: wat ontbreekt, vraagt de gsm met een voorbeeld", () => {
+  assert.match(trouble("verplaats training"), /^Waarheen\?/);
+  assert.match(trouble("wijzig training"), /^Wat wil je aanpassen\?/);
+  assert.match(trouble("verwijder"), /^Wat wil je verwijderen\?/);
+  assert.match(trouble("cancel"), /^Wat gaat niet door\?/);
+  assert.equal(trouble("verwijder training 1 maart"), "Zo ver kent je gsm je agenda niet.");
+});
+
+test("wijziging: het blad zegt wat er gebeurt, en biedt 18:00 aan voor een los 6", () => {
+  const today = "2026-12-15";
+  assert.deepEqual(changeSheet(ready("verplaats training naar donderdag"), today), {
+    label: "Verplaatsen?",
+    title: "Training",
+    rows: [
+      { name: "Van", value: "Vrijdag 18 december", sub: "19:00 tot 20:30" },
+      { name: "Naar", value: "Donderdag 17 december", sub: "19:00 tot 20:30" },
+    ],
+    note: "",
+    action: "Verplaatsen",
+  });
+  assert.equal(changeSheet(ready("cancel friday training"), today).note, "Gaat naar de prullenbak. Je kan het daar 30 dagen terughalen.");
+  assert.equal(changeSheet(ready("testvak valt weg"), today).action, "Gaat niet door");
+  assert.equal(changeSheet(ready("verwijder voorbeeldvak 12 januari"), today).rows[0].value, "Dinsdag 12 januari 2027");
+  assert.equal(changeWhen(ready("verplaats training naar donderdag")), "vr 18 dec 19:00 naar do 17 dec 19:00");
+  assert.equal(changeWhen(ready("verwijder verjaardag oma")), "wo 23 dec · hele dag");
+  const early = ready("move the movie to 6");
+  assert.equal(early.to.start_time, "06:00");
+  assert.deepEqual(otherMove(early, "move the movie to 6").to, { date: "2026-12-16", start_time: "18:00", end_time: "19:00" });
+  assert.equal(otherMove(ready("move the movie to 18h"), "move the movie to 18h"), null);
+});
+
+test("opdracht: verplaatsen, verwijderen, schrappen en ongedaan maken hebben de velden van het plan", () => {
+  const moved = ready("move the movie to 18h");
+  const move = changeCommand(moved.kind, moved.block, moved.to, "move the movie to 18h", "0f6c1c1e-7c0a-4b7e", NOW);
+  assert.deepEqual(move, {
+    v: 1, id: "0f6c1c1e-7c0a-4b7e", made: "2026-12-14T15:02:11", text: "move the movie to 18h", by: "rules", kind: "move",
+    target: { key: "activity:9", title: "doomsdag movie", date: "2026-12-16", start_time: "16:00" },
+    move: { date: "2026-12-16", start_time: "18:00", end_time: "19:00" },
+  });
+  assert.deepEqual(checkCommand(move, NOW), { ok: true, command: move });
+  const gone = ready("verwijder verjaardag oma");
+  const remove = changeCommand(gone.kind, gone.block, null, "verwijder verjaardag oma", "0f6c1c1e-7c0a-4b7f", NOW);
+  assert.deepEqual([remove.kind, remove.target, "move" in remove], ["delete", { key: "activity:6", title: "Verjaardag oma", date: "2026-12-23", start_time: "" }, false]);
+  assert.equal(checkCommand(remove, NOW).ok, true);
+  const off = ready("testvak valt weg");
+  assert.equal(checkCommand(changeCommand(off.kind, off.block, null, "testvak valt weg", "0f6c1c1e-7c0a-4b80", NOW), NOW).ok, true);
+  const undo = undoCommand("0f6c1c1e-7c0a-4b7e", "0f6c1c1e-7c0a-4b81", NOW);
+  assert.deepEqual([undo.kind, undo.of, undo.text], ["undo", "0f6c1c1e-7c0a-4b7e", ""]);
+  assert.equal(checkCommand(undo, NOW).ok, true);
+
+  // Wat niet klopt, weigert de pc ook.
+  const bad = (change) => checkCommand({ ...move, ...change }, NOW);
+  assert.deepEqual(bad({ target: { ...move.target, key: "x" } }), { ok: false, why: "invalid" });
+  assert.deepEqual(bad({ target: { ...move.target, start_time: "" } }), { ok: false, why: "invalid" });
+  assert.deepEqual(bad({ move: { ...move.move, end_time: "17:00" } }), { ok: false, why: "invalid" });
+  assert.deepEqual(bad({ move: { ...move.move, date: "2026-02-31" } }), { ok: false, why: "invalid" });
+  assert.deepEqual(checkCommand({ ...undo, of: "x" }, NOW), { ok: false, why: "invalid" });
+  assert.deepEqual(checkCommand({ ...remove, target: undefined }, NOW), { ok: false, why: "invalid" });
 });

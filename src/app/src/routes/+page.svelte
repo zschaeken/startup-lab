@@ -863,12 +863,16 @@
     if (result.removed.length > 0) await loadPhones();
     if (result.arrived.length === 0) return;
     await Promise.all([agendaChanged(), loadPhones()]);
-    const keys = result.arrived.flatMap((entry) => entry.keys);
-    const first = result.arrived[0].summary;
-    const more = result.arrived.length - 1;
+    // Wat de gsm zelf al terugdraaide, hoeft geen knop meer.
+    const undoable = result.arrived.filter((entry) => entry.undoable);
+    if (undoable.length === 0) return;
+    const first = undoable[0].summary;
+    const more = undoable.length - 1;
     offerUndo(more === 0 ? `Van je gsm: ${first}` : `Van je gsm: ${first} en nog ${more}`, async () => {
       let ok = true;
-      for (const item of keys) ok = (await done("trash_item", { item, following: false })) && ok;
+      // De laatste eerst: zo komt een blok dat twee keer verzet is weer op zijn eerste plaats.
+      for (const entry of [...undoable].reverse()) ok = (await done("phone_undo", { phone: entry.phone, id: entry.id })) && ok;
+      await loadPhones();
       return ok;
     });
   }

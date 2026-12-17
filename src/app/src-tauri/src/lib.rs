@@ -831,6 +831,13 @@ fn phone_sync() -> Result<PhoneSync, String> {
     phone_round()
 }
 
+/// "Ongedaan maken" in de balk "Van je gsm: ...": draait die ene opdracht terug, hoogstens één keer.
+#[tauri::command(async)]
+fn phone_undo(phone: String, id: String) -> Result<(), String> {
+    let _guard = phone_guard();
+    phone::undo_command(&open_store()?, &phone, &id)
+}
+
 /// Dezelfde map als de database: de foto hoort bij deze computer en hoeft niet te "roamen".
 fn data_dir() -> Result<PathBuf, String> {
     Ok(paths::app_dirs().ok_or("geen map voor app-gegevens gevonden")?.data)
@@ -982,6 +989,7 @@ pub fn run() {
             rename_phone,
             unpair_phone,
             phone_sync,
+            phone_undo,
             search_places,
             plan_trip,
             load_card_feeds,

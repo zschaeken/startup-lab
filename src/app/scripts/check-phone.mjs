@@ -4,7 +4,7 @@
 // versleuteling als Rust) en bestuurt een onzichtbare Edge met het scherm van een gsm.
 //
 // Het telt elke vraag van de gsm: typen en het blad openen mogen niets versturen, alleen een tik
-// op Toevoegen. Schermbeelden (licht en donker) komen in de map uit het eerste argument, of in
+// op de knop van het blad (Toevoegen, Verplaatsen, Verwijderen) of op Ongedaan maken. Schermbeelden (licht en donker) komen in de map uit het eerste argument, of in
 // %TEMP%\onefold-phone.
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -95,6 +95,44 @@ const pcToken = toB64url(randomBytes(32));
 const pcAuth = `Bearer ${pc.id}.${pcToken}`;
 let pcSeq = 0;
 let copyVersion = 0;
+// Wat deze nagebootste pc kan. Eerst alleen toevoegen (een pc van voor stap 3), later alles.
+let pcKinds = ["add"];
+// De agenda van de pc. Wijzigingen van de gsm passen ze echt aan, zodat de volgende kopie klopt.
+let pcBlocks = null;
+// Per uitgevoerde opdracht: hoe de pc ze terugdraait.
+const pcUndo = new Map();
+
+/** Voert een nagekeken opdracht uit zoals phone.rs: eerst kijken of het blok nog is wat de gsm zag. */
+function pcApply(command) {
+  const fail = (why) => ({ v: 1, of: command.id, ok: false, why });
+  const done = (keys, back) => {
+    pcUndo.set(command.id, back);
+    return { v: 1, of: command.id, ok: true, keys };
+  };
+  if (!pcKinds.includes(command.kind)) return fail("version");
+  if (command.kind === "add") return done([`activity:${100 + pcUndo.size}`], () => {});
+  if (command.kind === "undo") {
+    const back = pcUndo.get(command.of);
+    if (!back) return fail("changed");
+    back();
+    pcUndo.delete(command.of);
+    return { v: 1, of: command.id, ok: true, keys: [] };
+  }
+  const block = pcBlocks.find((item) => item.key === command.target.key);
+  if (!block) return fail("gone");
+  if (block.date !== command.target.date || block.start !== command.target.start_time) return fail("changed");
+  if (command.kind === "move") {
+    const old = { date: block.date, start: block.start, end: block.end };
+    Object.assign(block, { date: command.move.date, start: command.move.start_time, end: command.move.end_time });
+    return done([block.key], () => Object.assign(block, old));
+  }
+  if (command.kind === "delete") {
+    pcBlocks = pcBlocks.filter((item) => item !== block);
+    return done([block.key], () => pcBlocks.push(block));
+  }
+  block.off = true;
+  return done([block.key], () => (block.off = false));
+}
 
 async function pcAsk(method, path, body) {
   const request = new Request(`https://onefold.zschaeken.com/api/gsm${path}`, {
@@ -115,9 +153,7 @@ async function pcRound() {
     pcSeq = Math.max(pcSeq, item.seq);
     const checked = checkCommand(await openJson(pc.key, pc.id, "cmd", item.id, item.blob), new Date());
     if (checked.ok) commands.push(checked.command);
-    const receipt = checked.ok
-      ? { v: 1, of: item.id, ok: true, keys: [`activity:${100 + receipts.length}`] }
-      : { v: 1, of: item.id, ok: false, why: checked.why };
+    const receipt = checked.ok ? pcApply(checked.command) : { v: 1, of: item.id, ok: false, why: checked.why };
     receipts.push({ id: item.id, blob: await sealJson(pc.key, pc.id, "rcp", item.id, receipt) });
   }
   copyVersion += 1;
@@ -125,7 +161,7 @@ async function pcRound() {
     v: 1,
     version: copyVersion,
     made: new Date().toISOString().slice(0, 19),
-    kinds: ["add"],
+    kinds: pcKinds,
     templates: [
       { id: 1, name: "Werk", kind: "work", start_time: "09:00", end_time: "17:00" },
       { id: 2, name: "Training", kind: "training", start_time: null, end_time: null },
@@ -133,6 +169,9 @@ async function pcRound() {
     ],
     ...fakeAgenda(),
   };
+  // De eerste keer de verzonnen agenda, daarna wat de pc er intussen van maakte.
+  pcBlocks ??= copy.blocks;
+  copy.blocks = pcBlocks;
   const kopie = { versie: copyVersion, blob: await sealJson(pc.key, pc.id, "snap", String(copyVersion), copy) };
   await pcAsk("POST", "/pc", { bewijzen: receipts, kopie });
   return { claimed: got.body.geclaimd, commands };
@@ -145,8 +184,9 @@ function fakeAgenda() {
     date.setDate(date.getDate() + offset);
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
   };
+  // Sleutels zoals de pc ze maakt: "activity:..." voor een eigen activiteit, "feed:..." voor een les.
   const block = (offset, start, end, title, extra = {}) => ({
-    key: `demo-${offset}-${title}`, title, date: day(offset), start, end, kind: "outlook", own: false,
+    key: extra.own ? `activity:${offset}` : `feed:Demo:${offset}-${title}`, title, date: day(offset), start, end, kind: "outlook", own: false,
     deadline: false, course: null, type: null, place: null, off: false, ...extra,
   });
   return {
@@ -347,7 +387,8 @@ try {
     await type("verwijder werk van morgen");
     await tap("button.send", "Verder", 500);
     expect(!(await b.ev(`!!document.querySelector(".sheet")`)), "verwijderen opende het blad om toe te voegen");
-    expect(await has(".asked", "kan nog niet vanaf je gsm"), "geen uitleg dat verwijderen nog niet kan");
+    // Deze pc is nog van voor stap 3: hij zegt in de kopie dat hij alleen kan toevoegen.
+    expect(await has(".asked", "Werk Onefold op je pc bij om vanaf je gsm te verwijderen"), "geen uitleg dat de pc eerst bijgewerkt moet worden: " + (await text(".asked")));
     await type("");
     expect(await b.ev(`!!document.querySelector(".recent")`), "Laatst toegevoegd komt niet terug na het antwoord");
   });
@@ -389,6 +430,105 @@ try {
     expect(!(await b.ev(`!!document.querySelector(".sheet")`)), "Klaar sluit het blad niet");
   });
 
+  const day = (offset) => {
+    const date = new Date();
+    date.setDate(date.getDate() + offset);
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  };
+  /** De pc doet een ronde en de gsm haalt het nieuws op. */
+  const pcThenPhone = async () => {
+    const round = await pcRound();
+    await go("/gsm/", ".phone .top");
+    await sleep(1000);
+    return round;
+  };
+
+  await step('Verplaatsen ("verplaats training naar morgen 20u"): het blad toont van en naar, een tik verstuurt', async () => {
+    // De pc is bijgewerkt: hij kan nu alles uit stap 3.
+    pcKinds = ["add", "move", "delete", "cancel", "undo"];
+    await pcThenPhone();
+    const before = calls.length;
+    const sentBefore = sent();
+    await type("verplaats training naar morgen 20u");
+    await tap("button.send", "Verder", 700);
+    expect(await has(".sheet .label", "Verplaatsen?") && (await has(".sheet h2", "Training")), "het blad toont de verplaatsing niet: " + (await text(".sheet")));
+    expect(await has(".sheet dd", "19:00 tot 21:00") && (await has(".sheet dd", "20:00 tot 22:00")), "van of naar klopt niet: " + (await text(".sheet")));
+    expect(calls.length === before, "het blad openen stuurde iets: " + calls.slice(before).join(", "));
+    await shot("gsm-verplaatsen-licht");
+    await tap(".sheet .btn.primary", "Verplaatsen", 1000);
+    expect(sent() === sentBefore + 1, "Verplaatsen stuurde geen opdracht");
+    expect(await has(".recent .status", "Wacht op je pc"), "geen status Wacht op je pc: " + (await text(".recent")));
+    const round = await pcThenPhone();
+    const command = round.commands[0];
+    expect(command?.kind === "move" && command.target.key === "activity:3", "de pc kreeg geen verplaatsing van de training: " + JSON.stringify(command));
+    expect(command.move.date === day(1) && command.move.start_time === "20:00" && command.move.end_time === "22:00", "verkeerde nieuwe plaats: " + JSON.stringify(command.move));
+    // De opmaak zet het opschrift in hoofdletters: daarom vergelijken we zonder.
+    const caption = (await text(".recent .caption")).toLowerCase();
+    expect(caption.includes("laatst aangepast") && (await has(".recent .status", "Verplaatst")), "geen Verplaatst op het begin: " + (await text(".recent")));
+    // De nieuwe kopie kwam mee: de gsm antwoordt met het nieuwe uur.
+    await type("wanneer is training");
+    await tap("button.send", "Verder", 500);
+    expect(await has(".answer", "20:00"), "de kopie kent de verplaatsing niet: " + (await text(".answer")));
+    await type("");
+  });
+
+  await step('Meer blokken passen ("voorbeeldvak gaat niet door"): kiezen, en dan staat de les doorstreept', async () => {
+    const before = calls.length;
+    await type("voorbeeldvak gaat niet door");
+    await tap("button.send", "Verder", 500);
+    expect((await b.ev(`document.querySelectorAll(".choices .choice").length`)) === 2, "geen lijst met twee blokken: " + (await text(".compose")));
+    expect(!(await b.ev(`!!document.querySelector(".sheet")`)), "het blad ging open voor je koos");
+    const card = await b.rect(".compose .card");
+    expect(card.y > 150 && card.y + card.h < 520, `de lijst duwt het veld weg: ${Math.round(card.y)}`);
+    await shot("gsm-kiezen-licht");
+    await tap(".choices .choice", "Voorbeeldvak", 700);
+    expect(await has(".sheet .label", "Gaat niet door?") && (await has(".sheet .note", "doorstreept")), "het blad zegt niet wat er gebeurt: " + (await text(".sheet")));
+    expect(calls.length === before, "kiezen stuurde iets: " + calls.slice(before).join(", "));
+    await tap(".sheet .btn.primary", "Gaat niet door", 1000);
+    const round = await pcThenPhone();
+    expect(round.commands[0]?.kind === "cancel", "de pc kreeg geen cancel: " + JSON.stringify(round.commands[0]));
+    expect(await has(".recent .status", "Staat op gaat niet door"), "geen status: " + (await text(".recent")));
+    expect(pcBlocks.find((item) => item.key === round.commands[0].target.key)?.off === true, "de les staat op de pc niet op gaat niet door");
+  });
+
+  await step('Verwijderen ("verwijder werk van morgen") en Ongedaan maken vanaf de gsm', async () => {
+    await type("verwijder werk van morgen");
+    await tap("button.send", "Verder", 700);
+    expect(await has(".sheet .label", "Verwijderen?") && (await has(".sheet .note", "prullenbak")), "het blad zegt niet dat het naar de prullenbak gaat: " + (await text(".sheet")));
+    await shot("gsm-verwijderen-licht");
+    await tap(".sheet .btn.primary", "Verwijderen", 1000);
+    let round = await pcThenPhone();
+    expect(round.commands[0]?.kind === "delete" && !pcBlocks.some((item) => item.title === "Werk"), "de pc verwijderde Werk niet");
+    expect(await has(".recent .status", "Ligt in de prullenbak"), "geen status: " + (await text(".recent")));
+    const sentBefore = sent();
+    await tap("button.recent", "", 500);
+    expect((await b.ev(`document.querySelectorAll(".sheet .undo").length`)) === 5, "niet elke uitgevoerde regel heeft Ongedaan maken: " + (await text(".sheet")));
+    await shot("gsm-ongedaan-licht");
+    await tap(".sheet .item .undo", "Ongedaan maken", 1000);
+    expect(sent() === sentBefore + 1, "Ongedaan maken stuurde geen opdracht");
+    expect(await has(".sheet .item .status", "Ongedaan maken: wacht op je pc"), "geen wachtstatus: " + (await text(".sheet")));
+    expect((await b.ev(`document.querySelectorAll(".sheet .undo").length`)) === 4, "de knop bleef staan na de tik");
+    round = await pcThenPhone();
+    expect(round.commands[0]?.kind === "undo" && pcBlocks.some((item) => item.title === "Werk"), "de pc zette Werk niet terug");
+    expect(await has(".recent .status", "Ongedaan gemaakt"), "geen Ongedaan gemaakt: " + (await text(".recent")));
+    await type("wanneer werk ik");
+    await tap("button.send", "Verder", 500);
+    expect(await has(".answer .lead", "1 shift"), "Werk staat niet terug in de kopie: " + (await text(".answer")));
+    await type("");
+  });
+
+  await step("Intussen veranderd op de pc: er gebeurt niets en de gsm zegt waarom", async () => {
+    // De pc zet de training op een ander uur. De gsm heeft die kopie nog niet.
+    const training = pcBlocks.find((item) => item.title === "Training");
+    Object.assign(training, { start: "18:00", end: "20:00" });
+    await type("verwijder training");
+    await tap("button.send", "Verder", 700);
+    await tap(".sheet .btn.primary", "Verwijderen", 1000);
+    await pcThenPhone();
+    expect(pcBlocks.includes(training), "de pc verwijderde een blok dat intussen veranderd was");
+    expect(await has(".recent .status", "intussen veranderd op je pc"), "de gsm zegt niet waarom: " + (await text(".recent")));
+  });
+
   await step("Donker: volgt het toestel", async () => {
     await scheme("dark");
     await go("/gsm/", ".phone .top");
@@ -398,6 +538,11 @@ try {
     await type("werk za 9-17");
     await tap("button.send", "Verder", 700);
     await shot("gsm-9-nakijken-donker");
+    await tap(".sheet .btn", "Aanpassen", 400);
+    await type("");
+    await type("verplaats werk naar zondag 10u");
+    await tap("button.send", "Verder", 700);
+    await shot("gsm-verplaatsen-donker");
     await tap(".sheet .btn", "Aanpassen", 400);
     await type("");
     await tap("button.recent", "", 500);
@@ -427,9 +572,10 @@ try {
     await shot("gsm-12-koppelen-donker");
   });
 
-  await step("Elke opdracht kwam van een tik op Toevoegen, en geen enkele ging dubbel", async () => {
-    expect(commandIds.size === 2, `${commandIds.size} verschillende opdrachten, er waren 2 tikken op Toevoegen`);
-    expect(sent() === 2, `${sent()} keer verstuurd, 2 verwacht: ` + calls.join(", "));
+  await step("Elke opdracht kwam van een tik op het blad of op Ongedaan maken, en geen enkele ging dubbel", async () => {
+    // Twee keer Toevoegen, dan verplaatsen, gaat niet door, verwijderen, ongedaan maken en nog een keer verwijderen.
+    expect(commandIds.size === 7, `${commandIds.size} verschillende opdrachten, er waren 7 tikken`);
+    expect(sent() === 7, `${sent()} keer verstuurd, 7 verwacht: ` + calls.join(", "));
   });
 } finally {
   await b.close();

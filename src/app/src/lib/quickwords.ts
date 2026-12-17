@@ -302,3 +302,30 @@ export const CHANGE_WORDS = new Set([
 ]);
 export const CHANGE_FIRST = new Set(["delete", "remove", "cancel", "move", "reschedule", "postpone", "change", "edit"]);
 export const CHANGE_PHRASES: string[][] = [["gaat", "niet", "door"], ["gaan", "niet", "door"], ["valt", "weg"], ["is", "afgelast"]];
+
+/**
+ * Wat een wijzigingswoord wil (stap 3). "off" is "gaat niet door": bij een les uit een agenda blijft
+ * ze doorstreept staan, een eigen activiteit gaat naar de prullenbak. "edit" zegt niet wat er
+ * verandert ("wijzig training"): alleen met een nieuwe dag of een nieuw uur is dat verplaatsen.
+ * Elk woord uit CHANGE_WORDS en CHANGE_FIRST staat hier (npm test kijkt dat na).
+ */
+export type ChangeIntent = "move" | "delete" | "off" | "edit";
+export const CHANGE_INTENT: Record<string, ChangeIntent> = {
+  verplaats: "move", verplaatsen: "move", uitstellen: "move", verzet: "move", verzetten: "move",
+  move: "move", reschedule: "move", postpone: "move",
+  verwijder: "delete", verwijderen: "delete", schrap: "delete", schrappen: "delete", wis: "delete", wissen: "delete",
+  delete: "delete", remove: "delete",
+  annuleer: "off", annuleren: "off", afzeggen: "off", afgelast: "off", cancel: "off",
+  aanpassen: "edit", wijzig: "edit", wijzigen: "edit", veranderen: "edit", verander: "edit", change: "edit", edit: "edit",
+};
+
+/** "Verplaats training naar donderdag": na dit woord staat waar het heen moet. */
+export const MOVE_TO = new Set(["naar", "to"]);
+/** Alleen als er geen "naar" of "to" staat: "stel training uit tot zaterdag", "postpone until 8pm". */
+export const MOVE_UNTIL = new Set(["tot", "until", "till"]);
+
+/** Woorden die niet bij de naam van een blok horen: "verwijder de les van morgen". */
+export const CHANGE_STOP = new Set([
+  "de", "het", "een", "the", "a", "an", "my", "mijn", "m'n", "van", "from", "of", "op", "on", "at", "om", "in",
+  "les", "lesson", "class", "is", "it", "dat", "die", "dit", "please", "aub",
+]);

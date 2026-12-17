@@ -7,7 +7,8 @@
 //   show: een nette week zonder randgevallen, voor schermbeelden (de downloadpagina in site/)
 // Met `&photo=soft` of `&photo=clear` erbij krijgt de demo een getekende foto als achtergrond.
 // Met `&phone=paired` is er al een gekoppelde gsm met een paar opdrachten, met `&phone=arrive`
-// stuurt een gekoppelde gsm meteen bij het openen een opdracht.
+// stuurt een gekoppelde gsm meteen bij het openen een opdracht, met `&phone=change` verplaatst
+// die gsm een activiteit die er al stond.
 import type { ActivityKind, CardFeedView, ColorName, DayView, FeedRow, Link, NewsItem, PhoneView, Template, TrashItem, WeekItem, WeekView } from "../types.ts";
 
 const COLORS: ColorName[] = ["blue", "green", "indigo", "purple", "pink", "orange", "teal", "brown"];
@@ -768,6 +769,8 @@ async function invoke(command: string, args: Args = {}): Promise<unknown> {
       return null;
     case "phone_sync":
       return phoneSync();
+    case "phone_undo":
+      return phoneUndo(String(args.id));
     case "add_feed":
       throw "dit is geen Canvas-link. Kopieer de link onder Kalenderfeed";
     case "add_link":
@@ -1049,7 +1052,7 @@ export function installMock() {
 
 const phoneDemo = new URLSearchParams(location.search).get("phone");
 let phones: PhoneView[] =
-  phoneDemo === "arrive"
+  phoneDemo === "arrive" || phoneDemo === "change"
     ? [{ id: "demo-gsm-1", name: "iPhone", paired_at: `${dayFromNow(-3)}T19:02:00`, claimed: true, last_seen: dayFromNow(0), recent: [] }]
     : phoneDemo === "paired"
     ? [
@@ -1092,23 +1095,63 @@ function phoneStatus(id: string) {
   return structuredClone(phone);
 }
 
+// Hoe de demo een opdracht van de gsm terugdraait, per opdracht. Zoals de kolom `undo` in Rust.
+const phoneUndos = new Map<string, () => void>();
+// De activiteit die bij `&phone=change` al in de agenda staat voor de gsm ze verplaatst.
+const phoneOwn: string[] = phoneDemo === "change" ? addActivities({ title: "Doomsdag movie", date: dayFromNow(2), start_time: "16:00", end_time: "17:00", template_id: null }) : [];
+
 function phoneSync() {
   const phone = phones.find((entry) => entry.claimed && entry.recent.length === 0);
   if (!phone || phoneDelivered) return { arrived: [], removed: [] };
   phoneDelivered = true;
+  const id = `demo-cmd-${Date.now()}`;
   const date = dayFromNow(2);
-  const keys = addActivities({ title: "Doomsdag movie", date, start_time: "16:00", end_time: "17:00", template_id: null });
-  const summary = phoneSummary("Doomsdag movie", date, "16:00");
+  const { summary, keys } = phoneDemo === "change" ? phoneMove(id, date) : phoneAdd(id, date);
   phone.recent.unshift({ at: `${dayFromNow(0)}T${timeText(new Date().getHours() * 60 + new Date().getMinutes())}:00`, ok: true, summary });
-  return { arrived: [{ summary, keys }], removed: [] };
+  return { arrived: [{ summary, keys, phone: phone.id, id, undoable: true }], removed: [] };
+}
+
+/** "doomsdag movie woensdag 16u" op de gsm: een nieuwe activiteit. Terugdraaien is de prullenbak. */
+function phoneAdd(id: string, date: string) {
+  const keys = addActivities({ title: "Doomsdag movie", date, start_time: "16:00", end_time: "17:00", template_id: null });
+  phoneUndos.set(id, () => {
+    for (const key of keys) {
+      const found = shown(key);
+      if (found) trashed.set(key, found);
+    }
+  });
+  return { summary: phoneSummary("Doomsdag movie", date, "16:00"), keys };
+}
+
+/** "verplaats doomsdag movie naar 18u" op de gsm. Terugdraaien zet het blok op zijn oude uur. */
+function phoneMove(id: string, date: string) {
+  const key = phoneOwn[0];
+  const before = changes.get(key);
+  moveItem(key, date, "18:00", "19:00");
+  phoneUndos.set(id, () => (before ? changes.set(key, before) : changes.delete(key)));
+  return { summary: `Doomsdag movie verplaatst naar ${phoneWhen(date, "18:00")}`, keys: [key] };
+}
+
+/** Zoals `undo_command` in phone.rs: een opdracht draai je maar één keer terug. */
+function phoneUndo(id: string) {
+  const back = phoneUndos.get(id);
+  if (!back) throw "dat is al ongedaan gemaakt";
+  phoneUndos.delete(id);
+  back();
+  return null;
 }
 
 /** Zoals `summary` in phone.rs: "Doomsdag movie, wo 16 dec 16:00". */
 function phoneSummary(name: string, date: string, start: string): string {
+  return `${name}, ${phoneWhen(date, start)}`;
+}
+
+/** Zoals `when_text` in phone.rs: "wo 16 dec 16:00". */
+function phoneWhen(date: string, start: string): string {
   const day = new Date(`${date}T12:00:00`);
   const weekday = ["zo", "ma", "di", "wo", "do", "vr", "za"][day.getDay()];
   const month = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"][day.getMonth()];
-  return `${name}, ${weekday} ${day.getDate()} ${month}${start ? ` ${start}` : ""}`;
+  return `${weekday} ${day.getDate()} ${month}${start ? ` ${start}` : ""}`;
 }
 
 /**

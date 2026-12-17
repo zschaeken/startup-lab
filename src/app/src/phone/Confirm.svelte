@@ -3,60 +3,110 @@
   import { dateText } from "../lib/format.ts";
   import type { QuickAdd, QuickTemplate } from "../lib/quickadd.ts";
   import { clashText, clashes } from "../lib/phone/answer.ts";
+  import { changeSheet, otherMove, type Change } from "../lib/phone/change.ts";
   import type { Agenda } from "../lib/phone/command.ts";
 
-  // Het blad dat van onder komt: wat de gsm begreep. Pas Toevoegen verstuurt iets.
+  // Het blad dat van onder komt: wat de gsm begreep. Pas de knop rechts verstuurt iets.
   // Hoogstens een andere lezing als knop ("16:00?" of "Morgen"), de gsm raadt nooit zelf.
+  // Het blad toont ofwel iets om toe te voegen (`quick`), ofwel een wijziging (`change`, stap 3).
   let {
-    quick,
+    quick = null,
+    change = null,
     text,
     templates,
     agenda,
     now,
     onadd,
+    onchange,
     onedit,
   }: {
-    quick: QuickAdd;
+    quick?: QuickAdd | null;
+    change?: Change | null;
     text: string;
     templates: QuickTemplate[];
     /** De agenda uit de kopie, om te waarschuwen als iets samenvalt. */
     agenda: Agenda | null;
     now: Date;
     onadd: (quick: QuickAdd, text: string) => void;
+    onchange: (change: Change, text: string) => void;
     onedit: () => void;
   } = $props();
 
+  const today = $derived(dateText(now));
+
+  // ---- Toevoegen ----
   // De lezing die nu getoond wordt. De andere lezing ruilt ze om.
   let chosen = $state<QuickAdd | null>(null);
   const shown = $derived(chosen ?? quick);
-  const other = $derived(chosen ? null : otherReading(quick, text, now));
-  const today = $derived(dateText(now));
-  const clash = $derived(clashText(clashes(shown.date, shown.start, shown.end, agenda)));
-  const template = $derived(templates.find((item) => item.id === shown.templateId)?.name ?? shown.templateName);
+  const other = $derived(quick && !chosen ? otherReading(quick, text, now) : null);
+  const clash = $derived(shown ? clashText(clashes(shown.date, shown.start, shown.end, agenda)) : null);
+  const template = $derived(shown ? (templates.find((item) => item.id === shown.templateId)?.name ?? shown.templateName) : null);
+
+  // ---- Wijzigen ----
+  let chosenChange = $state<Change | null>(null);
+  const shownChange = $derived(chosenChange ?? change);
+  const otherChange = $derived(change && !chosenChange ? otherMove(change, text) : null);
+  const page = $derived(shownChange ? changeSheet(shownChange, today) : null);
+  // Op de nieuwe plaats kan al iets staan. Het blok zelf telt niet mee: dat gaat daar weg.
+  const moveClash = $derived.by(() => {
+    const moved = shownChange;
+    if (!moved?.to || !agenda) return null;
+    const others = { ...agenda, blocks: agenda.blocks.filter((block) => !(block.key === moved.block.key && block.date === moved.block.date)) };
+    return clashText(clashes(moved.to.date, moved.to.start_time, moved.to.end_time, others));
+  });
 </script>
 
 <div class="backdrop" role="presentation" onclick={onedit}></div>
-<div class="sheet" role="dialog" aria-label="Nakijken">
-  <span class="grabber" aria-hidden="true"></span>
-  <p class="label">Klopt dit?</p>
-  <h2>{sheetName(shown, templates)}</h2>
-  <dl>
-    <div><dt>Dag</dt><dd>{sheetDay(shown, today)}</dd></div>
-    <div><dt>Uren</dt><dd>{sheetHours(shown, now)}</dd></div>
-    <!-- Alleen als het sjabloon niet al de naam is ("Werk" met sjabloon Werk). -->
-    {#if template && template !== sheetName(shown, templates)}<div><dt>Sjabloon</dt><dd>{template}</dd></div>{/if}
-  </dl>
-  {#if clash}
-    <p class="clash" role="status">{clash}</p>
-  {/if}
-  {#if other}
-    <button class="other" onclick={() => (chosen = other.quick)}>Bedoel je {other.label.endsWith("?") ? other.label : `${other.label.toLowerCase()}?`}</button>
-  {/if}
-  <div class="actions">
-    <button class="btn wide" onclick={onedit}>Aanpassen</button>
-    <button class="btn primary wide" onclick={() => onadd(shown, text)}>Toevoegen</button>
+{#if shownChange && page}
+  <div class="sheet" role="dialog" aria-label="Nakijken">
+    <span class="grabber" aria-hidden="true"></span>
+    <p class="label">{page.label}</p>
+    <h2>{page.title}</h2>
+    <dl>
+      {#each page.rows as row (row.name)}
+        <div>
+          <dt>{row.name}</dt>
+          <dd>{row.value}{#if row.sub}<span class="sub">{row.sub}</span>{/if}</dd>
+        </div>
+      {/each}
+    </dl>
+    {#if page.note}
+      <p class="note">{page.note}</p>
+    {/if}
+    {#if moveClash}
+      <p class="clash" role="status">{moveClash}</p>
+    {/if}
+    {#if otherChange?.to}
+      <button class="other" onclick={() => (chosenChange = otherChange)}>Bedoel je {otherChange.to.start_time}?</button>
+    {/if}
+    <div class="actions">
+      <button class="btn wide" onclick={onedit}>Aanpassen</button>
+      <button class="btn primary wide" class:remove={shownChange.kind === "delete"} onclick={() => onchange(shownChange, text)}>{page.action}</button>
+    </div>
   </div>
-</div>
+{:else if shown}
+  <div class="sheet" role="dialog" aria-label="Nakijken">
+    <span class="grabber" aria-hidden="true"></span>
+    <p class="label">Klopt dit?</p>
+    <h2>{sheetName(shown, templates)}</h2>
+    <dl>
+      <div><dt>Dag</dt><dd>{sheetDay(shown, today)}</dd></div>
+      <div><dt>Uren</dt><dd>{sheetHours(shown, now)}</dd></div>
+      <!-- Alleen als het sjabloon niet al de naam is ("Werk" met sjabloon Werk). -->
+      {#if template && template !== sheetName(shown, templates)}<div><dt>Sjabloon</dt><dd>{template}</dd></div>{/if}
+    </dl>
+    {#if clash}
+      <p class="clash" role="status">{clash}</p>
+    {/if}
+    {#if other}
+      <button class="other" onclick={() => (chosen = other.quick)}>Bedoel je {other.label.endsWith("?") ? other.label : `${other.label.toLowerCase()}?`}</button>
+    {/if}
+    <div class="actions">
+      <button class="btn wide" onclick={onedit}>Aanpassen</button>
+      <button class="btn primary wide" onclick={() => onadd(shown, text)}>Toevoegen</button>
+    </div>
+  </div>
+{/if}
 
 <style>
   .clash {
@@ -67,6 +117,24 @@
     color: var(--accent-text);
     font-size: 14px;
     font-weight: 600;
+  }
+
+  .sub {
+    display: block;
+    color: var(--label-2);
+    font-weight: 500;
+  }
+
+  .note {
+    margin: 2px 0 0;
+    color: var(--label-2);
+    font-size: 14px;
+    line-height: 1.4;
+  }
+
+  /* Verwijderen is geen gewone knop: rood, zodat je even kijkt voor je tikt. */
+  .btn.remove {
+    background: var(--status-failed);
   }
 
   .backdrop {
