@@ -35,5 +35,12 @@ CREATE TABLE IF NOT EXISTS commands (
   UNIQUE (pair, id)
 );
 
+-- Hoeveel zinnen er op een dag naar het AI-model gingen, voor iedereen samen (stap 3). Alleen een
+-- dag en een getal: de zinnen zelf worden nergens bewaard.
+CREATE TABLE IF NOT EXISTS ai_days (
+  day   TEXT PRIMARY KEY,
+  count INTEGER NOT NULL
+);
+
 -- De pc vraagt elke minuut "nieuw sinds nummer X": zonder deze index leest dat elke rij.
 CREATE INDEX IF NOT EXISTS commands_pair_seq ON commands (pair, seq);

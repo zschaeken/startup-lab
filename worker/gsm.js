@@ -10,6 +10,8 @@
 //   gsm: Bearer <id>.<gsm-token>.<toestelgeheim>
 // Alles in base64url, dus een punt kan er niet in voorkomen.
 
+import { AI_LIMITS, AI_MODEL, understand } from "./ai.js";
+
 const PAIR_ID = /^[A-Za-z0-9_-]{22}$/;
 const TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const HASH = /^[0-9a-f]{64}$/;
@@ -65,6 +67,7 @@ export async function handleGsm(request, env, now = Date.now()) {
     if (route === "POST /api/gsm/pc") return await pcPost(request, db, now);
     if (route === "GET /api/gsm/toestel") return await phoneFetch(request, url, db, now);
     if (route === "POST /api/gsm/opdracht") return await phoneCommand(request, db, now);
+    if (route === "POST /api/gsm/ai") return await phoneAi(request, env, now);
     if (route === "DELETE /api/gsm/koppeling") return await unpair(request, db);
     return reply({ fout: "onbekende vraag" }, 404);
   } catch (err) {
@@ -305,6 +308,52 @@ async function phoneCommand(request, db, now) {
   return reply({ ok: true });
 }
 
+/**
+ * Mag deze gsm vandaag nog een zin naar het model sturen? Telt meteen mee, ook als het model
+ * daarna niet antwoordt: zo kan niemand de gratis Neurons van iedereen opmaken.
+ * De teller voor iedereen samen staat in een eigen tabel: een koppeling wissen maakt hem niet leeg.
+ */
+async function countAi(db, row, now) {
+  const today = day(now);
+  const own = await db
+    .prepare("UPDATE pairs SET ai_count = CASE WHEN ai_day = ? THEN ai_count + 1 ELSE 1 END, ai_day = ? WHERE id = ? AND (ai_day IS NOT ? OR ai_count < ?)")
+    .bind(today, today, row.id, today, AI_LIMITS.perPhone)
+    .run();
+  if (own.meta.changes !== 1) return false;
+  const all = await db
+    .prepare("INSERT INTO ai_days (day, count) VALUES (?, 1) ON CONFLICT (day) DO UPDATE SET count = count + 1 WHERE count < ?")
+    .bind(today, AI_LIMITS.perDay)
+    .run();
+  return all.meta.changes === 1;
+}
+
+/**
+ * Gsm, alleen met "AI gebruiken" aan en na een tik: één zin naar het AI-model (worker/ai.js).
+ * Dit is de enige vraag waarin de Worker iets leesbaars ziet. Hij bewaart de zin niet en logt
+ * hem niet: in de database staat alleen hoeveel zinnen er vandaag waren.
+ */
+async function phoneAi(request, env, now) {
+  const row = await asPhone(request, env.DB);
+  if (!env.AI) throw new Refusal(503, "Het AI-model is niet beschikbaar.");
+  const { zin } = await body(request);
+  const sentence = typeof zin === "string" ? zin.replace(/\s+/g, " ").trim() : "";
+  if (sentence.length < 2 || sentence.length > AI_LIMITS.sentence || /[\u0000-\u001f]/.test(sentence)) {
+    throw new Refusal(400, "geen geldige zin");
+  }
+  if (!(await countAi(env.DB, row, now))) throw new Refusal(429, "AI is op voor vandaag.");
+  let result;
+  try {
+    result = await understand(env.AI, AI_MODEL, sentence);
+  } catch (err) {
+    // De gratis Neurons van de dag zijn op: dat is ook "op voor vandaag", geen storing.
+    if (/allocation|neurons/i.test(String(err?.message ?? ""))) throw new Refusal(429, "AI is op voor vandaag.");
+    throw new Refusal(503, "Het AI-model antwoordt nu niet.");
+  }
+  await touch(env.DB, row, "phone_day", now);
+  // Null als het model iets gaf wat niet klopt: de gsm zegt dan "Dat begrijp ik niet".
+  return reply({ antwoord: result.answer });
+}
+
 /** Pc of gsm: de koppeling en alles wat erbij hoort, meteen weg. */
 async function unpair(request, db) {
   const [, , device] = bearer(request);
@@ -319,7 +368,8 @@ async function unpair(request, db) {
 
 /**
  * Eén keer per dag (Cron Trigger): niet geclaimde koppelingen na een uur, opdrachten na 30 dagen,
- * koppelingen waar pc en gsm 90 dagen niet langskwamen, en wat bij een verdwenen koppeling hoorde.
+ * koppelingen waar pc en gsm 90 dagen niet langskwamen, wat bij een verdwenen koppeling hoorde,
+ * en de tellers van AI-zinnen van vorige dagen.
  */
 export async function cleanUp(env, now = Date.now()) {
   if (!env.DB) return;
@@ -333,5 +383,7 @@ export async function cleanUp(env, now = Date.now()) {
     db.prepare("DELETE FROM commands WHERE created < ?").bind(seconds(now) - COMMAND_DAYS * DAY_SECONDS),
     db.prepare("DELETE FROM commands WHERE pair NOT IN (SELECT id FROM pairs)"),
     db.prepare("DELETE FROM snapshots WHERE pair NOT IN (SELECT id FROM pairs)"),
+    // De teller van AI-zinnen: alleen vandaag telt nog.
+    db.prepare("DELETE FROM ai_days WHERE day < ?").bind(day(now)),
   ]);
 }

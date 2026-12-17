@@ -59,6 +59,16 @@ export function sendCommand(pairing: StoredPairing, id: string, blob: string) {
   return call("POST", "/opdracht", auth(pairing), { id, blob });
 }
 
+/**
+ * Eén zin naar het AI-model op onze server (stap 3). Alleen als "AI gebruiken" aan staat en na
+ * een tik op "Vraag het AI-model". Alleen de zin gaat mee: geen datum en niets van je agenda.
+ * Dit is de enige vraag die niet versleuteld is: het model moet de zin kunnen lezen.
+ */
+export async function askAi(pairing: StoredPairing, sentence: string): Promise<unknown> {
+  const answer = (await call("POST", "/ai", auth(pairing), { zin: sentence })) as { antwoord?: unknown };
+  return answer.antwoord ?? null;
+}
+
 export function unpair(pairing: StoredPairing) {
   return call("DELETE", "/koppeling", auth(pairing));
 }

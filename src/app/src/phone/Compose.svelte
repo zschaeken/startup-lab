@@ -4,6 +4,7 @@
   import { answerQuestion, copyAge, type Answer } from "../lib/phone/answer.ts";
   import type { Snapshot } from "../lib/phone/command.ts";
   import { NEEDS_TEXT, changeWhen, readChange, type Change } from "../lib/phone/change.ts";
+  import { AI_UNKNOWN, aiProblem, checkAiAnswer, readAi, type AiRead } from "../lib/phone/ai.ts";
   import AnswerCard from "./Answer.svelte";
 
   // Het invoerveld: het enige wat je op het beginscherm echt moet zien. Typen of dicteren (de
@@ -15,6 +16,8 @@
     today,
     templates,
     snapshot,
+    ai = false,
+    onask,
     onready,
     onchange,
   }: {
@@ -24,9 +27,14 @@
     today: string;
     templates: QuickTemplate[];
     snapshot: Snapshot | null;
-    onready: (quick: QuickAdd, text: string) => void;
+    /** "AI gebruiken" staat aan op deze gsm: dan is er de knop "Vraag het AI-model". */
+    ai?: boolean;
+    /** Stuurt de zin naar het AI-model. Geeft het antwoord van de server, of waarom het niet lukte. */
+    onask: (text: string) => Promise<{ ok: true; value: unknown } | { ok: false; status: number }>;
+    /** `byAi`: het AI-model las de zin, niet de regels. Het blad zegt dat erbij. */
+    onready: (quick: QuickAdd, text: string, byAi: boolean) => void;
     /** Een wijziging is gelezen en het blok gevonden: het blad om na te kijken mag open. */
-    onchange: (change: Change, text: string) => void;
+    onchange: (change: Change, text: string, byAi: boolean) => void;
   } = $props();
 
   let field = $state<HTMLTextAreaElement>();
@@ -35,13 +43,21 @@
   let asked = $state<string | null>(null);
   let answer = $state<{ answer: Answer; age: string; old: boolean } | null>(null);
   // Meer blokken passen bij een wijziging ("verplaats werk naar zondag"): je kiest zelf welke.
-  let choices = $state<{ options: Change[]; more: number } | null>(null);
+  let choices = $state<{ options: Change[]; more: number; byAi: boolean } | null>(null);
+  // Het AI-model is bezig met de zin. En: voor deze zin is het al eens gevraagd (een keer is genoeg).
+  let thinking = $state(false);
+  let aiTried = $state(false);
   $effect(() => {
     answering = answer !== null || choices !== null;
   });
   // Geen dag en geen uur ("movie"): eerst vragen wanneer, nooit raden.
   let askWhen = $state(false);
   let otherDay = $state("");
+  // De knop staat er alleen als de regels iets toonden onder het veld, en nooit vanzelf: er gaat
+  // pas iets naar buiten na een tik.
+  const canAskAi = $derived(
+    ai && !thinking && !aiTried && text.trim() !== "" && (problem !== null || answer !== null || choices !== null || asked !== null || askWhen),
+  );
 
   // Voorbeelden met je eigen sjablonen, zodat je ziet dat hun naam genoeg is.
   const examples = $derived.by(() => {
@@ -62,14 +78,51 @@
   }
 
   /** Het blad komt van onder: het toetsenbord moet weg, anders staat het erover. */
-  function ready(quick: QuickAdd, typed: string) {
+  function ready(quick: QuickAdd, typed: string, byAi = false) {
     field?.blur();
-    onready(quick, typed);
+    onready(quick, typed, byAi);
+  }
+
+  /** Wat onder het veld staat, weg: er komt iets nieuws. */
+  function clear() {
+    problem = null;
+    askWhen = false;
+    asked = null;
+    answer = null;
+    choices = null;
+  }
+
+  /**
+   * "Vraag het AI-model": nu pas gaat de zin naar onze server, en alleen de zin.
+   * Wat terugkomt is een voorstel. De gsm kijkt het na, zoekt zelf het blok in zijn kopie en toont
+   * het gewone blad: zonder tik daar gebeurt er niets.
+   */
+  export async function askAi() {
+    const typed = text.trim();
+    if (!ai || !typed || thinking) return;
+    clear();
+    thinking = true;
+    aiTried = true;
+    const result = await onask(typed);
+    thinking = false;
+    // Intussen iets anders getypt: het antwoord hoort niet meer bij wat er staat.
+    if (text.trim() !== typed) return;
+    if (!result.ok) {
+      asked = aiProblem(result.status);
+      return;
+    }
+    const checked = checkAiAnswer(result.value);
+    const read: AiRead = checked ? readAi(checked, typed, new Date(), templates, snapshot?.agenda ?? null) : { state: "unknown" };
+    if (read.state === "add") ready(read.quick, typed, true);
+    else if (read.state === "ready") offer(read.change, true);
+    else if (read.state === "choose") {
+      if (canDo(read.options[0])) choices = { options: read.options, more: read.more, byAi: true };
+    } else asked = read.state === "problem" ? read.text : AI_UNKNOWN;
   }
 
   function next() {
     const typed = text.trim();
-    if (!typed) return;
+    if (!typed || thinking) return;
     askWhen = false;
     asked = null;
     answer = null;
@@ -124,7 +177,7 @@
       offer(read.change);
       return;
     }
-    if (canDo(read.options[0])) choices = { options: read.options, more: read.more };
+    if (canDo(read.options[0])) choices = { options: read.options, more: read.more, byAi: false };
   }
 
   /** Alleen wat de pc kan (hij zegt dat in de kopie). Een oudere pc moet eerst bijgewerkt worden. */
@@ -134,10 +187,10 @@
     return false;
   }
 
-  function offer(found: Change) {
+  function offer(found: Change, byAi = false) {
     if (!canDo(found)) return;
     field?.blur();
-    onchange(found, text.trim());
+    onchange(found, text.trim(), byAi);
   }
 
   /** Een vraag: het antwoord komt uit de kopie op de gsm. Er gaat niets naar buiten. */
@@ -174,11 +227,8 @@
   /** Een voorbeeld vult alleen het veld. Je tikt zelf nog op Verder. */
   function useExample(line: string) {
     text = line;
-    problem = null;
-    askWhen = false;
-    asked = null;
-    answer = null;
-    choices = null;
+    clear();
+    aiTried = false;
     // Een voorbeeldvraag stuurt niets weg: meteen beantwoorden mag.
     if (isQuestion(line, today)) {
       ask(line);
@@ -216,11 +266,8 @@
       placeholder="Typ het zoals je het zegt"
       aria-label="Wat wil je toevoegen of vragen?"
       oninput={() => {
-        problem = null;
-        askWhen = false;
-        asked = null;
-        answer = null;
-        choices = null;
+        clear();
+        aiTried = false;
       }}
       onkeydown={(event) => {
         if (event.key === "Enter" && !event.shiftKey) {
@@ -243,7 +290,9 @@
   </form>
 
   <!-- Onder het veld staat altijd maar een ding: de fout, een antwoord, de vraag Wanneer?, of de voorbeelden. -->
-  {#if problem}
+  {#if thinking}
+    <p class="asked" role="status">Het AI-model leest je zin…</p>
+  {:else if problem}
     <p class="problem" role="alert">{problem}</p>
   {:else if answer}
     <AnswerCard answer={answer.answer} age={answer.age} old={answer.old} />
@@ -251,7 +300,7 @@
     <div class="choices" role="group" aria-label="Welke bedoel je?">
       <span class="which">Welke bedoel je?</span>
       {#each choices.options as option (option.block.key + option.block.date)}
-        <button class="choice" onclick={() => offer(option)}>
+        <button class="choice" onclick={() => offer(option, choices?.byAi ?? false)}>
           <strong>{option.block.title}</strong>
           <span>{changeWhen(option)}</span>
         </button>
@@ -285,6 +334,10 @@
         <button class="chip" onclick={() => useExample(line)}>{line}</button>
       {/each}
     </div>
+  {/if}
+  <!-- Alleen met "AI gebruiken" aan, en alleen als de regels al iets zeiden. De zin gaat pas weg na deze tik. -->
+  {#if canAskAi}
+    <button class="askai" onclick={askAi}>Niet wat je bedoelt? Vraag het AI-model</button>
   {/if}
 </section>
 
@@ -496,6 +549,16 @@
 
   .choice span {
     color: var(--label-2);
+  }
+
+  .askai {
+    margin-top: 12px;
+    padding: 8px 14px;
+    border: 0;
+    background: none;
+    color: var(--accent-text);
+    font-size: 14px;
+    font-weight: 600;
   }
 
   .asked {

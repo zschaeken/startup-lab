@@ -1397,3 +1397,223 @@ test("opdracht: verplaatsen, verwijderen, schrappen en ongedaan maken hebben de 
   assert.deepEqual(checkCommand({ ...undo, of: "x" }, NOW), { ok: false, why: "invalid" });
   assert.deepEqual(checkCommand({ ...remove, target: undefined }, NOW), { ok: false, why: "invalid" });
 });
+
+// ---- Gsm stap 3, deel 2: wat het AI-model aanwees, rekent de gsm zelf uit ----
+import { AI_UNKNOWN, aiProblem, checkAiAnswer, dayOf, readAi, resolveAi } from "../src/lib/phone/ai.ts";
+import { fromSentence, partOf, readHour, readHours } from "../src/lib/phone/hours.ts";
+
+const AI_TEMPLATES = [
+  { id: 1, name: "Werk", kind: "work", start_time: "09:00", end_time: "17:00" },
+  { id: 2, name: "Training", kind: "training", start_time: null, end_time: null },
+];
+const aiAnswer = (parts) => ({ title: "", day: "", start: "", end: "", to_day: "", to_start: "", to_end: "", shift_minutes: 0, ...parts });
+// `askNow` is dinsdag 15 december 2026.
+const aiRead = (sentence, parts, agenda = changeAgenda) => {
+  const checked = checkAiAnswer(aiAnswer(parts));
+  assert.notEqual(checked, null, JSON.stringify(parts));
+  return readAi(checked, sentence, askNow, AI_TEMPLATES, agenda);
+};
+
+test("AI: de gsm rekent de dag zelf uit, uit de woorden die het model aanwees", () => {
+  const date = (words) => dayOf(words, "2026-12-15")?.date ?? null;
+  assert.equal(date("vandaag"), "2026-12-15");
+  assert.equal(date("morgen"), "2026-12-16");
+  assert.equal(date("tomorrow"), "2026-12-16");
+  assert.equal(date("overmorgen"), "2026-12-17");
+  assert.equal(date("day after tomorrow"), "2026-12-17");
+  assert.equal(date("over twee dagen"), "2026-12-17");
+  assert.equal(date("in 3 days"), "2026-12-18");
+  assert.equal(date("vrijdag"), "2026-12-18");
+  assert.equal(date("on friday"), "2026-12-18");
+  assert.equal(date("komende vrijdag"), "2026-12-18");
+  assert.equal(date("volgende week dinsdag"), "2026-12-22");
+  assert.equal(date("next week monday"), "2026-12-21");
+  assert.equal(date("24 december"), "2026-12-24");
+  // Een dagdeel hoort bij het uur: voor de dag gaat het eraf.
+  assert.equal(date("vrijdagavond"), "2026-12-18");
+  assert.equal(date("morgenvoormiddag"), "2026-12-16");
+  assert.equal(date("zondagnamiddag"), "2026-12-20");
+  assert.equal(date("friday evening"), "2026-12-18");
+  assert.equal(date("tomorrow morning"), "2026-12-16");
+  assert.equal(date("overmorgen 's avonds"), "2026-12-17");
+  assert.equal(date("tonight"), "2026-12-15");
+  assert.equal(date("vanavond"), "2026-12-15");
+  // Een dag van de maand zonder maand: de eerstvolgende, vandaag meegeteld.
+  assert.equal(date("de 23e"), "2026-12-23");
+  assert.equal(date("22nd"), "2026-12-22");
+  assert.equal(date("the 15th"), "2026-12-15");
+  assert.equal(date("14"), "2027-01-14");
+  assert.equal(dayOf("31", "2027-01-31")?.date, "2027-01-31");
+  assert.equal(dayOf("31", "2027-02-01")?.date, "2027-03-31");
+  // Geen dag, of meer dan een dag: dan gebruikt de gsm het antwoord niet.
+  for (const words of ["binnenkort", "vrijdag bij oma", "vrijdag 15u", "volgende week", "kerstavond", "32", "over veel dagen"]) {
+    assert.equal(dayOf(words, "2026-12-15"), null, words);
+  }
+});
+
+test("AI: de gsm rekent het uur zelf uit, uit de uurwoorden van de zin", () => {
+  const hour = (text, part = "") => readHour(text, part);
+  // Nederlands: "half vier" is een half uur voor vier.
+  assert.equal(hour("half vier"), "15:30");
+  assert.equal(hour("half drie"), "14:30");
+  assert.equal(hour("half tien"), "09:30");
+  assert.equal(hour("half negen", "pm"), "20:30");
+  assert.equal(hour("half een"), "12:30");
+  assert.equal(hour("half 4"), "15:30");
+  assert.equal(hour("kwart voor vijf"), "16:45");
+  assert.equal(hour("kwart over negen"), "09:15");
+  assert.equal(hour("kwart na twee"), "14:15");
+  assert.equal(hour("kwart voor een"), "12:45");
+  // Engels.
+  assert.equal(hour("half past two"), "14:30");
+  assert.equal(hour("half past eight", "pm"), "20:30");
+  assert.equal(hour("quarter past seven"), "07:15");
+  assert.equal(hour("quarter to five"), "16:45");
+  assert.equal(hour("noon"), "12:00");
+  assert.equal(hour("eleven"), "11:00");
+  // Cijfers, in elke schrijfwijze.
+  assert.equal(hour("3 uur"), "15:00");
+  assert.equal(hour("om 3 uur"), "15:00");
+  assert.equal(hour("9u"), "09:00");
+  assert.equal(hour("13u30"), "13:30");
+  assert.equal(hour("9.30"), "09:30");
+  assert.equal(hour("7:30", "pm"), "19:30");
+  assert.equal(hour("15:00"), "15:00");
+  assert.equal(hour("06:30"), "06:30");
+  assert.equal(hour("8pm"), "20:00");
+  assert.equal(hour("8 pm"), "20:00");
+  assert.equal(hour("12am"), "00:00");
+  assert.equal(hour("10 am", "pm"), "10:00");
+  // Het dagdeel: bij het uur zelf, of bij de dag.
+  assert.equal(hour("zeven uur 's avonds"), "19:00");
+  assert.equal(hour("tien uur in de voormiddag"), "10:00");
+  assert.equal(hour("10 in the morning"), "10:00");
+  assert.equal(hour("2 in the afternoon"), "14:00");
+  assert.equal(hour("acht uur", partOf(["zaterdagavond"])), "20:00");
+  assert.equal(hour("half elf", partOf(["morgenvoormiddag"])), "10:30");
+  assert.equal(hour("9", partOf(["vrijdagmorgen"])), "09:00");
+  assert.equal(hour("zes"), "18:00");
+  assert.equal(hour("zes", "am"), "06:00");
+  // "Morgen" en "overmorgen" zijn een dag, geen ochtend.
+  assert.equal(partOf(["morgen"]), "");
+  assert.equal(partOf(["overmorgen", "3 uur"]), "");
+  assert.equal(partOf(["vanavond"]), "pm");
+  assert.equal(partOf(["tonight"]), "pm");
+  // Geen uur: dan gebruikt de gsm het antwoord niet.
+  for (const text of ["straks", "25 uur", "half dertien", "kwart", "9 of 10", "13pm", "9:75", ""]) assert.equal(hour(text), null, text);
+  // Begin en einde. Zet het model beide in het eerste veld, dan splitst de gsm.
+  assert.deepEqual(readHours("twee", "half vier", ""), { start: "14:00", end: "15:30" });
+  assert.deepEqual(readHours("two to four in the afternoon", "", ""), { start: "14:00", end: "16:00" });
+  assert.deepEqual(readHours("8 tot 10", "", "pm"), { start: "20:00", end: "22:00" });
+  assert.deepEqual(readHours("5 and 6", "", ""), { start: "17:00", end: "18:00" });
+  assert.deepEqual(readHours("9-17", "", ""), { start: "09:00", end: "17:00" });
+  assert.deepEqual(readHours("11", "1", ""), { start: "11:00", end: "13:00" });
+  // "Quarter to five" is zelf een uur: niet splitsen.
+  assert.deepEqual(readHours("quarter to five", "", ""), { start: "16:45", end: "" });
+  assert.deepEqual(readHours("", "", ""), { start: "", end: "" });
+  for (const [start, end] of [["14", "10"], ["", "10"], ["straks", ""], ["8 tot later", ""], ["8 tot 9 tot 10", ""]]) assert.equal(readHours(start, end, ""), null, `${start} | ${end}`);
+});
+
+test("AI: wat het model aanwijst, moet uit de zin komen", () => {
+  const sentence = "ik moet vrijdag om 13u30 naar de tandarst, daarna 9u les";
+  assert.ok(fromSentence("vrijdag", sentence));
+  assert.ok(fromSentence("13u30", sentence));
+  // Dezelfde cijfers, anders geschreven, is hetzelfde uur.
+  assert.ok(fromSentence("13:30", sentence));
+  assert.ok(fromSentence("09:00", sentence));
+  // Een tikfout verbeteren mag.
+  assert.ok(fromSentence("tandarts", sentence));
+  // Verzinnen niet: een ander uur, een andere dag, een woord dat er niet staat.
+  assert.ok(!fromSentence("15:00", sentence));
+  assert.ok(!fromSentence("14u", sentence));
+  assert.ok(!fromSentence("zaterdag", sentence));
+  assert.ok(!fromSentence("morgen", sentence));
+  assert.ok(!fromSentence("les bij oma", sentence));
+
+  const parts = (text, answer) => resolveAi(checkAiAnswer(aiAnswer(answer)), text, "2026-12-15");
+  assert.deepEqual(parts("we gaan zaterdagavond om half negen naar de cinema", { action: "add", title: "cinema", day: "zaterdagavond", start: "half negen" }), {
+    action: "add", title: "cinema", date: "2026-12-19", start: "20:30", end: "", to: null, shift: 0,
+  });
+  assert.deepEqual(parts("we hebben vrijdag teamvergadering van twee tot half vier", { action: "add", title: "teamvergadering", day: "vrijdag", start: "twee", end: "half vier" }), {
+    action: "add", title: "teamvergadering", date: "2026-12-18", start: "14:00", end: "15:30", to: null, shift: 0,
+  });
+  // "'s Avonds" telt voor beide uren, ook als het model het niet mee aanwees.
+  for (const end of ["10 's avonds", "10"]) {
+    const bowling = parts("bowlen zaterdag van 8 tot 10 's avonds", { action: "add", title: "bowlen", day: "zaterdag", start: "8", end });
+    assert.deepEqual([bowling.start, bowling.end], ["20:00", "22:00"]);
+  }
+  // Bij verplaatsen telt het dagdeel van de oude plaats niet voor het nieuwe uur.
+  assert.equal(parts("zet de les van morgenochtend naar 4 uur", { action: "move", title: "les", day: "morgenochtend", to_start: "4 uur" }).to.start, "16:00");
+  // Een verbindingswoord in de naam van iets nieuws mag ("with"). Een verzonnen woord niet.
+  const coffee = { action: "add", day: "thursday", start: "half past ten" };
+  assert.equal(parts("I'm meeting Tom for coffee on Thursday at half past ten", { ...coffee, title: "coffee with Tom" }).start, "10:30");
+  assert.equal(parts("I'm meeting Tom for coffee on Thursday at half past ten", { ...coffee, title: "coffee with Sarah" }), null);
+  // Het uur stond bij de dag: de gsm splitst op "at" of "om".
+  const split = parts("I have a dentist appointment on Thursday at half past two", { action: "add", title: "dentist appointment", day: "thursday at half past two" });
+  assert.deepEqual([split.date, split.start], ["2026-12-17", "14:30"]);
+  assert.equal(parts("zet de les van morgen naar vrijdag om 9u", { action: "move", title: "les", day: "morgen", to_day: "vrijdag om 9u" }).to.start, "09:00");
+  // Het model rekende zelf (15:00 staat niet in de zin), of verzon een uur: geen blad.
+  assert.equal(parts("ik moet vrijdag om 3 uur naar de tandarts", { action: "add", title: "tandarts", day: "vrijdag", start: "15:00" }), null);
+  assert.equal(parts("kan de training van donderdag een half uur vroeger", { action: "move", title: "training", day: "donderdag", to_start: "09:30" }), null);
+  assert.equal(parts("op kerstavond eten bij oma om zes uur", { action: "add", title: "eten bij oma", day: "vandaag", start: "zes uur" }), null);
+  // Een einde voor het begin klopt niet.
+  assert.equal(parts("werk zaterdag van 14 tot 10", { action: "add", title: "werk", day: "zaterdag", start: "14", end: "10" }), null);
+});
+
+test("AI: toevoegen loopt door dezelfde regels als een getypte zin", () => {
+  const dentist = aiRead("ik moet vrijdag om 3 uur naar de tandarts", { action: "add", title: "tandarts", day: "vrijdag", start: "3 uur" });
+  assert.deepEqual([dentist.state, dentist.quick.title, dentist.quick.date, dentist.quick.start, dentist.quick.end], ["add", "tandarts", "2026-12-18", "15:00", "16:00"]);
+  // De naam van een sjabloon kiest dat sjabloon, met zijn uren als de zin er geen had.
+  const work = aiRead("ik moet zaterdag gaan werken, zet werk erin", { action: "add", title: "werk", day: "zaterdag" });
+  assert.deepEqual([work.quick.templateId, work.quick.date, work.quick.start, work.quick.end], [1, "2026-12-19", "09:00", "17:00"]);
+  // Zonder dag: vandaag, zoals bij "concert 20u".
+  assert.equal(aiRead("we gaan naar een concert van 20u tot 22u30", { action: "add", title: "concert", start: "20u", end: "22u30" }).quick.date, "2026-12-15");
+  assert.equal(aiRead("de 23e ga ik naar de kerstmarkt", { action: "add", title: "kerstmarkt", day: "de 23e" }).quick.date, "2026-12-23");
+  // Woorden die geen dag zijn: de gsm raadt niet.
+  assert.deepEqual(aiRead("ooit naar de tandarts om 3 uur", { action: "add", title: "tandarts", day: "ooit", start: "3 uur" }), { state: "unknown" });
+});
+
+test("AI: een wijziging zoekt het blok in de kopie, het model kent de agenda niet", () => {
+  const later = aiRead("zet de training van vrijdag een uurtje later", { action: "move", title: "training", day: "vrijdag", shift_minutes: 60 });
+  assert.deepEqual([later.state, later.change.block.key, later.change.to], ["ready", "activity:3", { date: "2026-12-18", start_time: "20:00", end_time: "21:30" }]);
+  // De richting staat in de zin: geeft het model ze verkeerd, dan telt het woord.
+  assert.equal(aiRead("zet de training van vrijdag een half uurtje later", { action: "move", title: "training", day: "vrijdag", shift_minutes: -30 }).change.to.start_time, "19:30");
+  assert.equal(aiRead("can the training on friday start an hour earlier", { action: "move", title: "training", day: "friday", shift_minutes: 60 }).change.to.start_time, "18:00");
+  // Een week later, en een half uur vroeger.
+  assert.equal(aiRead("de training is een week later", { action: "move", title: "training", shift_minutes: 7 * 24 * 60 }).change.to.date, "2026-12-25");
+  assert.equal(aiRead("de movie begint een half uur vroeger", { action: "move", title: "movie", shift_minutes: -30 }).change.to.start_time, "15:30");
+  // Een woord te veel van het model ("film" staat niet in de titel van het blok): het andere woord vindt het.
+  const moved = aiRead("de film doomsdag van morgen begint pas om 18u", { action: "move", title: "film doomsdag", day: "morgen", to_start: "18u" });
+  assert.deepEqual([moved.change.block.key, moved.change.to], ["activity:9", { date: "2026-12-16", start_time: "18:00", end_time: "19:00" }]);
+  // Een losse dagnaam als nieuwe dag is die dag in de week van het blok, zoals bij een getypte zin.
+  assert.deepEqual(
+    aiRead("zet werk van zaterdag op zondag van 10 tot 14", { action: "move", title: "werk", day: "zaterdag", to_day: "zondag", to_start: "10", to_end: "14" }).change.to,
+    { date: "2026-12-20", start_time: "10:00", end_time: "14:00" },
+  );
+  assert.equal(aiRead("de training gaat door op volgende week vrijdag", { action: "move", title: "training", to_day: "volgende week vrijdag" }).change.to.date, "2026-12-25");
+  // "Cancel" bij een eigen activiteit is verwijderen, bij een les doorstrepen: zoals bij de regels.
+  assert.equal(aiRead("I can't go to training on friday", { action: "cancel", title: "training", day: "friday" }).change.kind, "delete");
+  assert.equal(aiRead("er is geen testvak", { action: "cancel", title: "testvak" }).change.kind, "cancel");
+  assert.equal(aiRead("haal testvak eruit", { action: "delete", title: "testvak" }).change.kind, "delete");
+  // Meer blokken: kiezen. Geen blok: zeggen. Nooit raden.
+  assert.equal(aiRead("haal werk eruit", { action: "delete", title: "werk" }).state, "choose");
+  assert.deepEqual(aiRead("haal yoga eruit", { action: "delete", title: "yoga" }), { state: "problem", text: 'Ik vind geen "yoga" in de komende acht weken.' });
+  assert.equal(aiRead("training vier uur later", { action: "move", title: "training", shift_minutes: 4 * 60 }).text, "Dat loopt over middernacht. Verplaats het op je pc, in de agenda.");
+  assert.equal(aiRead("training een week vroeger", { action: "move", title: "training", shift_minutes: -7 * 24 * 60 }).text, "Die dag is al voorbij.");
+  assert.match(aiRead("haal training eruit", { action: "delete", title: "training" }, null).text, /Je pc stuurde je agenda nog niet/);
+  // Het model noemt een blok dat niet in de zin staat: de gsm doet er niets mee.
+  assert.deepEqual(aiRead("haal dat ding van morgen eruit", { action: "delete", title: "training", day: "morgen" }), { state: "unknown" });
+});
+
+test("AI: niet begrepen, en wat de gsm zegt als het model niet kan helpen", () => {
+  assert.deepEqual(readAi({ action: "unknown" }, "hoe gaat het", askNow, AI_TEMPLATES, changeAgenda), { state: "unknown" });
+  assert.equal(checkAiAnswer(null), null);
+  assert.equal(checkAiAnswer({ action: "add", title: "x" }), null);
+  // Uren bij een wijziging horen er niet: dat stuurt de Worker nooit.
+  assert.equal(checkAiAnswer(aiAnswer({ action: "delete", title: "training", start: "19u" })), null);
+  assert.equal(checkAiAnswer(aiAnswer({ action: "delete", title: "training", day: "<b>" })), null);
+  assert.match(aiProblem(0), /Geen internet/);
+  assert.match(aiProblem(429), /op voor vandaag/);
+  assert.match(aiProblem(503), /antwoordt nu niet/);
+  assert.match(AI_UNKNOWN, /begrijpt het AI-model ook niet/);
+});

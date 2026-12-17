@@ -460,7 +460,20 @@ export function parseQuickAdd(text: string, today: string, templates: QuickTempl
   const found = scan(words, parseDate(today));
   if (found.date === null && found.start === null) return null;
 
-  const rest = found.rest;
+  return build(found.rest, dateText(found.date ?? parseDate(today)), found.start, found.end, templates);
+}
+
+/**
+ * Dezelfde activiteit, maar uit losse stukken: de naam, de dag en de uren ("14:30" of leeg).
+ * Voor het AI-model op de gsm (stap 3): dat geeft stukken, en het sjabloon, het uur dat erbij
+ * hoort en de controles moeten dezelfde zijn als bij een getypte zin.
+ */
+export function quickFromParts(title: string, date: string, start: string, end: string, templates: QuickTemplate[]): QuickAdd | null {
+  return build(tidyWords(title), date, start ? readTime(start) : null, end ? readTime(end) : null, templates);
+}
+
+/** Maakt de activiteit uit de woorden van de naam, de dag en de uren in minuten (of null). */
+function build(rest: string[], date: string, foundStart: number | null, foundEnd: number | null, templates: QuickTemplate[]): QuickAdd | null {
   const match = findTemplate(rest, templates);
   const template = match?.template ?? null;
   let titleWords = match ? rest.slice(match.used) : rest;
@@ -476,8 +489,8 @@ export function parseQuickAdd(text: string, today: string, templates: QuickTempl
     titleWords = [];
   }
 
-  let start = found.start;
-  let end = found.end;
+  let start = foundStart;
+  let end = foundEnd;
   // Alleen een dag bij een sjabloon met uren: de uren van het sjabloon.
   if (start === null && template?.start_time) {
     start = readTime(template.start_time);
@@ -494,7 +507,7 @@ export function parseQuickAdd(text: string, today: string, templates: QuickTempl
     templateId: template?.id ?? null,
     templateName: template?.name ?? null,
     kind,
-    date: dateText(found.date ?? parseDate(today)),
+    date,
     start: start === null ? "" : timeText(start),
     end: end === null ? "" : timeText(end),
     opponent,

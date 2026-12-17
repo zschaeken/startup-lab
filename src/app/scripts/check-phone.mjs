@@ -4,7 +4,8 @@
 // versleuteling als Rust) en bestuurt een onzichtbare Edge met het scherm van een gsm.
 //
 // Het telt elke vraag van de gsm: typen en het blad openen mogen niets versturen, alleen een tik
-// op de knop van het blad (Toevoegen, Verplaatsen, Verwijderen) of op Ongedaan maken. Schermbeelden (licht en donker) komen in de map uit het eerste argument, of in
+// op de knop van het blad (Toevoegen, Verplaatsen, Verwijderen) of op Ongedaan maken. Naar het
+// AI-pad gaat alleen iets met "AI gebruiken" aan en na een tik op "Vraag het AI-model". Schermbeelden (licht en donker) komen in de map uit het eerste argument, of in
 // %TEMP%\onefold-phone.
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
@@ -55,9 +56,32 @@ function headersFor(pathname) {
   return found;
 }
 
+// ---- Het AI-model, nagebootst ----
+// De echte Worker krijgt hier een model dat vaste antwoorden geeft. Zo kost de test geen Neurons
+// en zien we precies wat de Worker doorstuurt.
+function dayFromNow(offset) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+const AI_EMPTY = { title: "", day: "", start: "", end: "", to_day: "", to_start: "", to_end: "", shift_minutes: 0 };
+const aiRuns = [];
+const fakeModel = {
+  async run(model, input) {
+    aiRuns.push(input);
+    const sentence = input.messages.at(-1).content;
+    let answer = { action: "unknown" };
+    if (sentence.includes("tandarts")) answer = { ...AI_EMPTY, action: "add", title: "tandarts", day: "overmorgen", start: "3 uur" };
+    if (sentence.includes("training")) answer = { ...AI_EMPTY, action: "move", title: "training", day: "morgen", shift_minutes: 60 };
+    return { response: JSON.stringify(answer) };
+  },
+};
+
 // ---- De server: bestanden en de echte Worker ----
-const env = { DB: fakeD1() };
+const env = { DB: fakeD1(), AI: fakeModel };
 const calls = [];
+// Wat de gsm naar het AI-pad stuurde: alleen de zin mag erin staan.
+const aiBodies = [];
 // De ids van de opdrachten die de server kreeg: een per tik op Toevoegen.
 const commandIds = new Set();
 
@@ -68,6 +92,7 @@ const server = createServer(async (req, res) => {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     if (url.pathname === "/api/gsm/opdracht") commandIds.add(JSON.parse(Buffer.concat(chunks).toString()).id);
+    if (url.pathname === "/api/gsm/ai") aiBodies.push(JSON.parse(Buffer.concat(chunks).toString()));
     const answer = await handleGsm(
       new Request(`https://onefold.zschaeken.com${req.url}`, {
         method: req.method,
@@ -250,6 +275,10 @@ const go = async (path, ready) => {
 };
 const shot = (name) => b.shot(join(SHOTS, `${name}.png`));
 const sent = () => calls.filter((call) => call === "POST /api/gsm/opdracht").length;
+const aiCalls = () => calls.filter((call) => call === "POST /api/gsm/ai").length;
+/** De knop "Vraag het AI-model": onder het veld, of op het blad. */
+const tapAi = async () => tap((await b.ev(`!!document.querySelector(".askai")`)) ? ".askai" : ".sheet .other", "AI-model", 1200);
+const AI_SENTENCE = "ik moet overmorgen om 3 uur naar de tandarts";
 
 try {
   await step("Zonder koppeling: plakveld, en de app vraagt niets aan de server", async () => {
@@ -529,6 +558,103 @@ try {
     expect(await has(".recent .status", "intussen veranderd op je pc"), "de gsm zegt niet waarom: " + (await text(".recent")));
   });
 
+  await step("AI uit (zo begint elke gsm): geen knop, en nog nooit ging er een zin naar het AI-pad", async () => {
+    expect(aiCalls() === 0 && aiRuns.length === 0, "er ging al iets naar het AI-pad: " + aiCalls());
+    await type(AI_SENTENCE);
+    await tap("button.send", "Verder", 700);
+    expect(!(await b.ev(`document.body.innerText.includes("AI-model")`)), "met AI uit staat er toch iets over het AI-model");
+    if (await b.ev(`!!document.querySelector(".sheet")`)) await tap(".sheet .btn", "Aanpassen", 400);
+    await type("");
+    expect(aiCalls() === 0, "met AI uit ging er iets naar het AI-pad");
+  });
+
+  await step('"AI gebruiken" aanzetten in Instellingen: uitleg erbij, en het aanzetten zelf stuurt niets', async () => {
+    const before = calls.length;
+    await tap("button.round", "Instellingen", 600);
+    expect(await has(".sheet .hint", "Alleen die zin gaat mee"), "geen uitleg bij AI gebruiken: " + (await text(".sheet")));
+    expect(!(await b.ev(`document.querySelector(".sheet input.switch").checked`)), "AI staat al aan op een nieuwe gsm");
+    await b.ev(`document.querySelector(".sheet input.switch").click()`);
+    await sleep(400);
+    expect(await b.ev(`document.querySelector(".sheet input.switch").checked`), "de schakelaar gaat niet aan");
+    await b.ev(`document.querySelector(".sheet input.switch").scrollIntoView({ block: "center" })`);
+    await sleep(200);
+    await shot("gsm-ai-instellingen-licht");
+    await tap(".sheet .done", "Klaar", 400);
+    expect(calls.length === before, "AI aanzetten stuurde iets: " + calls.slice(before).join(", "));
+  });
+
+  await step("AI aan: de zin gaat pas na een tik, zonder iets erbij, en het blad zegt wie het las", async () => {
+    const sentBefore = sent();
+    await type(AI_SENTENCE);
+    await tap("button.send", "Verder", 700);
+    expect(await has(".sheet .other", "Vraag het AI-model"), "geen knop voor het AI-model op het blad: " + (await text("body")));
+    expect(aiCalls() === 0, "Verder stuurde de zin al naar het AI-pad");
+    await shot("gsm-ai-knop-licht");
+    await tapAi();
+    expect(aiCalls() === 1 && aiRuns.length === 1, `${aiCalls()} vragen aan het AI-pad, 1 verwacht`);
+    expect(JSON.stringify(aiBodies[0]) === JSON.stringify({ zin: AI_SENTENCE }), "er ging meer mee dan de zin: " + JSON.stringify(aiBodies[0]));
+    // Wat de Worker aan het model gaf: niets uit de agenda, en niets wat zegt welke gsm het is.
+    const forwarded = JSON.stringify(aiRuns[0]);
+    expect(!forwarded.includes("Voorbeeldvak") && !forwarded.includes("Testjob") && !forwarded.includes(pc.id), "het model kreeg meer dan de zin");
+    // Het model wees "overmorgen" en "3 uur" aan: de datum en 15:00 rekende de gsm zelf uit.
+    const sheet = (await text(".sheet")).toLowerCase();
+    expect(sheet.includes("tandarts") && sheet.includes("15:00 tot 16:00"), "het blad toont niet wat het model las: " + sheet);
+    expect(await has(".sheet .byai", "Begrepen door het AI-model"), "het blad zegt niet dat het AI-model dit las");
+    expect(!(await has(".sheet .other", "Vraag het AI-model")), "het blad van het AI-model biedt het AI-model nog eens aan");
+    expect(sent() === sentBefore, "het AI-model alleen al stuurde een opdracht naar de pc");
+    await shot("gsm-ai-nakijken-licht");
+    await tap(".sheet .btn.primary", "Toevoegen", 1000);
+    expect(sent() === sentBefore + 1, "Toevoegen stuurde geen opdracht");
+    const round = await pcThenPhone();
+    const command = round.commands[0];
+    expect(command?.kind === "add" && command.text === AI_SENTENCE && JSON.stringify(command).includes("15:00"), "de pc kreeg de activiteit niet: " + JSON.stringify(command));
+    expect(JSON.stringify(command).includes(dayFromNow(2)), "de gsm rekende overmorgen fout uit: " + JSON.stringify(command));
+    expect(await has(".recent .status", "Staat in je agenda"), "geen Staat in je agenda: " + (await text(".recent")));
+  });
+
+  await step("AI aan: een wijziging zoekt de gsm zelf in zijn kopie, het model kent je agenda niet", async () => {
+    const training = pcBlocks.find((item) => item.title === "Training");
+    await type("zet de training van morgen een uurtje later aub");
+    await tap("button.send", "Verder", 700);
+    await tapAi();
+    expect(aiCalls() === 2, `${aiCalls()} vragen aan het AI-pad, 2 verwacht`);
+    expect(await has(".sheet .label", "Verplaatsen?") && (await has(".sheet h2", "Training")), "het blad toont de verplaatsing niet: " + (await text("body")));
+    expect(await has(".sheet dd", "18:00 tot 20:00") && (await has(".sheet dd", "19:00 tot 21:00")), "van of naar klopt niet: " + (await text(".sheet")));
+    expect(await has(".sheet .byai", "Begrepen door het AI-model"), "het blad zegt niet dat het AI-model dit las");
+    await tap(".sheet .btn.primary", "Verplaatsen", 1000);
+    await pcThenPhone();
+    expect(training.start === "19:00" && training.end === "21:00", "de pc verplaatste de training niet: " + JSON.stringify(training));
+  });
+
+  await step("AI aan: niet begrepen, en het dagmaximum. Het veld verspringt niet en de regels blijven werken", async () => {
+    const empty = await b.rect(".compose .card");
+    await type("blabla dinges");
+    await tap("button.send", "Verder", 500);
+    expect(await b.ev(`!!document.querySelector(".askai")`), "geen knop voor het AI-model onder het veld: " + (await text(".compose")));
+    const withButton = await b.rect(".compose .card");
+    expect(Math.abs(empty.y - withButton.y) < 1, `het veld verspringt door de AI-knop: ${Math.round(empty.y)} naar ${Math.round(withButton.y)}`);
+    await tapAi();
+    expect(await has(".asked", "begrijpt het AI-model ook niet"), "geen melding dat het model het niet begreep: " + (await text(".compose")));
+    expect(!(await b.ev(`!!document.querySelector(".askai")`)), "de knop staat er nog na een keer vragen");
+    // De teller van deze gsm staat op het maximum: de Worker weigert, en het model wordt niet gevraagd.
+    env.DB.sqlite.prepare("UPDATE pairs SET ai_count = 20").run();
+    const runs = aiRuns.length;
+    await type("naar de tandarts gaan");
+    await tap("button.send", "Verder", 500);
+    await tapAi();
+    expect(await has(".asked", "AI is op voor vandaag"), "geen melding dat AI op is: " + (await text(".compose")));
+    expect(aiRuns.length === runs, "het model werd toch gevraagd boven het dagmaximum");
+    const after = await b.rect(".compose .card");
+    expect(Math.abs(empty.y - after.y) < 1, `het veld verspringt door de melding: ${Math.round(empty.y)} naar ${Math.round(after.y)}`);
+    await shot("gsm-ai-op-licht");
+    await type("werk za 9-17");
+    await tap("button.send", "Verder", 700);
+    expect(await has(".sheet h2", "Werk"), "de regels werken niet meer als AI op is: " + (await text("body")));
+    await tap(".sheet .btn", "Aanpassen", 400);
+    await type("");
+    env.DB.sqlite.prepare("UPDATE pairs SET ai_count = 0").run();
+  });
+
   await step("Donker: volgt het toestel", async () => {
     await scheme("dark");
     await go("/gsm/", ".phone .top");
@@ -543,6 +669,12 @@ try {
     await type("verplaats werk naar zondag 10u");
     await tap("button.send", "Verder", 700);
     await shot("gsm-verplaatsen-donker");
+    await tap(".sheet .btn", "Aanpassen", 400);
+    await type("");
+    await type(AI_SENTENCE);
+    await tap("button.send", "Verder", 700);
+    await tapAi();
+    await shot("gsm-ai-nakijken-donker");
     await tap(".sheet .btn", "Aanpassen", 400);
     await type("");
     await tap("button.recent", "", 500);
@@ -573,9 +705,12 @@ try {
   });
 
   await step("Elke opdracht kwam van een tik op het blad of op Ongedaan maken, en geen enkele ging dubbel", async () => {
-    // Twee keer Toevoegen, dan verplaatsen, gaat niet door, verwijderen, ongedaan maken en nog een keer verwijderen.
-    expect(commandIds.size === 7, `${commandIds.size} verschillende opdrachten, er waren 7 tikken`);
-    expect(sent() === 7, `${sent()} keer verstuurd, 7 verwacht: ` + calls.join(", "));
+    // Twee keer Toevoegen, dan verplaatsen, gaat niet door, verwijderen, ongedaan maken, nog een keer
+    // verwijderen, en twee keer een blad dat het AI-model las (toevoegen en verplaatsen).
+    expect(commandIds.size === 9, `${commandIds.size} verschillende opdrachten, er waren 9 tikken`);
+    expect(sent() === 9, `${sent()} keer verstuurd, 9 verwacht: ` + calls.join(", "));
+    // Naar het AI-pad: een keer per tik op "Vraag het AI-model", nooit vanzelf.
+    expect(aiCalls() === 5, `${aiCalls()} vragen aan het AI-pad, er waren 5 tikken op de knop`);
   });
 } finally {
   await b.close();

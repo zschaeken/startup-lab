@@ -5,6 +5,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LIMITS, cleanUp, handleGsm } from "./gsm.js";
+import { AI_LIMITS, AI_MODEL, buildMessages, readAnswer } from "./ai.js";
+import { checkAiAnswer } from "../src/app/src/lib/phone/ai.ts";
 import worker from "./index.js";
 import { fakeD1 } from "./fake-d1.mjs";
 import * as phoneCrypto from "../src/app/src/lib/phone/crypto.ts";
@@ -286,4 +288,201 @@ test("te grote of kapotte aanvragen worden geweigerd zonder iets te bewaren", as
   const broken = new Request(`${BASE}/api/gsm/opdracht`, { method: "POST", headers: { Authorization: people.phoneAuth }, body: "{kapot" });
   assert.equal((await handleGsm(broken, env, T0)).status, 400);
   assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM commands").get().n, 0);
+});
+
+// ---- Stap 3, deel 2: één zin naar het AI-model (worker/ai.js) ----
+
+/** Een nagebootst model: onthoudt wat het kreeg en antwoordt wat de proef wil. */
+function fakeAi(answer) {
+  const calls = [];
+  return {
+    calls,
+    async run(model, input) {
+      calls.push({ model, input });
+      const value = typeof answer === "function" ? answer(calls.length) : answer;
+      if (value instanceof Error) throw value;
+      return { response: typeof value === "string" ? value : JSON.stringify(value), usage: { prompt_tokens: 900, completion_tokens: 60 } };
+    },
+  };
+}
+
+// Het model wijst woorden uit de zin aan. De datum en het uur rekent de gsm uit.
+const TANDARTS = { action: "add", title: "tandarts", day: "vrijdag", start: "3 uur", end: "", to_day: "", to_start: "", to_end: "", shift_minutes: 0 };
+const ZIN = "ik moet vrijdag om 3 uur naar de tandarts";
+
+function askAi(env, people, body = { zin: ZIN }, now = T0 + 5 * MINUTE) {
+  return ask(env, "POST", "/api/gsm/ai", { auth: people.phoneAuth, body, now });
+}
+
+test("AI: alleen de zin gaat naar het model, en in de database staat geen woord ervan", async () => {
+  const env = { DB: fakeD1(), AI: fakeAi(TANDARTS) };
+  const people = await newPeople();
+  await claimed(env, people);
+  const response = await askAi(env, people);
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.json, { antwoord: TANDARTS });
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+
+  assert.equal(env.AI.calls.length, 1);
+  const { model, input } = env.AI.calls[0];
+  assert.equal(model, AI_MODEL);
+  assert.deepEqual(Object.keys(input).sort(), ["max_tokens", "messages", "temperature"]);
+  // Precies de vaste uitleg en de zin. Zo kan er niets anders in zitten: geen datum, geen id van
+  // de koppeling, geen token.
+  assert.deepEqual(input.messages, buildMessages(ZIN));
+  assert.equal(input.messages.at(-1).content, `Sentence: ${ZIN}`);
+  const sent = JSON.stringify(input);
+  assert.ok(!sent.includes(people.pairing.id) && !sent.includes(people.pairing.phoneToken) && !sent.includes(people.device));
+  assert.ok(!sent.includes("2026-12-14"));
+  // Wat de gsm er nog bij zou zetten, gaat niet door naar het model.
+  await askAi(env, people, { zin: ZIN, vandaag: "2026-12-14", agenda: "geheim" });
+  assert.deepEqual(env.AI.calls[1].input.messages, buildMessages(ZIN));
+
+  // De database: alleen een teller. Geen zin, geen titel.
+  const dump = JSON.stringify([
+    env.DB.sqlite.prepare("SELECT * FROM pairs").all(),
+    env.DB.sqlite.prepare("SELECT * FROM commands").all(),
+    env.DB.sqlite.prepare("SELECT * FROM snapshots").all(),
+    env.DB.sqlite.prepare("SELECT * FROM ai_days").all(),
+  ]);
+  assert.ok(!dump.includes("tandarts"));
+  assert.deepEqual({ ...env.DB.sqlite.prepare("SELECT day, count FROM ai_days").get() }, { day: "2026-12-14", count: 2 });
+  assert.equal(env.DB.sqlite.prepare("SELECT ai_count FROM pairs").get().ai_count, 2);
+});
+
+test("AI: wie niet gekoppeld is of iets ongeldigs stuurt, bereikt het model niet", async () => {
+  const env = { DB: fakeD1(), AI: fakeAi(TANDARTS) };
+  const people = await newPeople();
+  await claimed(env, people);
+  const stranger = await newPeople();
+  assert.equal((await askAi(env, stranger)).status, 404);
+  // De pc heeft hier niets te zoeken: alleen de gsm met zijn toestelgeheim.
+  assert.equal((await ask(env, "POST", "/api/gsm/ai", { auth: people.pcAuth, body: { zin: ZIN } })).status, 401);
+  assert.equal((await ask(env, "POST", "/api/gsm/ai", { body: { zin: ZIN } })).status, 401);
+  for (const body of [{ zin: "" }, { zin: "x" }, { zin: "a".repeat(AI_LIMITS.sentence + 1) }, { zin: 12 }, { zin: "regel een\u0000regel twee" }, {}]) {
+    assert.equal((await askAi(env, people, body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal(env.AI.calls.length, 0);
+  assert.equal(env.DB.sqlite.prepare("SELECT COUNT(*) AS n FROM ai_days").get().n, 0);
+  // Zonder de binding AI (bv. een oude deploy) zegt de Worker dat netjes.
+  assert.equal((await askAi({ DB: env.DB }, people)).status, 503);
+});
+
+test("AI: een antwoord dat niet klopt wordt 'niet begrepen', een fout van het model een nette melding", async () => {
+  const people = await newPeople();
+  const replies = [
+    "Sorry, dat weet ik niet.",
+    '{"action":"dance","title":"x"}',
+    { ...TANDARTS, day: "vrijdag <script>" },
+    { ...TANDARTS, day: "x".repeat(41) },
+    { ...TANDARTS, start: "3 uur {}" },
+    { ...TANDARTS, title: "" },
+    { ...TANDARTS, start: "", end: "vier uur" },
+    { action: "move", title: "training", day: "morgen", start: "", end: "", to_day: "", to_start: "", to_end: "", shift_minutes: 0 },
+  ];
+  const env = { DB: fakeD1(), AI: fakeAi((turn) => replies[turn - 1]) };
+  await claimed(env, people);
+  for (const reply of replies) {
+    const response = await askAi(env, people);
+    assert.equal(response.status, 200, JSON.stringify(reply));
+    assert.deepEqual(response.json, { antwoord: null }, JSON.stringify(reply));
+  }
+
+  const broken = { DB: env.DB, AI: fakeAi(new Error("JSON Mode couldn't be met")) };
+  assert.equal((await askAi(broken, people)).status, 503);
+  // De gratis Neurons van de dag zijn op: dat is "op voor vandaag", geen storing.
+  const empty = { DB: env.DB, AI: fakeAi(new Error("4006: you have used up your daily free allocation of 10,000 neurons")) };
+  const response = await askAi(empty, people);
+  assert.equal(response.status, 429);
+  assert.match(response.json.fout, /op voor vandaag/);
+});
+
+test("AI: het dagmaximum per gsm en voor iedereen samen, en de volgende dag kan het weer", async () => {
+  const env = { DB: fakeD1(), AI: fakeAi(TANDARTS) };
+  const people = await newPeople();
+  await claimed(env, people);
+  for (let index = 0; index < AI_LIMITS.perPhone; index += 1) assert.equal((await askAi(env, people)).status, 200);
+  const full = await askAi(env, people);
+  assert.equal(full.status, 429);
+  assert.equal(env.AI.calls.length, AI_LIMITS.perPhone);
+  // Een andere gsm mag nog wel.
+  const other = await newPeople();
+  await claimed(env, other);
+  assert.equal((await askAi(env, other)).status, 200);
+  // De volgende dag begint de teller opnieuw.
+  assert.equal((await askAi(env, people, { zin: ZIN }, T0 + DAY)).status, 200);
+  assert.equal(env.DB.sqlite.prepare("SELECT ai_count FROM pairs WHERE id = ?").get(people.pairing.id).ai_count, 1);
+
+  // Iedereen samen: op 300 is het op, ook voor een gsm die zelf nog niets vroeg.
+  env.DB.sqlite.prepare("UPDATE ai_days SET count = ? WHERE day = ?").run(AI_LIMITS.perDay, "2026-12-15");
+  const before = env.AI.calls.length;
+  const fresh = await newPeople();
+  await claimed(env, fresh);
+  assert.equal((await askAi(env, fresh, { zin: ZIN }, T0 + DAY)).status, 429);
+  assert.equal(env.AI.calls.length, before);
+  // Ontkoppelen en opnieuw koppelen maakt de teller voor iedereen niet leeg.
+  await ask(env, "DELETE", "/api/gsm/koppeling", { auth: fresh.phoneAuth, now: T0 + DAY });
+  assert.equal(env.DB.sqlite.prepare("SELECT count FROM ai_days WHERE day = ?").get("2026-12-15").count, AI_LIMITS.perDay);
+
+  // Opruimen laat alleen de teller van vandaag staan.
+  await cleanUp(env, T0 + DAY);
+  assert.deepEqual(env.DB.sqlite.prepare("SELECT day FROM ai_days").all().map((row) => row.day), ["2026-12-15"]);
+});
+
+test("AI: wat de Worker goedkeurt, keurt de gsm ook goed (en omgekeerd niets extra)", () => {
+  const base = { title: "training", day: "morgen", start: "", end: "", to_day: "", to_start: "", to_end: "", shift_minutes: 0 };
+  const raws = [
+    { action: "unknown" },
+    TANDARTS,
+    { ...TANDARTS, start: "9:30" },
+    { ...TANDARTS, day: "", start: "half drie", end: "16u" },
+    { ...TANDARTS, title: "  tandarts   vrijdag ", day: " Next Week  Friday " },
+    { ...TANDARTS, day: "", start: "" },
+    { ...base, action: "delete" },
+    { ...base, action: "cancel", title: "", day: "" },
+    { ...base, action: "delete", start: "19:00", to_day: "woensdag", shift_minutes: 30 },
+    { ...base, action: "move", shift_minutes: 60 },
+    { ...base, action: "move", to_start: "20:00", shift_minutes: 60 },
+    { ...base, action: "move", to_day: "24 december", shift_minutes: 1440 },
+    { ...base, action: "move", to_day: "donderdag", to_start: "20:00", to_end: "21:30" },
+    { ...base, action: "move", to_end: "21:30" },
+    { ...base, action: "move", shift_minutes: 99999 },
+    { ...base, action: "move", shift_minutes: "60" },
+    { ...base, action: "move" },
+    { ...base, action: "delete", day: 20261215 },
+    "geen json",
+    null,
+    [],
+  ];
+  let passed = 0;
+  for (const raw of raws) {
+    const clean = readAnswer(typeof raw === "string" ? raw : JSON.stringify(raw));
+    if (clean === null) continue;
+    passed += 1;
+    assert.deepEqual(checkAiAnswer(clean), clean, JSON.stringify(raw));
+  }
+  assert.equal(passed, 10);
+  // Een nieuw uur en ook "later": een van de twee is verzonnen. Dan geeft de Worker niets door.
+  assert.equal(readAnswer(JSON.stringify(raws[10])), null);
+  // De Worker maakt netjes: spaties weg, dagwoorden klein, en een nieuwe dag wint van "later".
+  assert.deepEqual(readAnswer(JSON.stringify(raws[4])), { ...TANDARTS, title: "tandarts vrijdag", day: "next week friday" });
+  assert.equal(readAnswer(JSON.stringify(raws[11])).shift_minutes, 0);
+  // Een model zet er soms tekst of een codeblok rond: het object zelf telt.
+  assert.deepEqual(readAnswer("Hier is het:\n```json\n" + JSON.stringify(TANDARTS) + "\n```"), TANDARTS);
+  // De gsm vertrouwt de Worker niet blind: wat niet netjes is, weigert hij zelf ook.
+  assert.equal(checkAiAnswer({ ...TANDARTS, start: "3 uur <" }), null);
+  assert.equal(checkAiAnswer({ ...TANDARTS, day: "Vrijdag" }), null);
+  assert.equal(checkAiAnswer({ ...base, action: "delete", to_day: "woensdag" }), null);
+  assert.equal(checkAiAnswer({ ...base, action: "move", to_start: "20:00", shift_minutes: 60 }), null);
+});
+
+test("AI: de uitleg aan het model is vast: geen datum, en alleen de zin verandert", () => {
+  const [system, user] = buildMessages("koffie");
+  assert.equal(user.content, "Sentence: koffie");
+  assert.equal(system.content, buildMessages("iets helemaal anders")[0].content);
+  assert.ok(!/\d{4}-\d{2}-\d{2}/.test(system.content));
+  // Elk voorbeeld in de uitleg is zelf een geldig antwoord.
+  const examples = system.content.split("Examples:")[1].split("\n").filter((line) => line.startsWith("{"));
+  assert.equal(examples.length, 10);
+  for (const line of examples) assert.notEqual(readAnswer(line), null, line);
 });

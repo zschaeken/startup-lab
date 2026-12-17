@@ -467,6 +467,28 @@ Dezelfde lijst dient in stap 3 om het AI-model te meten.
 Alleen voor zinnen die de regels niet begrijpen, en alleen als de schakelaar "AI gebruiken" op die
 gsm aan staat. Standaard staat ze uit.
 
+**Gebouwd op 2026-12-17** (cijfers in REPORT.md). Wat anders is dan de tekst hieronder:
+
+- **Het model rekent niet, het wijst aan.** In de meting rekenden de kleine modellen te vaak fout
+  ("overmorgen" werd de dag erna, "half vier" werd 16:30). Het model zegt nu alleen welke woorden
+  van de zin de naam, de dag en het uur zijn ("overmorgen", "half vier"). De gsm rekent daar zelf de
+  datum en het uur mee uit (`lib/phone/ai.ts`, `lib/phone/hours.ts`), met code die we kunnen testen.
+- **Wat niet in de zin staat, weigert de gsm.** Een dag, een uur of de naam van een blok die het
+  model aanwijst, moet in de zin staan (een tikfout verbeteren mag). Anders zegt de gsm "begrijp ik
+  niet". Liever geen blad dan een blad met iets wat je niet typte.
+- **Alleen de zin gaat naar de server.** De datum, de weekdag en de taal gaan niet meer mee: het
+  model heeft ze niet nodig.
+- **Het model:** `@cf/meta/llama-3.1-8b-instruct-fp8-fast`, 5,9 Neurons per zin (gemeten: 1.108
+  tokens erin, 39 eruit), ongeveer een halve seconde. Het haalde op de laatste toetslijst 15 van de
+  18 opdrachten (83%, lat 80%) met 1 fout blad, en 2 van de 2 zinnen waar niets mee moet. De twee
+  kleinere modellen haalden de lat niet (61% en 72%).
+- **Altijd na een tik.** De gsm stuurt een zin alleen na een tik op "Vraag het AI-model", nooit
+  vanzelf. Die knop staat er als de regels de zin niet begrijpen, en als "Niet wat je bedoelt?" op
+  het blad als de regels iets anders lazen dan je bedoelde.
+- **Meten** doet `scripts/eval-ai.mjs` met een lokale Worker (`worker/eval-dev.js`, wrangler 3), dus
+  zonder deploy en zonder token in `.env`. De zinnen staan in `scripts/ai-sentences.json`, niet in
+  `sentences.json`.
+
 **Zjefs regel (2026-12-14): alles moet gratis blijven.** De Claude API valt daardoor af. Die heeft
 geen gratis laag en de kleinste aankoop is 5 dollar tegoed. In de plaats komt **Workers AI**: kleine
 open modellen die Cloudflare zelf draait, in dezelfde Worker die we al hebben. Daar is geen sleutel
@@ -475,17 +497,17 @@ bedrijf bij.
 
 Hoe het loopt:
 
-- De gsm stuurt naar `POST /api/gsm/ai`: de zin, de datum van vandaag, de weekdag en de taal.
-- De Worker vraagt het aan het model en vraagt een antwoord als JSON: soort, titelwoorden, dag, uren,
-  zoekwoorden.
+- De gsm stuurt naar `POST /api/gsm/ai`: alleen de zin (`{ zin }`).
+- De Worker vraagt het aan het model en vraagt een antwoord als JSON: soort, naam, en de woorden voor
+  de dag en de uren (ook voor de nieuwe dag en uren bij verplaatsen), of "zoveel minuten later".
 - De Worker en de gsm kijken dat antwoord altijd na met dezelfde regels als een opdracht
   (`lib/phone/command.ts`). Klopt het niet, dan zegt de gsm "Dat begrijp ik niet". Een klein model
   maakt meer fouten dan een groot, dus dit nakijken is geen detail.
 - De gsm behandelt een goed antwoord precies zoals dat van de regels: hij zoekt zelf het blok in zijn
   kopie, toont het bevestigingsblad (met de vermelding "begrepen door AI") en wacht op je tik.
 
-**Wat naar het model gaat:** de zin die je typte, de datum en de weekdag. **Wat niet gaat:** je
-agenda, je sjablonen, het id van je koppeling. Let op: in een zin kan een naam staan ("koffie met
+**Wat naar het model gaat:** de zin die je typte, verder niets. **Wat niet gaat:** je agenda, je
+sjablonen, de datum, het id van je koppeling. Let op: in een zin kan een naam staan ("koffie met
 Emma vrijdag"). Die gaat dan mee.
 
 Dit is de ene plaats waar de Worker iets leesbaars ziet. Hij bewaart het niet en logt het niet.
@@ -497,7 +519,11 @@ gegeven is. We zetten geen AI Gateway en geen logboek aan, want die bewaren wel.
 de gratis laag van Workers, per account. Is dat op, dan geeft Cloudflare een fout tot 00:00 UTC.
 Een rekening kan niet: betalen bestaat alleen op het betaalde plan.
 
-Wat een zin kost hangt af van het model. Schatting, niet gemeten: 800 tokens erin en 100 eruit.
+Wat een zin kost hangt af van het model. De tabel is de schatting van voor de bouw (800 tokens erin
+en 100 eruit). Gemeten op 2026-12-17: 1.108 tokens erin en 39 eruit, dat is 2,1 Neurons voor
+granite, 6,3 voor het 3B-model en 5,9 voor `llama-3.1-8b-instruct-fp8-fast` (4.119 en 34.868 Neurons
+per miljoen tokens). Het maximum van 300 zinnen per dag is dus hoogstens 1.770 Neurons. De modellen
+`llama-3.1-8b-instruct-awq`, `llama-3.2-1b` en `qwen3-30b` zijn bij Cloudflare uit dienst (fout 5028).
 
 | Model | Neurons per miljoen tokens (erin, eruit) | Per zin (schatting) | Zinnen per dag, gratis |
 |---|---|---|---|
@@ -636,15 +662,15 @@ de drie kaarten in `site/index.html`, plus één nieuwe:
 - Ontkoppel je, dan is alles op de server meteen weg. Na 90 dagen zonder gebruik gebeurt dat vanzelf
 - Raak je je gsm kwijt: ontkoppel op je pc. Wat al op de gsm stond, blijft daar tot de app zich wist
 - Zet je op je gsm "AI gebruiken" aan, dan leest een AI-model op onze server bij Cloudflare een zin
-  die de app niet begrijpt. Alleen die zin en de datum, nooit je agenda. De zin wordt niet bewaard
-  en er wordt niet op getraind. Dat staat standaard uit
+  die de app niet goed begrijpt, na een tik van jou. Alleen die zin, nooit je agenda. De zin wordt
+  niet bewaard en er wordt niet op getraind. Dat staat standaard uit
 
 **Bestaat niet** (aangepast)
 - Een account of een wachtwoord
 - Een server die je agenda kan lezen
 - Meten wat je in de app doet
 
-De regel over AI komt er pas bij in stap 3. Niet nagekeken door een jurist: of versleutelde gegevens
+De regel over AI staat sinds stap 3, deel 2 in `site/index.html`. Niet nagekeken door een jurist: of versleutelde gegevens
 zonder account onder de AVG vallen en wat dat van mij vraagt. Navragen voor er echte gebruikers
 buiten de testers zijn.
 
@@ -732,8 +758,13 @@ Nieuw in `check:phone`: een vraag stellen en tellen dat er geen aanvraag naar de
 ongedaan maken, vanaf de gsm en vanaf de pc. Anders dan hieronder: geen `lib/intent.ts` maar
 `lib/phone/change.ts`, en het doel is een blok uit de kopie (sleutel, dag en beginuur). Grenzen: een
 deadline of een blok van een hele dag verplaats je niet vanaf de gsm, een verplaatsing vraagt "naar"
-of "to", en verwijderen neemt alleen dat ene blok (nooit de rest van een reeks). Deel 2 (AI) is nog
-niet begonnen.
+of "to", en verwijderen neemt alleen dat ene blok (nooit de rest van een reeks).
+
+**Deel 2 (AI) gebouwd op 2026-12-17** (zie 4.4 en REPORT.md): de schakelaar "AI gebruiken" in
+Instellingen (standaard uit), de knop "Vraag het AI-model", het blad met "Begrepen door het
+AI-model. Kijk het goed na.", het pad `POST /api/gsm/ai` met het dagmaximum (tabel `ai_days` en twee
+kolommen in `pairs`). Een opdracht die zo ontstaat, is voor de pc een gewone opdracht: de pc hoeft
+er niets voor te kunnen en er is geen nieuwe pc-versie nodig.
 
 **Bestanden:** `lib/intent.ts` (verplaatsen, verwijderen, gaat niet door), `hub-core/src/phone.rs`
 (uitvoeren met controle van het doel, ongedaan maken), `worker/ai.js` (nieuw) en `worker/gsm.js`,
@@ -753,7 +784,7 @@ repo): dat kiezen we in stap 3.
   juiste blok en doen na één tik wat het blad zei. Ongedaan maken werkt vanaf de gsm en vanaf de pc.
 - Is het blok op de pc intussen veranderd, dan gebeurt er niets en zegt de gsm waarom.
 - Met AI uit gaat er nooit een zin naar `/api/gsm/ai` (geteld).
-- Met AI aan gaat alleen de zin en de datum mee (de test kijkt naar wat de Worker doorstuurt).
+- Met AI aan gaat alleen de zin mee (de test kijkt naar wat de Worker doorstuurt).
 - Het gekozen model haalt de afgesproken lijst, en de cijfers en de Neurons per zin staan in
   `REPORT.md`. Haalt geen model de lijst, dan is "klaar" dat AI er niet in zit en dat dat zo in het
   plan staat.
@@ -811,8 +842,9 @@ De versies van de crates en hoeveel groter de exe wordt, kijken we na bij het bo
   kan iemand veel lege koppelingen maken. Het maximum van 1.500 en het opruimen na een uur houden
   dat klein.
 - Of gewone bestanden nog geserveerd worden als de 100.000 aanvragen op zijn.
-- De aantallen tokens en dus de Neurons per AI-zin (schatting).
-- Hoe goed de kleine modellen van Workers AI Nederlandse zinnen begrijpen.
+- Gemeten op 2026-12-17 (was een open punt): de Neurons per AI-zin en hoe goed de kleine modellen
+  Nederlandse zinnen begrijpen, zie 4.4. Nog open: hoe goed het gaat met echte zinnen van gebruikers.
+  De meetzinnen zijn verzonnen, door dezelfde die de code schreef.
 - De rekentijd van de Worker per aanvraag (grens 10 ms). Verwacht ruim genoeg, te meten in stap 1.
 - Wat de AVG van mij vraagt.
 

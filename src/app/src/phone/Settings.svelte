@@ -8,6 +8,8 @@
     snapshot,
     pcDay,
     today,
+    ai,
+    onaichange,
     onthemechange,
     onunpair,
     onclose,
@@ -16,6 +18,9 @@
     snapshot: Snapshot | null;
     pcDay: string | null;
     today: string;
+    /** "AI gebruiken": uit tot je het zelf aanzet. */
+    ai: boolean;
+    onaichange: (on: boolean) => void;
     onthemechange: (theme: "auto" | "light" | "dark") => void;
     onunpair: () => Promise<void>;
     onclose: () => void;
@@ -77,6 +82,19 @@
       {#if snapshot}Je sjablonen kwamen {when(snapshot.made)}.{:else}Je pc stuurde nog niets.{/if}
     </p>
     {#if pcDay}<p class="row">Je pc was laatst online: {dayLabel(pcDay, today).toLowerCase()}.</p>{/if}
+  </section>
+
+  <section>
+    <h3>AI</h3>
+    <label class="row toggle">
+      <span>AI gebruiken</span>
+      <input class="switch" type="checkbox" checked={ai} onchange={(event) => onaichange(event.currentTarget.checked)} />
+    </label>
+    <p class="hint">
+      Uit: alles gebeurt op je gsm. Aan: begrijp ik een zin niet goed, dan kan je hem met een tik laten lezen door een AI-model op onze
+      server. Alleen die zin gaat mee, ook een naam die erin staat. Je agenda gaat nooit mee en onze server bewaart de zin niet.
+      Hoogstens 20 zinnen per dag.
+    </p>
   </section>
 
   <section>
@@ -157,6 +175,13 @@
     border-radius: 12px;
     background: var(--bg-card);
     font-size: 15px;
+  }
+
+  .toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
   }
 
   .hint {

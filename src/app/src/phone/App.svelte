@@ -27,18 +27,19 @@
   const KEEP_ITEMS = 20;
   const KEEP_DAYS = 7;
 
-  let saved = $state<Saved>({ pairing: null, snapshot: null, outbox: [], receiptSeq: 0 });
+  let saved = $state<Saved>({ pairing: null, snapshot: null, outbox: [], receiptSeq: 0, ai: false });
   let loaded = $state(false);
   let now = $state(new Date());
   let online = $state(navigator.onLine);
   let pairProblem = $state<string | null>(null);
   let pairing = $state(false);
-  let sheet = $state<{ quick: QuickAdd; text: string } | null>(null);
+  // `byAi`: het AI-model las de zin. Het blad zegt dat erbij.
+  let sheet = $state<{ quick: QuickAdd; text: string; byAi: boolean } | null>(null);
   // Het blad voor een wijziging (stap 3): een blok verplaatsen, verwijderen of schrappen.
-  let changing = $state<{ change: Change; text: string } | null>(null);
+  let changing = $state<{ change: Change; text: string; byAi: boolean } | null>(null);
   let settingsOpen = $state(false);
   let historyOpen = $state(false);
-  let composer = $state<{ focus: () => void }>();
+  let composer = $state<{ focus: () => void; askAi: () => Promise<void> }>();
   let pcDay = $state<string | null>(null);
   let lastSent = 0;
   let pollTimer: number | undefined;
@@ -113,9 +114,9 @@
       await api.claim(stored);
       // Het geheim uit het adres: het is niet meer nodig en hoort niet in de geschiedenis.
       history.replaceState(null, "", location.pathname);
-      saved = { pairing: stored, snapshot: null, outbox: [], receiptSeq: 0 };
+      saved = { pairing: stored, snapshot: null, outbox: [], receiptSeq: 0, ai: false };
       await save("pairing", stored);
-      await Promise.all([save("snapshot", null), save("outbox", []), save("receiptSeq", 0)]);
+      await Promise.all([save("snapshot", null), save("outbox", []), save("receiptSeq", 0), save("ai", false)]);
       await refresh();
     } catch (err) {
       pairProblem = claimProblem(err);
@@ -137,7 +138,7 @@
   async function forget(message: string | null) {
     stopPolling();
     await wipe();
-    saved = { pairing: null, snapshot: null, outbox: [], receiptSeq: 0 };
+    saved = { pairing: null, snapshot: null, outbox: [], receiptSeq: 0, ai: false };
     settingsOpen = false;
     historyOpen = false;
     sheet = null;
@@ -270,6 +271,39 @@
     await queue(undoCommand(id, crypto.randomUUID(), new Date()), { undoOf: id });
   }
 
+  // ---- AI (stap 3, deel 2): uit tot je het aanzet ----
+
+  async function setAi(on: boolean) {
+    saved.ai = on;
+    await save("ai", on);
+  }
+
+  /**
+   * Eén zin naar het AI-model. Alleen aangeroepen door de knop "Vraag het AI-model", en nooit als
+   * de schakelaar uit staat: dat kijken we hier nog eens na, los van wat het scherm toont.
+   */
+  async function askModel(text: string): Promise<{ ok: true; value: unknown } | { ok: false; status: number }> {
+    const pair = saved.pairing;
+    if (!pair || !saved.ai) return { ok: false, status: -1 };
+    try {
+      const value = await api.askAi(pair, text);
+      online = true;
+      return { ok: true, value };
+    } catch (err) {
+      if (gone(err)) await forget("Deze gsm is niet meer gekoppeld. Koppel hem opnieuw vanaf je pc.");
+      const status = err instanceof ApiError ? err.status : -1;
+      if (status === 0) online = false;
+      return { ok: false, status };
+    }
+  }
+
+  /** De knop op het blad: het blad dicht, en dezelfde zin naar het AI-model. */
+  function askAiFromSheet() {
+    sheet = null;
+    changing = null;
+    composer?.askAi();
+  }
+
   /** Oude afgehandelde opdrachten weg: de lijst toont wat net gebeurde, geen archief. */
   function trim(list: OutboxItem[]): OutboxItem[] {
     const limit = new Date(Date.now() - KEEP_DAYS * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -368,8 +402,10 @@
         {today}
         {templates}
         snapshot={saved.snapshot}
-        onready={(quick, text) => (sheet = { quick, text })}
-        onchange={(change, text) => (changing = { change, text })}
+        ai={saved.ai}
+        onask={askModel}
+        onready={(quick, text, byAi) => (sheet = { quick, text, byAi })}
+        onchange={(change, text, byAi) => (changing = { change, text, byAi })}
       />
     </div>
 
@@ -399,6 +435,8 @@
       {templates}
       agenda={saved.snapshot?.agenda ?? null}
       {now}
+      byAi={sheet.byAi}
+      onai={saved.ai ? askAiFromSheet : null}
       onadd={add}
       onchange={sendChange}
       onedit={() => {
@@ -415,6 +453,8 @@
       {templates}
       agenda={saved.snapshot?.agenda ?? null}
       {now}
+      byAi={changing.byAi}
+      onai={saved.ai ? askAiFromSheet : null}
       onadd={add}
       onchange={sendChange}
       onedit={() => {
@@ -434,6 +474,8 @@
       snapshot={saved.snapshot}
       {pcDay}
       {today}
+      ai={saved.ai}
+      onaichange={setAi}
       onthemechange={setTheme}
       onunpair={unpair}
       onclose={() => (settingsOpen = false)}

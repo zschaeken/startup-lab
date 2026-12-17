@@ -38,11 +38,16 @@ export type Saved = {
   outbox: OutboxItem[];
   /** Het nummer van het laatste ontvangstbewijs dat de gsm al heeft. */
   receiptSeq: number;
+  /**
+   * "AI gebruiken" (stap 3). Uit tot je het zelf aanzet, per gsm. Ontkoppelen wist het mee: een
+   * nieuwe koppeling begint weer met AI uit.
+   */
+  ai: boolean;
 };
 
 const DB_NAME = "onefold-gsm";
 const STORE = "kv";
-const KEYS = ["pairing", "snapshot", "outbox", "receiptSeq"] as const;
+const KEYS = ["pairing", "snapshot", "outbox", "receiptSeq", "ai"] as const;
 type Key = (typeof KEYS)[number];
 
 function openDb(): Promise<IDBDatabase> {
@@ -70,12 +75,13 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
 
 export async function load(): Promise<Saved> {
   const values = await Promise.all(KEYS.map((key) => run<unknown>("readonly", (store) => store.get(key))));
-  const [pairing, snapshot, outbox, receiptSeq] = values;
+  const [pairing, snapshot, outbox, receiptSeq, ai] = values;
   return {
     pairing: (pairing as StoredPairing | undefined) ?? null,
     snapshot: (snapshot as Snapshot | undefined) ?? null,
     outbox: (outbox as OutboxItem[] | undefined) ?? [],
     receiptSeq: Number(receiptSeq ?? 0),
+    ai: ai === true,
   };
 }
 

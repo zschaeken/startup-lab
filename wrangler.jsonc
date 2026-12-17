@@ -24,5 +24,9 @@
   //   npx wrangler@4 d1 execute onefold-gsm --remote --file=worker/schema.sql
   "d1_databases": [
     { "binding": "DB", "database_name": "onefold-gsm", "database_id": "0707b885-f6e2-4df5-91d1-b69e3de80df0" }
-  ]
+  ],
+  // Het AI-model voor "AI gebruiken" op je gsm (worker/ai.js). Workers AI draait bij Cloudflare
+  // zelf: geen sleutel en geen geheim. Gratis tot 10.000 Neurons per dag voor het hele account.
+  // Zonder betaald plan kan er geen rekening komen: is het op, dan weigert Cloudflare tot morgen.
+  "ai": { "binding": "AI" }
 }

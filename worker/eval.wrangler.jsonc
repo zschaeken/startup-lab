@@ -1,0 +1,12 @@
+// Alleen voor de meting van de AI-modellen op de eigen laptop:
+//   node scripts/eval-ai.mjs   (in src/app, die start `wrangler dev` met dit bestand)
+// Niet deployen. Geen route, geen workers.dev-adres, en worker/eval-dev.js weigert elk adres dat
+// niet localhost is. De binding AI vraagt de modellen bij Cloudflare, ook in lokale ontwikkeling:
+// dat telt mee voor de 10.000 gratis Neurons per dag.
+{
+  "name": "onefold-eval",
+  "main": "./eval-dev.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "ai": { "binding": "AI" }
+}

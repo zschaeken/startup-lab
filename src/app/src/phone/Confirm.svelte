@@ -16,6 +16,8 @@
     templates,
     agenda,
     now,
+    byAi = false,
+    onai = null,
     onadd,
     onchange,
     onedit,
@@ -27,6 +29,10 @@
     /** De agenda uit de kopie, om te waarschuwen als iets samenvalt. */
     agenda: Agenda | null;
     now: Date;
+    /** Het AI-model las de zin (stap 3). Het blad zegt dat erbij, zodat je extra goed nakijkt. */
+    byAi?: boolean;
+    /** "AI gebruiken" staat aan en de regels lazen dit: een knop om het aan het AI-model te vragen. */
+    onai?: (() => void) | null;
     onadd: (quick: QuickAdd, text: string) => void;
     onchange: (change: Change, text: string) => void;
     onedit: () => void;
@@ -79,6 +85,11 @@
     {#if otherChange?.to}
       <button class="other" onclick={() => (chosenChange = otherChange)}>Bedoel je {otherChange.to.start_time}?</button>
     {/if}
+    {#if byAi}
+      <p class="byai">Begrepen door het AI-model. Kijk het goed na.</p>
+    {:else if onai}
+      <button class="other" onclick={onai}>Niet wat je bedoelt? Vraag het AI-model</button>
+    {/if}
     <div class="actions">
       <button class="btn wide" onclick={onedit}>Aanpassen</button>
       <button class="btn primary wide" class:remove={shownChange.kind === "delete"} onclick={() => onchange(shownChange, text)}>{page.action}</button>
@@ -101,6 +112,11 @@
     {#if other}
       <button class="other" onclick={() => (chosen = other.quick)}>Bedoel je {other.label.endsWith("?") ? other.label : `${other.label.toLowerCase()}?`}</button>
     {/if}
+    {#if byAi}
+      <p class="byai">Begrepen door het AI-model. Kijk het goed na.</p>
+    {:else if onai}
+      <button class="other" onclick={onai}>Niet wat je bedoelt? Vraag het AI-model</button>
+    {/if}
     <div class="actions">
       <button class="btn wide" onclick={onedit}>Aanpassen</button>
       <button class="btn primary wide" onclick={() => onadd(shown, text)}>Toevoegen</button>
@@ -117,6 +133,12 @@
     color: var(--accent-text);
     font-size: 14px;
     font-weight: 600;
+  }
+
+  .byai {
+    margin: 12px 0 0;
+    color: var(--label-2);
+    font-size: 13px;
   }
 
   .sub {

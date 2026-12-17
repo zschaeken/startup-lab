@@ -119,12 +119,7 @@ function shortDay(date: string): string {
  * van het blok zelf, of een week later als die al voorbij is. Zonder nieuw einduur blijft de duur.
  */
 function newPlace(block: CopyBlock, when: When, today: string): MoveFields | string {
-  let date = when.date ?? block.date;
-  if (when.weekday !== null) {
-    let day = addDays(mondayOf(parseDate(block.date)), when.weekday);
-    if (dateText(day) < today) day = addDays(day, 7);
-    date = dateText(day);
-  }
+  const date = when.weekday !== null ? weekdayFrom(block.date, when.weekday, today) : (when.date ?? block.date);
   if (date < today) return "Die dag is al voorbij.";
   const start = when.start || block.start;
   let end = when.end;
@@ -141,7 +136,30 @@ function newPlace(block: CopyBlock, when: When, today: string): MoveFields | str
   return { date, start_time: start, end_time: end };
 }
 
-function notFound(search: string[], target: When, agenda: Agenda, today: string): string {
+/** Een losse dagnaam (0 = maandag) in de week van die datum, of een week later als die dag al voorbij is. */
+export function weekdayFrom(date: string, weekday: number, today: string): string {
+  let day = addDays(mondayOf(parseDate(date)), weekday);
+  if (dateText(day) < today) day = addDays(day, 7);
+  return dateText(day);
+}
+
+/**
+ * "Een uur later", "een dag later": de nieuwe plaats telt vanaf waar het blok nu staat. De duur
+ * blijft. Over middernacht schuiven doet de gsm niet: dat zou een ander einde raden.
+ */
+function shiftedPlace(block: CopyBlock, shift: number, today: string): MoveFields | string {
+  if (shift === 0) return "Daar staat het al.";
+  const length = minutes(block.end) - minutes(block.start);
+  const moved = minutes(block.start) + shift;
+  const days = Math.floor(moved / (24 * 60));
+  const start = moved - days * 24 * 60;
+  if (length <= 0 || start + length >= 24 * 60) return "Dat loopt over middernacht. Verplaats het op je pc, in de agenda.";
+  const date = dateText(addDays(parseDate(block.date), days));
+  if (date < today) return "Die dag is al voorbij.";
+  return { date, start_time: timeText(start), end_time: timeText(start + length) };
+}
+
+function notFound(search: string[], target: Pick<When, "date" | "start">, agenda: Agenda, today: string): string {
   const what = search.length > 0 ? `geen "${search.join(" ")}"` : "niets";
   if (target.date) return `Ik vind ${what} op ${longDay(parseDate(target.date)).toLowerCase()}${target.start ? ` om ${target.start}` : ""}.`;
   const weeks = Math.round((parseDate(agenda.until).getTime() - parseDate(today).getTime()) / (7 * 24 * 60 * 60 * 1000));
@@ -169,6 +187,29 @@ export function readChange(text: string, now: Date, agenda: Agenda): ChangeRead 
     if (asked.intent === "edit") return problem(EXAMPLES.edit);
     return problem('Waarheen? Typ bv. "verplaats training naar donderdag 20u".');
   }
+  return findChange({ intent: asked.intent, search, target, to: parts.to, shift: 0 }, today, agenda);
+}
+
+/** Wat er gevraagd is, los van hoe het getypt werd. Zo kan ook het AI-model het aanleveren. */
+export type ChangeAsk = {
+  intent: ChangeIntent;
+  /** De woorden die het blok noemen, klein geschreven. */
+  search: string[];
+  /** Waar het blok nu staat, als de zin dat zei. */
+  target: Pick<When, "date" | "start">;
+  /** De nieuwe dag en uren, of null. */
+  to: When | null;
+  /** Zonder `to`: zoveel minuten later (of vroeger, onder nul). "Een uur later" is 60. */
+  shift: number;
+};
+
+/**
+ * Zoekt het blok in de kopie en maakt de wijziging. Alleen blokken van vandaag of later, en geen
+ * deadlines: die pas je aan op je pc. Past er meer dan een blok, dan kiest de gebruiker.
+ */
+export function findChange(ask: ChangeAsk, today: string, agenda: Agenda): ChangeRead {
+  const { search, target } = ask;
+  const moving = ask.intent === "move" || ask.intent === "edit";
   if (target.date !== null && target.date < today) return problem("Die dag is al voorbij. Pas dat aan op je pc, in de agenda.");
   if (target.date !== null && target.date > agenda.until) return problem("Zo ver kent je gsm je agenda niet.");
 
@@ -183,7 +224,7 @@ export function readChange(text: string, now: Date, agenda: Agenda): ChangeRead 
     found = found.filter((block) => block.start !== "" && block.end !== "");
     if (found.length === 0) return problem("Iets zonder uren verplaats je op je pc, in de agenda.");
   }
-  if (asked.intent === "off") {
+  if (ask.intent === "off") {
     // Een eigen activiteit die niet doorgaat, gaat naar de prullenbak. Daar is niets "al geschrapt".
     found = found.filter((block) => block.own || !block.off);
     if (found.length === 0) return problem('Dat staat al op "gaat niet door".');
@@ -193,10 +234,10 @@ export function readChange(text: string, now: Date, agenda: Agenda): ChangeRead 
   let firstProblem: string | null = null;
   for (const block of found) {
     if (!moving) {
-      options.push({ kind: asked.intent === "off" && !block.own ? "cancel" : "delete", block, to: null });
+      options.push({ kind: ask.intent === "off" && !block.own ? "cancel" : "delete", block, to: null });
       continue;
     }
-    const place = newPlace(block, parts.to as When, today);
+    const place = ask.to ? newPlace(block, ask.to, today) : shiftedPlace(block, ask.shift, today);
     if (typeof place === "string") firstProblem ??= place;
     else options.push({ kind: "move", block, to: place });
   }
