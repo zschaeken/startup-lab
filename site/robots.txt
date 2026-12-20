@@ -1,0 +1,5 @@
+# Alles mag gelezen worden door zoekmachines. De kaart van de site staat hieronder.
+User-agent: *
+Allow: /
+
+Sitemap: https://onefold.zschaeken.com/sitemap.xml
